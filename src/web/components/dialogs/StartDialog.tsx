@@ -149,7 +149,8 @@ export function StartDialog({
                 <option value="">{t('newTask.autoMachine')}</option>
                 {machines.map((machine) => (
                   <option key={machine.id} value={machine.id}>
-                    {machine.name} · {machine.kind === 'ssh' ? 'SSH' : t('machine.local')}
+                    {machine.name}
+                    {machine.kind === 'ssh' ? ' · SSH' : ''}
                   </option>
                 ))}
               </Select>

@@ -53,12 +53,14 @@ function TaskCard({
   task,
   agent,
   project,
+  showProjectIcon,
   onOpen,
   onDragStart,
 }: {
   task: Task;
   agent?: Agent;
   project?: Project;
+  showProjectIcon: boolean;
   onOpen: () => void;
   onDragStart: (event: React.DragEvent) => void;
 }) {
@@ -152,7 +154,7 @@ function TaskCard({
           {formatRelative(task.updatedAt, language)}
         </span>
         <span className="ml-auto flex items-center gap-1">
-          {project ? <span title={project.name}>{project.icon}</span> : null}
+          {project && showProjectIcon ? <span title={project.name}>{project.icon}</span> : null}
           {task.phase === 'confirm' ? <FileText className="h-3 w-3 text-waiting/80" /> : null}
           {task.phase === 'review' ? <GitBranch className="h-3 w-3 text-review/80" /> : null}
           {task.machineId ? <Cpu className="h-3 w-3 text-faint/70" /> : null}
@@ -344,7 +346,7 @@ export function Board({ onToggleBoard }: { onToggleBoard: () => void }) {
                 if (task) onDrop(column.id, task);
               }}
               className={cn(
-                'flex min-w-[176px] flex-1 basis-0 flex-col rounded-xl border bg-raised/25 transition-colors',
+                'flex min-w-0 flex-1 basis-0 flex-col rounded-xl border bg-raised/25 transition-colors',
                 dropTarget === column.id ? 'border-brand/40 bg-brand/[0.04]' : 'border-line/70',
               )}
             >
@@ -364,13 +366,14 @@ export function Board({ onToggleBoard }: { onToggleBoard: () => void }) {
                   </button>
                 ) : null}
               </div>
-              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 scroll-thin">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto p-2 scroll-thin">
                 {items.map((task) => (
                   <TaskCard
                     key={task.id}
                     task={task}
                     agent={agents.find((agent) => agent.id === task.agentId)}
                     project={projects.find((project) => project.id === task.projectId)}
+                    showProjectIcon={projects.length > 1}
                     onOpen={() => navigate(`/t/${task.id}`)}
                     onDragStart={(event) => {
                       event.dataTransfer.setData('text/task-id', task.id);

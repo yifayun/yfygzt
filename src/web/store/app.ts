@@ -73,7 +73,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   language: stored.language ?? 'zh-CN',
   sidebarCollapsed: false,
   boardVisible: true,
-  splitRatio: 0.43,
+  splitRatio: 0.38,
   filters: { waitingOnly: false, agentId: null, projectId: null },
   currentTopicId: null,
   paletteOpen: false,
