@@ -1,0 +1,238 @@
+/** Ordered schema migrations. Append only; never edit a shipped migration. */
+export const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS team (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    charter TEXT NOT NULL DEFAULT ''
+  );
+
+  CREATE TABLE IF NOT EXISTS members (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    avatar TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'admin'
+  );
+
+  CREATE TABLE IF NOT EXISTS agents (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    avatar TEXT NOT NULL DEFAULT '🤖',
+    color TEXT NOT NULL DEFAULT '#34D3B4',
+    runtime TEXT NOT NULL DEFAULT 'mock',
+    provider_id TEXT,
+    model TEXT,
+    thinking TEXT NOT NULL DEFAULT 'medium',
+    permissions TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS agent_memories (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    source TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS providers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    model TEXT NOT NULL,
+    api_key_cipher TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS machines (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    host TEXT,
+    port INTEGER,
+    "user" TEXT,
+    auth_kind TEXT,
+    secret_cipher TEXT,
+    key_path TEXT,
+    passphrase_cipher TEXT,
+    work_root TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'unknown',
+    status_detail TEXT,
+    last_seen INTEGER,
+    capabilities TEXT NOT NULL DEFAULT '{}',
+    concurrency INTEGER NOT NULL DEFAULT 3,
+    fingerprint TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS ssh_known_hosts (
+    machine_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    algorithm TEXT NOT NULL,
+    trusted_at INTEGER NOT NULL,
+    PRIMARY KEY (machine_id, fingerprint)
+  );
+
+  CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    icon TEXT NOT NULL DEFAULT '📁',
+    machine_id TEXT NOT NULL,
+    repo_path TEXT NOT NULL,
+    remote_url TEXT,
+    base_branch TEXT NOT NULL DEFAULT 'main',
+    merge_strategy TEXT NOT NULL DEFAULT 'merge',
+    delete_branch_on_done INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS tags (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL DEFAULT '#6EA8FE'
+  );
+
+  CREATE TABLE IF NOT EXISTS tasks (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    spec TEXT NOT NULL DEFAULT '',
+    phase TEXT NOT NULL DEFAULT 'todo',
+    gate TEXT,
+    reviewing INTEGER NOT NULL DEFAULT 0,
+    agent_id TEXT,
+    machine_id TEXT,
+    route TEXT,
+    owner_id TEXT NOT NULL,
+    created_by TEXT NOT NULL DEFAULT 'human',
+    origin TEXT NOT NULL DEFAULT 'ui',
+    tokens INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    gate_since INTEGER,
+    archived_at INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS task_tags (
+    task_id TEXT NOT NULL,
+    tag_id TEXT NOT NULL,
+    PRIMARY KEY (task_id, tag_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS runs (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL,
+    executor TEXT NOT NULL,
+    runtime TEXT NOT NULL,
+    model TEXT,
+    machine_id TEXT NOT NULL,
+    branch TEXT,
+    worktree TEXT,
+    base_sha TEXT,
+    head_sha TEXT,
+    error TEXT,
+    usage TEXT,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS artifacts (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    title TEXT,
+    content TEXT NOT NULL,
+    meta TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    scope TEXT NOT NULL,
+    topic_id TEXT,
+    task_id TEXT,
+    run_id TEXT,
+    role TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'text',
+    content TEXT NOT NULL,
+    meta TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS topics (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    brief TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    last_active_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    task_id TEXT,
+    read INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS schedules (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    next_run_at INTEGER,
+    enabled INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id TEXT,
+    task_id TEXT,
+    seq INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS route_stats (
+    id TEXT PRIMARY KEY,
+    tier TEXT NOT NULL,
+    executor TEXT NOT NULL,
+    success INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    tokens INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, seq);
+  CREATE INDEX IF NOT EXISTS idx_tasks_phase ON tasks(phase);
+  CREATE INDEX IF NOT EXISTS idx_runs_task ON runs(task_id, started_at);
+  CREATE INDEX IF NOT EXISTS idx_messages_topic ON messages(topic_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_events_run ON events(run_id, seq);
+  CREATE INDEX IF NOT EXISTS idx_artifacts_task ON artifacts(task_id, kind, version);
+  CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
+  `,
+];

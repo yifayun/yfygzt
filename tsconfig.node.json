@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "lib": ["ES2023"],
+    "rootDir": "src",
+    "outDir": "dist",
+    "strict": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "sourceMap": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node"]
+  },
+  "include": [
+    "src/shared/**/*.ts",
+    "src/db/**/*.ts",
+    "src/host/**/*.ts",
+    "src/engine/**/*.ts",
+    "src/server/**/*.ts",
+    "src/desktop/**/*.ts",
+    "src/mcp/**/*.ts"
+  ]
+}

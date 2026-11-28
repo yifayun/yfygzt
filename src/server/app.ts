@@ -1,0 +1,764 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import fastifyStatic from '@fastify/static';
+import cookie from '@fastify/cookie';
+import { z } from 'zod';
+import type { Agent, ChangesMeta, Machine, Project, Route, Task } from '../shared/types';
+import { isRepo, listBranches, listFilesAt, diffPatch, showFile } from '../host/git';
+import { HostError } from '../host/types';
+import type { Db } from '../db';
+import type { Repo } from '../db/repo';
+import type { EventBus } from './events';
+import type { HostRegistry } from './hosts';
+import type { Orchestrator } from './orchestrator';
+import type { SecretCodec } from './crypto';
+import { runChief } from './chief';
+
+export interface AppContext {
+  dataDir: string;
+  db: Db;
+  repo: Repo;
+  bus: EventBus;
+  hosts: HostRegistry;
+  orchestrator: Orchestrator;
+  secrets: SecretCodec;
+  token: string | null;
+  staticDir: string | null;
+  version: string;
+}
+
+const machineSchema = z.object({
+  name: z.string().min(1),
+  kind: z.enum(['local', 'ssh']),
+  host: z.string().nullish(),
+  port: z.number().int().min(1).max(65535).nullish(),
+  user: z.string().nullish(),
+  authKind: z.enum(['password', 'key']).nullish(),
+  password: z.string().nullish(),
+  privateKey: z.string().nullish(),
+  keyPath: z.string().nullish(),
+  passphrase: z.string().nullish(),
+  workRoot: z.string().min(1),
+  concurrency: z.number().int().min(1).max(20).optional(),
+});
+
+const taskSchema = z.object({
+  projectId: z.string().min(1),
+  title: z.string().min(1).max(200),
+  spec: z.string().max(20000).optional(),
+  agentId: z.string().nullish(),
+  tagIds: z.array(z.string()).optional(),
+  machineId: z.string().nullish(),
+});
+
+const projectSchema = z.object({
+  name: z.string().min(1),
+  icon: z.string().optional(),
+  machineId: z.string().min(1),
+  repoPath: z.string().min(1),
+  baseBranch: z.string().optional(),
+  mergeStrategy: z.enum(['merge', 'squash']).optional(),
+  deleteBranchOnDone: z.boolean().optional(),
+  remoteUrl: z.string().nullish(),
+});
+
+const agentSchema = z.object({
+  name: z.string().min(1),
+  role: z.string().max(800).optional(),
+  avatar: z.string().optional(),
+  color: z.string().optional(),
+  runtime: z.enum(['mock', 'cli:claude', 'cli:codex', 'api:openai']).optional(),
+  providerId: z.string().nullish(),
+  model: z.string().nullish(),
+  thinking: z.enum(['low', 'medium', 'high']).optional(),
+  permissions: z
+    .object({ push: z.boolean(), merge: z.boolean(), remoteShell: z.boolean() })
+    .partial()
+    .optional(),
+});
+
+export function createApp(ctx: AppContext): FastifyInstance {
+  const { repo, bus, hosts, orchestrator } = ctx;
+  const app = Fastify({ logger: false, bodyLimit: 12 * 1024 * 1024 });
+  void app.register(cookie);
+  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => {
+    const text = String(body ?? '');
+    if (!text) {
+      done(null, {});
+      return;
+    }
+    done(null, Object.fromEntries(new URLSearchParams(text)));
+  });
+
+  const token = ctx.token;
+  app.addHook('onRequest', async (request, reply) => {
+    if (!token) return;
+    if (!request.url.startsWith('/api/')) return;
+    const query = request.query as Record<string, unknown> | undefined;
+    const provided = request.headers['x-yfy-token'] ?? (query ? query.token : undefined);
+    if (provided !== token) {
+      reply.code(401).send({ error: 'unauthorized' });
+    }
+  });
+
+  app.setErrorHandler((error: Error & { code?: string }, _request, reply) => {
+    const hostError = error instanceof HostError ? (error as HostError) : null;
+    const status = hostError ? 409 : 500;
+    const body: Record<string, unknown> = {
+      error: error.message || '服务器错误',
+      detail: hostError?.detail,
+    };
+    if (error.code === 'FST_ERR_VALIDATION') body.error = '请求参数不合法';
+    if (process.env.YFY_DEBUG) body.stack = error.stack;
+    reply.code(status).send(body);
+  });
+
+  // ---------------------------------------------------------------- bootstrap
+
+  app.get('/api/health', async () => ({ ok: true, version: ctx.version, dataDir: ctx.dataDir }));
+
+  app.get('/api/bootstrap', async () => {
+    const settings = repo.getSettings();
+    const projects = repo.listProjects();
+    const topics = repo.listTopics();
+    return {
+      team: repo.getTeam(),
+      members: repo.listMembers(),
+      agents: repo.listAgents(),
+      machines: repo.listMachines(),
+      projects,
+      providers: repo.listProviders(),
+      topics,
+      tags: repo.listTags(),
+      settings: { ...settings, version: ctx.version },
+      counts: repo.counts(),
+      notifications: repo.listNotifications(50),
+    };
+  });
+
+  app.patch('/api/settings', async (request) => {
+    const patch = (request.body ?? {}) as Record<string, unknown>;
+    const allowed: Record<string, unknown> = {};
+    for (const key of ['theme', 'language', 'chiefAgentId', 'routerMode']) {
+      if (patch[key] !== undefined) allowed[key] = patch[key];
+    }
+    return repo.saveSettings(allowed);
+  });
+
+  // ------------------------------------------------------------------- events
+
+  app.get('/api/events', async (request, reply) => {
+    const query = request.query as Record<string, string | undefined>;
+    const headerId = Number(request.headers['last-event-id'] ?? 0) || 0;
+    const since = Math.max(headerId, Number(query.since ?? 0) || 0);
+    reply.hijack();
+    reply.raw.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+    reply.raw.write(': connected\n\n');
+    const write = (event: { id: number; type: string; payload: unknown; at: number }) => {
+      try {
+        reply.raw.write(`id: ${event.id}\nevent: message\ndata: ${JSON.stringify(event)}\n\n`);
+      } catch {
+        // ignore broken pipe
+      }
+    };
+    for (const event of bus.replaySince(since)) write(event);
+    const unsubscribe = bus.subscribe((event) => write(event));
+    const ping = setInterval(() => {
+      try {
+        reply.raw.write(': ping\n\n');
+      } catch {
+        // ignore
+      }
+    }, 20_000);
+    request.raw.on('close', () => {
+      clearInterval(ping);
+      unsubscribe();
+    });
+  });
+
+  // -------------------------------------------------------------------- tasks
+
+  app.get('/api/tasks', async (request) => {
+    const query = request.query as Record<string, string | undefined>;
+    return repo.listTasks({ projectId: query.projectId, phase: query.phase as Task['phase'] | undefined });
+  });
+
+  app.post('/api/tasks', async (request, reply) => {
+    const parsed = taskSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: '任务参数不合法', detail: parsed.error.message });
+    const project = repo.getProject(parsed.data.projectId);
+    if (!project) return reply.code(404).send({ error: '项目不存在' });
+    const task = repo.createTask({
+      projectId: project.id,
+      title: parsed.data.title,
+      spec: parsed.data.spec ?? '',
+      agentId: parsed.data.agentId ?? null,
+      machineId: parsed.data.machineId ?? project.machineId,
+      tagIds: parsed.data.tagIds ?? [],
+      createdBy: 'human',
+      origin: 'ui',
+    });
+    bus.publish({ type: 'task.update', taskId: task.id, payload: { task } });
+    return task;
+  });
+
+  app.get('/api/tasks/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const detail = taskDetail(repo, id);
+    if (!detail) return reply.code(404).send({ error: '任务不存在' });
+    return detail;
+  });
+
+  app.patch('/api/tasks/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const task = repo.getTask(id);
+    if (!task) return reply.code(404).send({ error: '任务不存在' });
+    const updated = repo.updateTask(id, {
+      title: typeof body.title === 'string' ? body.title : undefined,
+      spec: typeof body.spec === 'string' ? body.spec : undefined,
+      agentId: body.agentId === undefined ? undefined : (body.agentId as string | null),
+      tagIds: Array.isArray(body.tagIds) ? (body.tagIds as string[]) : undefined,
+    });
+    bus.publish({ type: 'task.update', taskId: id, payload: { task: updated } });
+    return updated;
+  });
+
+  app.delete('/api/tasks/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    repo.deleteTask(id);
+    bus.publish({ type: 'task.update', taskId: id, payload: { deleted: true } });
+    return { ok: true };
+  });
+
+  app.post('/api/tasks/:id/start', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { mode?: 'plan' | 'run'; agentId?: string | null; route?: Route | null; machineId?: string | null };
+    if (body.route) body.route.decidedBy = 'user';
+    const task = await orchestrator.start(id, {
+      mode: body.mode === 'run' ? 'run' : 'plan',
+      agentId: body.agentId,
+      route: body.route ?? null,
+      machineId: body.machineId ?? null,
+    });
+    return task;
+  });
+
+  app.post('/api/tasks/:id/route', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { machineId?: string | null };
+    try {
+      return await orchestrator.routePreview(id, body.machineId ?? null);
+    } catch (error) {
+      return reply.code(400).send({ error: String(error) });
+    }
+  });
+
+  app.post('/api/tasks/:id/confirm', async (request) => {
+    const { id } = request.params as { id: string };
+    return orchestrator.confirm(id);
+  });
+
+  app.post('/api/tasks/:id/done', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { merge?: boolean };
+    return orchestrator.complete(id, { merge: body.merge !== false });
+  });
+
+  app.post('/api/tasks/:id/retry', async (request) => {
+    const { id } = request.params as { id: string };
+    return orchestrator.retry(id);
+  });
+
+  app.post('/api/tasks/:id/stop', async (request) => {
+    const { id } = request.params as { id: string };
+    return orchestrator.stop(id);
+  });
+
+  app.post('/api/tasks/:id/close', async (request) => {
+    const { id } = request.params as { id: string };
+    return orchestrator.close(id);
+  });
+
+  app.post('/api/tasks/:id/reopen', async (request) => {
+    const { id } = request.params as { id: string };
+    return orchestrator.reopen(id);
+  });
+
+  app.post('/api/tasks/:id/messages', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { text?: string };
+    const text = (body.text ?? '').trim();
+    if (!text) return reply.code(400).send({ error: '消息不能为空' });
+    const task = repo.getTask(id);
+    if (!task) return reply.code(404).send({ error: '任务不存在' });
+    repo.addMessage({ scope: 'task', taskId: id, role: 'user', kind: 'text', content: text });
+    bus.publish({ type: 'task.update', taskId: id, payload: { message: true } });
+    if (task.phase === 'confirm') {
+      await orchestrator.revisePlan(id, text);
+    } else if (task.phase === 'review') {
+      await orchestrator.requestChanges(id, text);
+    }
+    return { ok: true, task: repo.getTask(id) };
+  });
+
+  app.get('/api/tasks/:id/diff', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const query = request.query as Record<string, string | undefined>;
+    const task = repo.getTask(id);
+    if (!task) return reply.code(404).send({ error: '任务不存在' });
+    const artifact = query.artifactId
+      ? repo.getArtifact(query.artifactId)
+      : repo.latestArtifact(id, 'changes');
+    if (!artifact || artifact.kind !== 'changes') return reply.code(404).send({ error: '没有变更记录' });
+    const meta = artifact.meta as ChangesMeta | null;
+    if (!meta) return reply.code(404).send({ error: '变更元数据缺失' });
+    const project = repo.getProject(task.projectId);
+    if (!project) return reply.code(404).send({ error: '项目不存在' });
+    try {
+      const host = await hosts.get(project.machineId);
+      const patch = await diffPatch(host, project.repoPath, meta.baseSha, meta.headSha, query.file);
+      const limit = 400_000;
+      return {
+        patch: patch.length > limit ? patch.slice(0, limit) : patch,
+        truncated: patch.length > limit,
+        meta,
+        file: query.file ?? null,
+      };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof HostError ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.get('/api/tasks/:id/tree', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const query = request.query as Record<string, string | undefined>;
+    const task = repo.getTask(id);
+    if (!task) return reply.code(404).send({ error: '任务不存在' });
+    const artifact = repo.latestArtifact(id, 'changes');
+    const meta = artifact?.meta as ChangesMeta | null;
+    const ref = query.ref ?? meta?.headSha;
+    if (!ref) return reply.code(400).send({ error: '缺少 ref' });
+    const project = repo.getProject(task.projectId)!;
+    const host = await hosts.get(project.machineId);
+    return { ref, files: await listFilesAt(host, project.repoPath, ref) };
+  });
+
+  app.get('/api/tasks/:id/blob', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const query = request.query as Record<string, string | undefined>;
+    const task = repo.getTask(id);
+    if (!task) return reply.code(404).send({ error: '任务不存在' });
+    const artifact = repo.latestArtifact(id, 'changes');
+    const meta = artifact?.meta as ChangesMeta | null;
+    const ref = query.ref ?? meta?.headSha;
+    if (!ref || !query.path) return reply.code(400).send({ error: '缺少 ref 或 path' });
+    const project = repo.getProject(task.projectId)!;
+    const host = await hosts.get(project.machineId);
+    const content = await showFile(host, project.repoPath, ref, query.path);
+    if (content.length > 300_000) return reply.code(413).send({ error: '文件过大，无法在面板中预览' });
+    return { ref, path: query.path, content };
+  });
+
+  // ------------------------------------------------------------------- agents
+
+  app.get('/api/agents', async () => repo.listAgents());
+
+  app.post('/api/agents', async (request, reply) => {
+    const parsed = agentSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Agent 参数不合法', detail: parsed.error.message });
+    const agent = repo.createAgent({
+      ...parsed.data,
+      permissions: {
+        push: parsed.data.permissions?.push ?? false,
+        merge: parsed.data.permissions?.merge ?? false,
+        remoteShell: parsed.data.permissions?.remoteShell ?? false,
+      },
+    });
+    return agent;
+  });
+
+  app.patch('/api/agents/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = agentSchema.partial().safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'Agent 参数不合法' });
+    const current = repo.getAgent(id);
+    if (!current) return reply.code(404).send({ error: 'Agent 不存在' });
+    return repo.updateAgent(id, {
+      ...parsed.data,
+      permissions: { ...current.permissions, ...(parsed.data.permissions ?? {}) },
+    });
+  });
+
+  app.delete('/api/agents/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    repo.deleteAgent(id);
+    return { ok: true };
+  });
+
+  app.get('/api/agents/:id/memories', async (request) => {
+    const { id } = request.params as { id: string };
+    return repo.listMemories(id);
+  });
+
+  app.post('/api/agents/:id/memories', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { content?: string };
+    if (!body.content?.trim()) return reply.code(400).send({ error: '内容不能为空' });
+    repo.addMemory(id, body.content.trim(), 'manual');
+    return repo.listMemories(id);
+  });
+
+  app.delete('/api/agents/:id/memories/:memoryId', async (request) => {
+    const { memoryId } = request.params as { memoryId: string };
+    repo.deleteMemory(memoryId);
+    return { ok: true };
+  });
+
+  // ----------------------------------------------------------------- machines
+
+  app.get('/api/machines', async () => repo.listMachines());
+
+  app.post('/api/machines', async (request, reply) => {
+    const parsed = machineSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: '机器参数不合法', detail: parsed.error.message });
+    const data = parsed.data;
+    if (data.kind === 'ssh' && (!data.host || !data.user)) {
+      return reply.code(400).send({ error: 'SSH 机器需要地址与用户名' });
+    }
+    const secretCipher = data.password ? await ctx.secrets.encrypt(data.password) : null;
+    const keyCipher = data.privateKey ? await ctx.secrets.encrypt(data.privateKey) : null;
+    const passphraseCipher = data.passphrase ? await ctx.secrets.encrypt(data.passphrase) : null;
+    const machine = repo.createMachine({
+      name: data.name,
+      kind: data.kind,
+      host: data.host ?? null,
+      port: data.port ?? (data.kind === 'ssh' ? 22 : null),
+      user: data.user ?? null,
+      authKind: data.authKind ?? (data.kind === 'ssh' ? 'key' : null),
+      secretCipher: data.authKind === 'key' ? keyCipher : secretCipher,
+      keyPath: data.keyPath ?? null,
+      passphraseCipher,
+      workRoot: data.workRoot,
+      concurrency: data.concurrency ?? 3,
+    });
+    const probe = await hosts.probe(machine.id).catch((error) => ({ ok: false, steps: [], status: 'error' as const, statusDetail: String(error) }));
+    return { machine: repo.getMachine(machine.id), probe };
+  });
+
+  app.patch('/api/machines/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = machineSchema.partial().safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: '机器参数不合法' });
+    const machine = repo.getMachine(id);
+    if (!machine) return reply.code(404).send({ error: '机器不存在' });
+    const data = parsed.data;
+    const patch: Record<string, unknown> = {
+      name: data.name,
+      host: data.host,
+      port: data.port,
+      user: data.user,
+      authKind: data.authKind,
+      keyPath: data.keyPath,
+      workRoot: data.workRoot,
+      concurrency: data.concurrency,
+    };
+    if (data.password) patch.secretCipher = await ctx.secrets.encrypt(data.password);
+    if (data.privateKey) patch.secretCipher = await ctx.secrets.encrypt(data.privateKey);
+    if (data.passphrase) patch.passphraseCipher = await ctx.secrets.encrypt(data.passphrase);
+    hosts.invalidate(id);
+    const updated = repo.updateMachine(id, patch as never);
+    return updated;
+  });
+
+  app.delete('/api/machines/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const machine = repo.getMachine(id);
+    if (!machine) return reply.code(404).send({ error: '机器不存在' });
+    if (machine.kind === 'local') return reply.code(400).send({ error: '不能删除本机' });
+    hosts.invalidate(id);
+    repo.deleteMachine(id);
+    return { ok: true };
+  });
+
+  app.post('/api/machines/:id/probe', async (request) => {
+    const { id } = request.params as { id: string };
+    return hosts.probe(id);
+  });
+
+  app.post('/api/machines/:id/verify', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { runtime?: 'claude' | 'codex' };
+    if (body.runtime !== 'claude' && body.runtime !== 'codex') {
+      return reply.code(400).send({ error: 'runtime 必须是 claude 或 codex' });
+    }
+    const result = await hosts.verifyCli(id, body.runtime);
+    return { ...result, machine: repo.getMachine(id) };
+  });
+
+  app.post('/api/machines/:id/trust', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { fingerprint?: string };
+    if (!body.fingerprint) return reply.code(400).send({ error: '缺少指纹' });
+    hosts.trust(id, body.fingerprint);
+    return hosts.probe(id);
+  });
+
+  // ----------------------------------------------------------------- projects
+
+  app.get('/api/projects', async () => repo.listProjects());
+
+  app.post('/api/projects', async (request, reply) => {
+    const parsed = projectSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: '项目参数不合法', detail: parsed.error.message });
+    const data = parsed.data;
+    const machine = repo.getMachine(data.machineId);
+    if (!machine) return reply.code(404).send({ error: '机器不存在' });
+    try {
+      const host = await hosts.get(machine.id);
+      if (!(await isRepo(host, data.repoPath))) {
+        return reply.code(400).send({ error: `不是 git 仓库：${data.repoPath}` });
+      }
+      const branches = await listBranches(host, data.repoPath);
+      if (data.baseBranch && branches.length && !branches.includes(data.baseBranch)) {
+        return reply.code(400).send({ error: `基线分支不存在：${data.baseBranch}`, detail: branches.join(', ') });
+      }
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof HostError ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+    const slugBase = path.basename(data.repoPath.replace(/[\\/]+$/, '')).toLowerCase().replace(/[^a-z0-9]+/g, '') || `project${Date.now() % 1000}`;
+    const project = repo.createProject({
+      name: data.name,
+      slug: slugBase,
+      icon: data.icon ?? '📁',
+      machineId: data.machineId,
+      repoPath: data.repoPath,
+      remoteUrl: data.remoteUrl ?? null,
+      baseBranch: data.baseBranch ?? 'main',
+      mergeStrategy: data.mergeStrategy ?? 'merge',
+      deleteBranchOnDone: data.deleteBranchOnDone ?? true,
+    });
+    return project;
+  });
+
+  app.patch('/api/projects/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as Partial<Project>;
+    const project = repo.getProject(id);
+    if (!project) return reply.code(404).send({ error: '项目不存在' });
+    return repo.updateProject(id, body);
+  });
+
+  app.delete('/api/projects/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    repo.deleteProject(id);
+    return { ok: true };
+  });
+
+  app.get('/api/repo/info', async (request, reply) => {
+    const query = request.query as Record<string, string | undefined>;
+    const machineId = query.machineId;
+    const repoPath = query.path;
+    if (!machineId || !repoPath) return reply.code(400).send({ error: '缺少 machineId 或 path' });
+    try {
+      const host = await hosts.get(machineId);
+      const ok = await isRepo(host, repoPath);
+      const branches = ok ? await listBranches(host, repoPath) : [];
+      return { ok, branches };
+    } catch (error) {
+      return reply.code(409).send({
+        error: error instanceof HostError ? error.message : String(error),
+        detail: error instanceof HostError ? error.detail : undefined,
+        ok: false,
+        branches: [],
+      });
+    }
+  });
+
+  app.get('/api/projects/:id/branches', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const project = repo.getProject(id);
+    if (!project) return reply.code(404).send({ error: '项目不存在' });
+    try {
+      const host = await hosts.get(project.machineId);
+      return { branches: await listBranches(host, project.repoPath) };
+    } catch (error) {
+      return reply.code(409).send({ error: String(error) });
+    }
+  });
+
+  // ---------------------------------------------------------------- providers
+
+  app.get('/api/providers', async () => repo.listProviders());
+
+  app.post('/api/providers', async (request, reply) => {
+    const body = (request.body ?? {}) as { name?: string; baseUrl?: string; model?: string; apiKey?: string };
+    if (!body.name || !body.baseUrl || !body.model) return reply.code(400).send({ error: '名称、地址与模型不能为空' });
+    const cipher = body.apiKey ? await ctx.secrets.encrypt(body.apiKey) : null;
+    return repo.createProvider({ name: body.name, baseUrl: body.baseUrl, model: body.model, apiKeyCipher: cipher });
+  });
+
+  app.patch('/api/providers/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { name?: string; baseUrl?: string; model?: string; apiKey?: string };
+    const patch: Record<string, unknown> = { name: body.name, baseUrl: body.baseUrl, model: body.model };
+    if (body.apiKey) patch.apiKeyCipher = await ctx.secrets.encrypt(body.apiKey);
+    repo.updateProvider(id, patch);
+    return repo.listProviders();
+  });
+
+  app.delete('/api/providers/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    repo.deleteProvider(id);
+    return { ok: true };
+  });
+
+  // -------------------------------------------------------------------- tags
+
+  app.get('/api/tags', async (request) => {
+    const query = request.query as Record<string, string | undefined>;
+    return repo.listTags(query.projectId);
+  });
+
+  app.post('/api/tags', async (request, reply) => {
+    const body = (request.body ?? {}) as { projectId?: string; name?: string; color?: string };
+    if (!body.projectId || !body.name) return reply.code(400).send({ error: '缺少项目或名称' });
+    return repo.createTag(body.projectId, body.name, body.color);
+  });
+
+  app.delete('/api/tags/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    repo.deleteTag(id);
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------------ topics
+
+  app.get('/api/topics', async (request) => {
+    const query = request.query as Record<string, string | undefined>;
+    return repo.listTopics(query.archived === '1');
+  });
+
+  app.post('/api/topics', async (request, reply) => {
+    const body = (request.body ?? {}) as { title?: string };
+    if (!body.title?.trim()) return reply.code(400).send({ error: '标题不能为空' });
+    return repo.createTopic(body.title.trim());
+  });
+
+  app.patch('/api/topics/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { title?: string; pinned?: boolean; status?: 'active' | 'archived' };
+    const topic = repo.getTopic(id);
+    if (!topic) return reply.code(404).send({ error: '话题不存在' });
+    return repo.updateTopic(id, body);
+  });
+
+  app.get('/api/topics/:id/messages', async (request) => {
+    const { id } = request.params as { id: string };
+    return repo.listMessages({ topicId: id, limit: 300 });
+  });
+
+  app.post('/api/chief/messages', async (request, reply) => {
+    const body = (request.body ?? {}) as { topicId?: string; text?: string };
+    const text = (body.text ?? '').trim();
+    if (!text) return reply.code(400).send({ error: '消息不能为空' });
+    const topic = body.topicId ? repo.getTopic(body.topicId) : repo.listTopics()[0];
+    if (!topic) return reply.code(400).send({ error: '还没有话题' });
+    repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'user', kind: 'text', content: text });
+    repo.touchTopic(topic.id);
+    const chiefAgentId = repo.getSettings().chiefAgentId;
+    const chiefAgent = chiefAgentId ? repo.getAgent(chiefAgentId) : null;
+    const outcome = await runChief({
+      repo,
+      orchestrator,
+      project: repo.listProjects()[0] ?? null,
+      agents: repo.listAgents(),
+      text,
+      taskIndex: repo.listTasks({}),
+    });
+    const replyMessage = repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'chief', kind: 'text', content: outcome.reply });
+    void chiefAgent;
+    for (const task of outcome.created) {
+      repo.addMessage({
+        scope: 'topic',
+        topicId: topic.id,
+        role: 'system',
+        kind: 'todo-card',
+        content: task.id,
+        meta: { taskId: task.id, seq: task.seq, title: task.title, phase: task.phase, agentId: task.agentId },
+      });
+      bus.publish({ type: 'task.update', taskId: task.id, payload: { task } });
+    }
+    bus.publish({ type: 'chief.message', payload: { topicId: topic.id, message: replyMessage } });
+    return { messages: repo.listMessages({ topicId: topic.id, limit: 60 }), created: outcome.created };
+  });
+
+  // ----------------------------------------------------------- notifications
+
+  app.get('/api/notifications', async () => repo.listNotifications(100));
+
+  app.post('/api/notifications/read', async (request) => {
+    const body = (request.body ?? {}) as { id?: string };
+    if (body.id) repo.markNotificationRead(body.id);
+    else repo.markAllNotificationsRead();
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------------ search
+
+  app.get('/api/search', async (request) => {
+    const query = request.query as Record<string, string | undefined>;
+    const q = (query.q ?? '').trim().toLowerCase();
+    if (!q) return { tasks: [], projects: [], agents: [], topics: [] };
+    const tasks = repo
+      .listTasks({})
+      .filter((task) => task.title.toLowerCase().includes(q) || task.spec.toLowerCase().includes(q))
+      .slice(0, 12);
+    const projects = repo.listProjects().filter((project) => project.name.toLowerCase().includes(q));
+    const agents = repo.listAgents().filter((agent) => agent.name.toLowerCase().includes(q) || agent.role.toLowerCase().includes(q));
+    const topics = repo.listTopics().filter((topic) => topic.title.toLowerCase().includes(q));
+    return { tasks, projects, agents, topics };
+  });
+
+  // ------------------------------------------------------------------ static
+
+  if (ctx.staticDir && fs.existsSync(ctx.staticDir)) {
+    void app.register(fastifyStatic, { root: ctx.staticDir, wildcard: true });
+    app.setNotFoundHandler((request, reply) => {
+      if (request.url.startsWith('/api/') || request.url.startsWith('/assets/')) {
+        reply.code(404).send({ error: 'not found' });
+        return;
+      }
+      reply.type('text/html').send(fs.readFileSync(path.join(ctx.staticDir!, 'index.html')));
+    });
+  }
+
+  return app;
+}
+
+function taskDetail(repo: Repo, id: string) {
+  const task = repo.getTask(id);
+  if (!task) return null;
+  return {
+    task,
+    project: repo.getProject(task.projectId),
+    agent: task.agentId ? repo.getAgent(task.agentId) : null,
+    machine: task.machineId ? repo.getMachine(task.machineId) : null,
+    runs: repo.listRuns(id),
+    messages: repo.listMessages({ taskId: id, limit: 400 }),
+    plans: repo.listArtifacts(id, 'plan'),
+    changes: repo.listArtifacts(id, 'changes'),
+  };
+}
+
+export function jsonError(reply: FastifyReply, status: number, error: string, detail?: string) {
+  return reply.code(status).send({ error, detail });
+}
+
+export type { Agent, Machine };

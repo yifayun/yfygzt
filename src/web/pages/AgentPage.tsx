@@ -1,0 +1,196 @@
+import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Brain, Pencil, Plus, Shield, Trash2 } from 'lucide-react';
+import type { Agent } from '../../shared/types';
+import { useAddMemory, useBootstrap, useDeleteMemory, useMemories, useTasks, useUpdateAgent } from '../lib/hooks';
+import { useT } from '../i18n';
+import { Avatar, Badge, Button, EmptyState, IconButton, Input, Switch, Tabs, TabsContent, TabsList, TabsTrigger, cn } from '../components/ui';
+import { AgentDialog } from '../components/dialogs/AgentDialog';
+import { runtimeLabel } from '../lib/labels';
+import { formatRelative, PHASE_META } from '../lib/format';
+import { useAppStore } from '../store/app';
+
+export function AgentPage() {
+  const t = useT();
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const language = useAppStore((state) => state.language);
+  const { data } = useBootstrap();
+  const { data: tasks } = useTasks();
+  const agent = data?.agents.find((item) => item.id === id);
+  const memories = useMemories(id);
+  const addMemory = useAddMemory();
+  const deleteMemory = useDeleteMemory();
+  const update = useUpdateAgent();
+  const [editOpen, setEditOpen] = useState(false);
+  const [memoryDraft, setMemoryDraft] = useState('');
+
+  if (!agent) {
+    return <div className="flex h-full items-center justify-center text-[12px] text-faint">{t('common.loading')}</div>;
+  }
+
+  const active = (tasks ?? []).filter((task) => task.agentId === agent.id && !['done', 'closed'].includes(task.phase));
+
+  const togglePermission = (key: keyof Agent['permissions']) => {
+    update.mutate({ id: agent.id, patch: { permissions: { ...agent.permissions, [key]: !agent.permissions[key] } } });
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
+        <IconButton onClick={() => navigate('/team')} aria-label={t('common.back')}>
+          <ArrowLeft className="h-4 w-4" />
+        </IconButton>
+        <span className="text-[12px] text-faint">{t('team.title')}</span>
+        <span className="text-faint">/</span>
+        <span className="text-[13px] font-medium text-ink">{agent.name}</span>
+        <div className="ml-auto">
+          <Button variant="secondary" size="sm" onClick={() => setEditOpen(true)}>
+            <Pencil className="h-3.5 w-3.5" />
+            {t('common.edit')}
+          </Button>
+        </div>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto scroll-thin">
+        <div className="mx-auto max-w-[980px] p-5">
+          <div className="flex items-start gap-4 rounded-xl border border-line bg-surface p-4">
+            <Avatar name={agent.name} emoji={agent.avatar} color={agent.color} size={52} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="text-[17px] font-semibold text-ink">{agent.name}</span>
+                {agent.name === '总管' ? <Badge tone="review">chief</Badge> : null}
+              </div>
+              <p className="mt-1 text-[12px] leading-5 text-muted">{agent.role || '—'}</p>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[10.5px] text-faint">
+                <span className="rounded border border-line px-1.5 py-[1px]">{runtimeLabel(agent.runtime)}</span>
+                <span className="rounded border border-line px-1.5 py-[1px]">{t(`newTask.thinking_${agent.thinking}` as never)}</span>
+                <span className="font-mono">{agent.id}</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div>
+                <div className="text-[15px] font-semibold text-ink">{memories.data?.length ?? 0}</div>
+                <div className="text-[9.5px] uppercase tracking-wider text-faint">{t('team.memory')}</div>
+              </div>
+              <div>
+                <div className="text-[15px] font-semibold text-ink">{active.length}</div>
+                <div className="text-[9.5px] uppercase tracking-wider text-faint">{t('team.inProgress')}</div>
+              </div>
+              <div>
+                <div className="text-[15px] font-semibold text-ink">{agent.permissions.merge ? 2 : agent.permissions.push ? 1 : 0}</div>
+                <div className="text-[9.5px] uppercase tracking-wider text-faint">{t('team.permissions')}</div>
+              </div>
+            </div>
+          </div>
+
+          <Tabs defaultValue="overview" className="mt-4">
+            <TabsList>
+              <TabsTrigger value="overview">{t('team.inProgress')}</TabsTrigger>
+              <TabsTrigger value="memory">{t('team.memory')}</TabsTrigger>
+              <TabsTrigger value="permissions">{t('team.permissions')}</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="overview" className="pt-3">
+              <div className="space-y-2">
+                {active.length ? (
+                  active.map((task) => (
+                    <button
+                      key={task.id}
+                      type="button"
+                      onClick={() => navigate(`/t/${task.id}`)}
+                      className="flex w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:border-line-strong"
+                    >
+                      <span className={cn('h-1.5 w-1.5 rounded-full', PHASE_META[task.phase].dot)} />
+                      <span className="font-mono text-[10px] text-faint">#{task.seq}</span>
+                      <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{task.title}</span>
+                      <span className="text-[10.5px] text-faint">{formatRelative(task.updatedAt, language)}</span>
+                    </button>
+                  ))
+                ) : (
+                  <EmptyState title={t('team.noTasks')} />
+                )}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="memory" className="pt-3">
+              <div className="rounded-xl border border-line bg-surface">
+                <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+                  <Brain className="h-3.5 w-3.5 text-brand" />
+                  <span className="text-[12px] font-medium text-ink">{t('team.memory')}</span>
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <Input
+                      value={memoryDraft}
+                      onChange={(event) => setMemoryDraft(event.target.value)}
+                      placeholder={t('team.memoryPlaceholder')}
+                      className="h-7 w-[260px] text-[11.5px]"
+                    />
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={!memoryDraft.trim() || addMemory.isPending}
+                      onClick={() => {
+                        addMemory.mutate(
+                          { agentId: agent.id, content: memoryDraft.trim() },
+                          {
+                            onSuccess: () => {
+                              setMemoryDraft('');
+                            },
+                          },
+                        );
+                      }}
+                    >
+                      <Plus className="h-3 w-3" />
+                      {t('common.add')}
+                    </Button>
+                  </div>
+                </div>
+                <div className="divide-y divide-line/70">
+                  {(memories.data ?? []).map((memory) => (
+                    <div key={memory.id} className="group flex items-start gap-2 px-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[12px] leading-5 text-ink">{memory.content}</div>
+                        <div className="mt-0.5 text-[10px] text-faint">
+                          {memory.source} · {formatRelative(memory.createdAt, language)}
+                        </div>
+                      </div>
+                      <IconButton
+                        className="opacity-0 group-hover:opacity-100"
+                        onClick={() => deleteMemory.mutate({ agentId: agent.id, memoryId: memory.id })}
+                        aria-label={t('common.delete')}
+                      >
+                        <Trash2 className="h-3 w-3 text-danger" />
+                      </IconButton>
+                    </div>
+                  ))}
+                  {!memories.data?.length ? <EmptyState title={t('team.noMemory')} /> : null}
+                </div>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="permissions" className="pt-3">
+              <div className="rounded-xl border border-line bg-surface p-3">
+                <div className="mb-2 flex items-center gap-2 text-[12px] font-medium text-ink">
+                  <Shield className="h-3.5 w-3.5 text-brand" />
+                  {t('team.permissions')}
+                </div>
+                {[
+                  { key: 'push' as const, label: t('team.push') },
+                  { key: 'merge' as const, label: t('team.merge') },
+                  { key: 'remoteShell' as const, label: t('team.remoteShell') },
+                ].map((permission) => (
+                  <div key={permission.key} className="flex items-center justify-between border-t border-line/60 py-2 text-[12px] text-muted">
+                    <span>{permission.label}</span>
+                    <Switch checked={agent.permissions[permission.key]} onCheckedChange={() => togglePermission(permission.key)} />
+                  </div>
+                ))}
+              </div>
+            </TabsContent>
+          </Tabs>
+        </div>
+      </div>
+
+      <AgentDialog open={editOpen} agent={agent} onOpenChange={setEditOpen} />
+    </div>
+  );
+}

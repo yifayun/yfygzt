@@ -1,0 +1,174 @@
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { TooltipProvider } from './components/ui';
+import { Rail } from './components/Rail';
+import { Sidebar } from './components/Sidebar';
+import { CommandPalette } from './components/CommandPalette';
+import { NewTaskDialog } from './components/dialogs/NewTaskDialog';
+import { StartDialog } from './components/dialogs/StartDialog';
+import { startDialogTarget } from './lib/dialog-bus';
+import { BrandMark } from './components/Brand';
+import { Workspace } from './pages/Workspace';
+import { TaskPage } from './pages/TaskPage';
+import { TeamPage } from './pages/TeamPage';
+import { AgentPage } from './pages/AgentPage';
+import { MachinesPage } from './pages/MachinesPage';
+import { ProjectsPage } from './pages/ProjectsPage';
+import { ProjectPage } from './pages/ProjectPage';
+import { InboxPage } from './pages/InboxPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { RuntimePage } from './pages/RuntimePage';
+import { StubPage } from './pages/StubPage';
+import { useBootstrap, useEventStream } from './lib/hooks';
+import { useAppStore } from './store/app';
+import { useT } from './i18n';
+import { Toaster } from 'sonner';
+
+function Shortcuts() {
+  const navigate = useNavigate();
+  const { setPaletteOpen, toggleSidebar, openCompose } = useAppStore();
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      const modifier = event.metaKey || event.ctrlKey;
+      if (modifier && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen(true);
+        return;
+      }
+      if (modifier && event.key.toLowerCase() === 'b') {
+        event.preventDefault();
+        toggleSidebar();
+        return;
+      }
+      if (!typing && !modifier && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        openCompose();
+      }
+      if (!typing && !modifier && event.key === '?' ) {
+        event.preventDefault();
+        navigate('/settings');
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [navigate, openCompose, setPaletteOpen, toggleSidebar]);
+
+  return null;
+}
+
+function StartDialogHost() {
+  const task = startDialogTarget((state) => state.task);
+  return (
+    <StartDialog
+      task={task}
+      open={Boolean(task)}
+      onOpenChange={(open) => {
+        if (!open) startDialogTarget.getState().close();
+      }}
+    />
+  );
+}
+
+function Layout() {
+  const { theme } = useAppStore();
+  return (
+    <div className="flex h-full overflow-hidden bg-canvas text-ink">
+      <Rail />
+      <Sidebar />
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <Routes>
+          <Route path="/" element={<Workspace />} />
+          <Route path="/t/:id" element={<TaskPage />} />
+          <Route path="/projects" element={<ProjectsPage />} />
+          <Route path="/p/:id" element={<ProjectPage />} />
+          <Route path="/team" element={<TeamPage />} />
+          <Route path="/agents/:id" element={<AgentPage />} />
+          <Route path="/machines" element={<MachinesPage />} />
+          <Route path="/runtime" element={<RuntimePage />} />
+          <Route path="/inbox" element={<InboxPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/skills" element={<StubPage ns="skills" />} />
+          <Route path="/schedules" element={<StubPage ns="schedules" />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </main>
+      <CommandPalette />
+      <NewTaskDialog />
+      <StartDialogHost />
+      <Toaster
+        position="bottom-right"
+        theme={theme}
+        toastOptions={{
+          style: {
+            background: 'var(--surface)',
+            border: '1px solid var(--line)',
+            color: 'var(--ink)',
+            fontSize: '12.5px',
+          },
+        }}
+      />
+    </div>
+  );
+}
+
+export function App() {
+  const t = useT();
+  const bootstrap = useBootstrap();
+  const hydrate = useAppStore((state) => state.hydrate);
+  const theme = useAppStore((state) => state.theme);
+
+  useEffect(() => {
+    if (!bootstrap.data) return;
+    hydrate({ theme: bootstrap.data.settings.theme, language: bootstrap.data.settings.language });
+  }, [bootstrap.data, hydrate]);
+
+  useEffect(() => {
+    if (theme !== 'system') return;
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    const apply = () => {
+      document.documentElement.dataset.theme = media.matches ? 'light' : 'dark';
+    };
+    apply();
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [theme]);
+
+  useEventStream(Boolean(bootstrap.data));
+
+  if (bootstrap.isLoading) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-canvas text-muted">
+        <BrandMark size={34} />
+        <div className="text-[12px]">{t('status.loadingApp')}</div>
+      </div>
+    );
+  }
+
+  if (bootstrap.isError || !bootstrap.data) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-canvas text-muted">
+        <BrandMark size={34} />
+        <div className="text-[12.5px] text-danger">{t('status.offline')}</div>
+        <button
+          type="button"
+          className="rounded-lg border border-line px-3 py-1.5 text-[12px] text-ink hover:bg-raised"
+          onClick={() => void bootstrap.refetch()}
+        >
+          {t('status.retry')}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <TooltipProvider delayDuration={250}>
+      <BrowserRouter>
+        <Shortcuts />
+        <Layout />
+      </BrowserRouter>
+    </TooltipProvider>
+  );
+}

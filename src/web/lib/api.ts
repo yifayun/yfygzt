@@ -1,0 +1,92 @@
+interface YfyBridge {
+  token: string;
+  dataDir: string;
+  isDesktop: boolean;
+  pickDirectory: (title?: string) => Promise<string | null>;
+  pickFile: (title?: string) => Promise<string | null>;
+  openExternal: (url: string) => Promise<void>;
+  openPath: (target: string) => Promise<void>;
+  appInfo: () => Promise<{ version: string; dataDir: string; platform: string }>;
+}
+
+declare global {
+  interface Window {
+    yfy?: YfyBridge;
+  }
+}
+
+function resolveToken(): string {
+  const bridge = window.yfy;
+  if (bridge?.token) return bridge.token;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('t') ?? '';
+}
+
+const TOKEN = resolveToken();
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body?: unknown,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(TOKEN ? { 'x-yfy-token': TOKEN } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = await response.text().catch(() => null);
+    }
+    const message =
+      payload && typeof payload === 'object' && 'error' in payload
+        ? String((payload as { error: unknown }).error)
+        : `请求失败 (${response.status})`;
+    throw new ApiError(message, response.status, payload);
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+export const api = {
+  get: <T>(url: string) => request<T>('GET', url),
+  post: <T>(url: string, body?: unknown) => request<T>('POST', url, body),
+  patch: <T>(url: string, body?: unknown) => request<T>('PATCH', url, body),
+  put: <T>(url: string, body?: unknown) => request<T>('PUT', url, body),
+  del: <T>(url: string) => request<T>('DELETE', url),
+  token: TOKEN,
+};
+
+export const bridge = {
+  get isDesktop(): boolean {
+    return Boolean(window.yfy?.isDesktop);
+  },
+  async pickDirectory(title?: string): Promise<string | null> {
+    if (window.yfy) return window.yfy.pickDirectory(title);
+    return null;
+  },
+  async pickFile(title?: string): Promise<string | null> {
+    if (window.yfy) return window.yfy.pickFile(title);
+    return null;
+  },
+  async openPath(target: string): Promise<void> {
+    if (window.yfy) return window.yfy.openPath(target);
+  },
+  async openExternal(url: string): Promise<void> {
+    if (window.yfy) return window.yfy.openExternal(url);
+    window.open(url, '_blank', 'noopener');
+  },
+};

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>易付云工作台</title>
+    <script>
+      // Apply the stored theme before first paint to avoid a flash.
+      try {
+        var raw = localStorage.getItem('yfy.settings');
+        var theme = raw && JSON.parse(raw).theme;
+        if (!theme || theme === 'system') {
+          theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        }
+        document.documentElement.dataset.theme = theme;
+        var lang = raw && JSON.parse(raw).language;
+        if (lang) document.documentElement.lang = lang;
+      } catch (error) {
+        /* keep defaults */
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

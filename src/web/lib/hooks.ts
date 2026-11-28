@@ -1,0 +1,431 @@
+import { useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  Agent,
+  AppSettings,
+  Artifact,
+  Bootstrap,
+  ChangesMeta,
+  Machine,
+  Message,
+  Notification,
+  Project,
+  Provider,
+  Route,
+  Run,
+  Task,
+  Topic,
+} from '../../shared/types';
+import { api } from './api';
+import { useLiveStore } from '../store/events';
+import type { RunEvent } from '../../shared/types';
+
+export interface TaskDetail {
+  task: Task;
+  project: Project | null;
+  agent: Agent | null;
+  machine: Machine | null;
+  runs: Run[];
+  messages: Message[];
+  plans: Artifact[];
+  changes: Artifact[];
+}
+
+const POLL = 4000;
+
+export function useBootstrap() {
+  return useQuery({
+    queryKey: ['bootstrap'],
+    queryFn: () => api.get<Bootstrap & { notifications: Notification[] }>('/api/bootstrap'),
+    refetchInterval: POLL,
+  });
+}
+
+export function useTasks() {
+  return useQuery({
+    queryKey: ['tasks'],
+    queryFn: () => api.get<Task[]>('/api/tasks'),
+    refetchInterval: POLL,
+  });
+}
+
+export function useTask(id: string | undefined) {
+  return useQuery({
+    queryKey: ['task', id],
+    queryFn: () => api.get<TaskDetail>(`/api/tasks/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: (query) => {
+      const data = query.state.data as TaskDetail | undefined;
+      if (!data) return POLL;
+      return ['queued', 'planning', 'building'].includes(data.task.phase) ? 1200 : POLL;
+    },
+  });
+}
+
+export function useTopicMessages(topicId: string | null) {
+  return useQuery({
+    queryKey: ['topic', topicId],
+    queryFn: () => api.get<Message[]>(`/api/topics/${topicId}/messages`),
+    enabled: Boolean(topicId),
+    refetchInterval: POLL,
+  });
+}
+
+export function useNotifications() {
+  return useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => api.get<Notification[]>('/api/notifications'),
+    refetchInterval: POLL * 2,
+  });
+}
+
+export function useSearch(query: string) {
+  return useQuery({
+    queryKey: ['search', query],
+    queryFn: () =>
+      api.get<{ tasks: Task[]; projects: Project[]; agents: Agent[]; topics: Topic[] }>(
+        `/api/search?q=${encodeURIComponent(query)}`,
+      ),
+    enabled: query.trim().length > 0,
+  });
+}
+
+// ------------------------------------------------------------------ mutations
+
+function useInvalidate() {
+  const client = useQueryClient();
+  return (...keys: string[][]) => {
+    for (const key of keys) void client.invalidateQueries({ queryKey: key });
+  };
+}
+
+export function useCreateTask() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { projectId: string; title: string; spec?: string; tagIds?: string[]; agentId?: string | null }) =>
+      api.post<Task>('/api/tasks', body),
+    onSuccess: () => invalidate(['tasks'], ['bootstrap']),
+  });
+}
+
+export function useUpdateTask() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => api.patch<Task>(`/api/tasks/${id}`, patch),
+    onSuccess: (task) => invalidate(['tasks'], ['task', task.id], ['bootstrap']),
+  });
+}
+
+export function useDeleteTask() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/tasks/${id}`),
+    onSuccess: () => invalidate(['tasks'], ['bootstrap']),
+  });
+}
+
+export function useStartTask() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, mode, route, agentId, machineId }: { id: string; mode: 'plan' | 'run'; route?: Route | null; agentId?: string | null; machineId?: string | null }) =>
+      api.post<Task>(`/api/tasks/${id}/start`, { mode, route: route ?? null, agentId, machineId }),
+    onSuccess: (task) => invalidate(['tasks'], ['task', task.id], ['bootstrap']),
+  });
+}
+
+export function useConfirmTask() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.post<Task>(`/api/tasks/${id}/confirm`, {}),
+    onSuccess: (task) => invalidate(['tasks'], ['task', task.id], ['bootstrap']),
+  });
+}
+
+export function useDoneTask() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, merge }: { id: string; merge: boolean }) => api.post<Task>(`/api/tasks/${id}/done`, { merge }),
+    onSuccess: (task) => invalidate(['tasks'], ['task', task.id], ['bootstrap'], ['notifications']),
+  });
+}
+
+export function useTaskAction() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'retry' | 'stop' | 'close' | 'reopen' }) =>
+      api.post<Task>(`/api/tasks/${id}/${action}`, {}),
+    onSuccess: (task) => invalidate(['tasks'], ['task', task.id], ['bootstrap']),
+  });
+}
+
+export function useSendTaskMessage() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, text }: { id: string; text: string }) => api.post<{ task: Task }>(`/api/tasks/${id}/messages`, { text }),
+    onSuccess: (_data, variables) => invalidate(['task', variables.id], ['tasks'], ['bootstrap']),
+  });
+}
+
+export function useRoutePreview() {
+  return useMutation({
+    mutationFn: ({ id, machineId }: { id: string; machineId?: string | null }) =>
+      api.post<Route>(`/api/tasks/${id}/route`, { machineId: machineId ?? null }),
+  });
+}
+
+export function useChiefSend() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ topicId, text }: { topicId: string; text: string }) =>
+      api.post<{ messages: Message[]; created: Task[] }>('/api/chief/messages', { topicId, text }),
+    onSuccess: (_data, variables) =>
+      invalidate(['topic', variables.topicId], ['tasks'], ['bootstrap'], ['notifications']),
+  });
+}
+
+export function useCreateTopic() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (title: string) => api.post<Topic>('/api/topics', { title }),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useCreateMachine() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.post<{ machine: Machine }>('/api/machines', body),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useUpdateMachine() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => api.patch<Machine>(`/api/machines/${id}`, patch),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useDeleteMachine() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/machines/${id}`),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useProbeMachine() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ ok: boolean; steps: { key: string; ok: boolean; detail: string }[]; trustRequired?: { fingerprint: string } }>(`/api/machines/${id}/probe`, {}),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useTrustMachine() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, fingerprint }: { id: string; fingerprint: string }) => api.post(`/api/machines/${id}/trust`, { fingerprint }),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useVerifyCli() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, runtime }: { id: string; runtime: 'claude' | 'codex' }) =>
+      api.post<{ ok: boolean; detail: string }>(`/api/machines/${id}/verify`, { runtime }),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useCreateAgent() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.post<Agent>('/api/agents', body),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useUpdateAgent() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => api.patch<Agent>(`/api/agents/${id}`, patch),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useDeleteAgent() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/agents/${id}`),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export interface MemoryEntry {
+  id: string;
+  content: string;
+  source: string | null;
+  createdAt: number;
+}
+
+export function useMemories(agentId: string | undefined) {
+  return useQuery({
+    queryKey: ['memories', agentId],
+    queryFn: () => api.get<MemoryEntry[]>(`/api/agents/${agentId}/memories`),
+    enabled: Boolean(agentId),
+  });
+}
+
+export function useAddMemory() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ agentId, content }: { agentId: string; content: string }) =>
+      api.post<MemoryEntry[]>(`/api/agents/${agentId}/memories`, { content }),
+    onSuccess: (_data, variables) => invalidate(['memories', variables.agentId], ['bootstrap']),
+  });
+}
+
+export function useDeleteMemory() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ agentId, memoryId }: { agentId: string; memoryId: string }) =>
+      api.del(`/api/agents/${agentId}/memories/${memoryId}`),
+    onSuccess: (_data, variables) => invalidate(['memories', variables.agentId], ['bootstrap']),
+  });
+}
+
+export function useCreateProject() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.post<Project>('/api/projects', body),
+    onSuccess: () => invalidate(['bootstrap'], ['tasks']),
+  });
+}
+
+export function useUpdateProject() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => api.patch<Project>(`/api/projects/${id}`, patch),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useRepoInfo(machineId: string | null, repoPath: string) {
+  return useQuery({
+    queryKey: ['repo-info', machineId, repoPath],
+    queryFn: () =>
+      api.get<{ ok: boolean; branches: string[] }>(
+        `/api/repo/info?machineId=${encodeURIComponent(machineId ?? '')}&path=${encodeURIComponent(repoPath)}`,
+      ),
+    enabled: Boolean(machineId && repoPath.trim().length > 1),
+    retry: false,
+    staleTime: 10_000,
+  });
+}
+
+export function useCreateProvider() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: Record<string, unknown>) => api.post<Provider>('/api/providers', body),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useDeleteProvider() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/providers/${id}`),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useSaveSettings() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (patch: Partial<AppSettings>) => api.patch<AppSettings>('/api/settings', patch),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useMarkNotificationsRead() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id?: string) => api.post('/api/notifications/read', id ? { id } : {}),
+    onSuccess: () => invalidate(['notifications'], ['bootstrap']),
+  });
+}
+
+export function useDiff(taskId: string, artifactId: string | null, file: string | null) {
+  return useQuery({
+    queryKey: ['diff', taskId, artifactId, file],
+    queryFn: () =>
+      api.get<{ patch: string; truncated: boolean; meta: ChangesMeta; file: string | null }>(
+        `/api/tasks/${taskId}/diff?${new URLSearchParams({
+          ...(artifactId ? { artifactId } : {}),
+          ...(file ? { file } : {}),
+        }).toString()}`,
+      ),
+    enabled: Boolean(taskId && artifactId),
+  });
+}
+
+// ------------------------------------------------------------------- SSE feed
+
+export function useEventStream(enabled: boolean): void {
+  const client = useQueryClient();
+
+  useEffect(() => {
+    if (!enabled) return;
+    const url = `/api/events${api.token ? `?token=${api.token}` : ''}`;
+    const source = new EventSource(url);
+    let timer: number | null = null;
+    const pending = new Set<string>();
+
+    const schedule = (keys: string[][]) => {
+      for (const key of keys) pending.add(JSON.stringify(key));
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = null;
+        for (const raw of pending) {
+          void client.invalidateQueries({ queryKey: JSON.parse(raw) as string[] });
+        }
+        pending.clear();
+      }, 180);
+    };
+
+    source.onmessage = (event) => {
+      try {
+        const parsed = JSON.parse(event.data) as { type: RunEvent['type']; runId?: string; taskId?: string; payload: Record<string, unknown>; at: number };
+        if (parsed.type.startsWith('run.')) {
+          useLiveStore.getState().push({
+            type: parsed.type,
+            runId: parsed.runId,
+            taskId: parsed.taskId,
+            at: parsed.at,
+            payload: parsed.payload,
+          });
+        }
+        if (parsed.type === 'task.update' || parsed.type === 'run.end' || parsed.type === 'run.start') {
+          schedule([['tasks'], ['bootstrap'], ...(parsed.taskId ? [['task', parsed.taskId]] : [])]);
+        }
+        if (parsed.type === 'notification') schedule([['notifications'], ['bootstrap'], ['inbox']]);
+        if (parsed.type === 'machine.status') schedule([['bootstrap']]);
+        if (parsed.type === 'chief.message') schedule([['topic', String(parsed.payload.topicId ?? '')]]);
+      } catch {
+        // ignore malformed events
+      }
+    };
+    source.onerror = () => {
+      // EventSource retries on its own; nothing to do.
+    };
+    return () => {
+      source.close();
+      if (timer) clearTimeout(timer);
+    };
+  }, [client, enabled]);
+}
+
+export type { Provider };

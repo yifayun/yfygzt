@@ -1,0 +1,232 @@
+import fs from 'node:fs/promises';
+import type { Machine, MachineCapabilities } from '../shared/types';
+import type { Repo } from '../db/repo';
+import type { Host } from '../host/types';
+import { HostError } from '../host/types';
+import { LocalHost } from '../host/local';
+import { SshHost, TrustRequiredError } from '../host/ssh';
+import type { SecretCodec } from './crypto';
+import type { EventBus } from './events';
+
+export interface ProbeStep {
+  key: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ProbeResult {
+  ok: boolean;
+  steps: ProbeStep[];
+  capabilities?: MachineCapabilities;
+  status: Machine['status'];
+  statusDetail?: string | null;
+  trustRequired?: { fingerprint: string };
+}
+
+/** Owns the live Host objects (local + SSH) and keeps machine status fresh. */
+export class HostRegistry {
+  private hosts = new Map<string, Host>();
+
+  constructor(
+    private readonly repo: Repo,
+    private readonly codec: SecretCodec,
+    private readonly bus: EventBus,
+    private readonly dataDir: string,
+  ) {}
+
+  async get(machineId: string): Promise<Host> {
+    const cached = this.hosts.get(machineId);
+    if (cached) return cached;
+    const machine = this.repo.getMachine(machineId);
+    if (!machine) throw new HostError('机器不存在', machineId);
+    const host = await this.create(machine);
+    this.hosts.set(machineId, host);
+    return host;
+  }
+
+  private async create(machine: Machine): Promise<Host> {
+    if (machine.kind === 'local') return new LocalHost(machine.id);
+    if (!machine.host || !machine.user) throw new HostError('SSH 机器缺少地址或用户名');
+    const secrets = this.repo.getMachineSecrets(machine.id);
+    const password = secrets.secret ? await this.codec.decrypt(secrets.secret) : undefined;
+    const passphrase = secrets.passphrase ? await this.codec.decrypt(secrets.passphrase) : undefined;
+    let privateKey: string | undefined;
+    if (machine.keyPath) {
+      try {
+        privateKey = await fs.readFile(machine.keyPath, 'utf8');
+      } catch (error) {
+        throw new HostError('无法读取私钥文件', `${machine.keyPath}: ${String(error)}`);
+      }
+    }
+    if (!password && !privateKey) throw new HostError('缺少 SSH 凭据', '请填写密码或选择私钥文件');
+    return new SshHost(machine.id, {
+      host: machine.host,
+      port: machine.port ?? 22,
+      user: machine.user,
+      password,
+      privateKey,
+      passphrase,
+      trustedFingerprint: machine.fingerprint,
+    });
+  }
+
+  /** Full connection check with per-step diagnostics; used by the UI wizard. */
+  async probe(machineId: string): Promise<ProbeResult> {
+    const machine = this.repo.getMachine(machineId);
+    if (!machine) throw new HostError('机器不存在');
+    const steps: ProbeStep[] = [];
+    this.setStatus(machineId, 'checking', null);
+    let host: Host;
+    try {
+      host = await this.get(machineId);
+      steps.push({ key: 'connect', ok: true, detail: machine.kind === 'local' ? '本地主机可用' : `${machine.user}@${machine.host}:${machine.port ?? 22} 已连接` });
+    } catch (error) {
+      if (error instanceof TrustRequiredError) {
+        steps.push({ key: 'fingerprint', ok: false, detail: `需要确认指纹 SHA256:${error.fingerprint}` });
+        this.setStatus(machineId, 'error', '需要确认服务器指纹');
+        return { ok: false, steps, status: 'error', statusDetail: '需要确认服务器指纹', trustRequired: { fingerprint: error.fingerprint } };
+      }
+      const detail = error instanceof HostError ? `${error.message}${error.detail ? `：${error.detail}` : ''}` : String(error);
+      steps.push({ key: 'connect', ok: false, detail });
+      this.setStatus(machineId, 'error', detail);
+      return { ok: false, steps, status: 'error', statusDetail: detail };
+    }
+
+    let capabilities: MachineCapabilities = {};
+    try {
+      capabilities = await host.probe();
+      steps.push({ key: 'probe', ok: true, detail: `${capabilities.os ?? '未知系统'} · ${capabilities.arch ?? ''}`.trim() });
+    } catch (error) {
+      if (error instanceof TrustRequiredError) {
+        steps.push({ key: 'fingerprint', ok: false, detail: `需要确认指纹 SHA256:${error.fingerprint}` });
+        this.setStatus(machineId, 'error', '需要确认服务器指纹');
+        return { ok: false, steps, status: 'error', statusDetail: '需要确认服务器指纹', trustRequired: { fingerprint: error.fingerprint } };
+      }
+      steps.push({ key: 'probe', ok: false, detail: String(error) });
+    }
+
+    steps.push({
+      key: 'git',
+      ok: Boolean(capabilities.git),
+      detail: capabilities.git ? `git 可用：${capabilities.gitVersion ?? capabilities.git}` : '未找到 git，远端构建需要先安装 git',
+    });
+
+    try {
+      const dir = machine.workRoot;
+      await host.mkdirp(dir);
+      const probeFile = host.join(dir, '.yfy-probe');
+      await host.writeFile(probeFile, `yfy ${Date.now()}`);
+      const echo = await host.readFile(probeFile);
+      await host.rmrf(probeFile);
+      steps.push({ key: 'write', ok: echo.length > 0, detail: `工作目录可写：${dir}` });
+      capabilities.workRootWritable = true;
+    } catch (error) {
+      if (error instanceof TrustRequiredError) {
+        steps.push({ key: 'fingerprint', ok: false, detail: `需要确认指纹 SHA256:${error.fingerprint}` });
+        this.setStatus(machineId, 'error', '需要确认服务器指纹');
+        return { ok: false, steps, status: 'error', statusDetail: '需要确认服务器指纹', trustRequired: { fingerprint: error.fingerprint } };
+      }
+      capabilities.workRootWritable = false;
+      steps.push({ key: 'write', ok: false, detail: `工作目录不可写：${String(error)}` });
+    }
+
+    steps.push({
+      key: 'cli',
+      ok: Boolean(capabilities.claude || capabilities.codex),
+      detail: capabilities.claude
+        ? `Claude Code 可用`
+        : capabilities.codex
+          ? `Codex 可用`
+          : '未检测到 CLI Agent（仍可用 API 或模拟执行器）',
+    });
+
+    const ok = steps.every((step) => step.ok || step.key === 'cli');
+    const detail = ok ? '连接正常' : '部分检查未通过';
+    const merged: MachineCapabilities = {
+      ...capabilities,
+      claudeVerified: machine.capabilities.claudeVerified,
+      codexVerified: machine.capabilities.codexVerified,
+    };
+    const updated = this.repo.updateMachine(machineId, {
+      capabilities: merged,
+      status: ok ? 'online' : 'error',
+      statusDetail: detail,
+      fingerprint: machine.fingerprint ?? undefined,
+    });
+    this.bus.publish({ type: 'machine.status', payload: { machineId, status: updated.status, detail, capabilities: merged } });
+    return { ok, steps, capabilities: merged, status: updated.status, statusDetail: detail };
+  }
+
+  /** Verifies a CLI agent by asking it a one-word question. */
+  async verifyCli(machineId: string, runtime: 'claude' | 'codex'): Promise<{ ok: boolean; detail: string }> {
+    const machine = this.repo.getMachine(machineId);
+    if (!machine) throw new HostError('机器不存在');
+    const host = await this.get(machineId);
+    const argv =
+      runtime === 'claude'
+        ? ['claude', '-p', '--output-format', 'text', 'Reply with the single word: OK']
+        : ['codex', 'exec', '--skip-git-repo-check', 'Reply with the single word: OK'];
+    const result = await host.exec(argv, { timeoutMs: 120_000 }).catch((error: unknown) => {
+      const message = error instanceof HostError ? `${error.message}${error.detail ? `：${error.detail}` : ''}` : String(error);
+      return { code: -1, stdout: '', stderr: message };
+    });
+    const ok = result.code === 0 && /ok/i.test(result.stdout);
+    const capabilities: MachineCapabilities = {
+      ...machine.capabilities,
+      ...(runtime === 'claude' ? { claudeVerified: ok } : { codexVerified: ok }),
+    };
+    this.repo.updateMachine(machineId, {
+      capabilities,
+      status: ok ? 'online' : machine.status,
+      statusDetail: ok ? `${runtime} 已验证` : `${runtime} 验证失败`,
+    });
+    this.bus.publish({
+      type: 'machine.status',
+      payload: { machineId, status: ok ? 'online' : machine.status, detail: ok ? `${runtime} 已验证` : `${runtime} 验证失败`, capabilities },
+    });
+    return {
+      ok,
+      detail: ok
+        ? `${runtime} 可用`
+        : (result.stderr || result.stdout || '验证失败').trim().slice(0, 500),
+    };
+  }
+
+  async refreshQuiet(machineId: string): Promise<Machine | null> {
+    const machine = this.repo.getMachine(machineId);
+    if (!machine) return null;
+    if (machine.kind === 'local') {
+      const host = await this.get(machineId);
+      const capabilities = await host.probe().catch(() => machine.capabilities);
+      return this.repo.updateMachine(machineId, { capabilities, status: 'online', statusDetail: '本地主机', lastSeen: Date.now() });
+    }
+    return machine;
+  }
+
+  trust(machineId: string, fingerprint: string): Machine {
+    const machine = this.repo.getMachine(machineId);
+    if (!machine) throw new HostError('机器不存在');
+    this.repo.trustFingerprint(machineId, fingerprint, 'ssh-ed25519');
+    const updated = this.repo.updateMachine(machineId, { fingerprint });
+    this.hosts.delete(machineId);
+    return updated;
+  }
+
+  invalidate(machineId: string): void {
+    const host = this.hosts.get(machineId);
+    if (host) void host.dispose();
+    this.hosts.delete(machineId);
+  }
+
+  setStatus(machineId: string, status: Machine['status'], detail: string | null): void {
+    this.repo.updateMachine(machineId, { status, statusDetail: detail, lastSeen: status === 'online' ? Date.now() : undefined });
+    this.bus.publish({ type: 'machine.status', payload: { machineId, status, detail } });
+  }
+
+  async disposeAll(): Promise<void> {
+    for (const host of this.hosts.values()) {
+      await host.dispose().catch(() => undefined);
+    }
+    this.hosts.clear();
+  }
+}

@@ -1,0 +1,144 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
+
+const DEV_URL = process.env.YFY_WEB_URL ?? null;
+const DATA_ROOT = process.env.YFY_DATA_DIR ?? path.join(app.getPath('userData'), 'data');
+
+// Keep Chromium's own cache inside our data directory. Some Windows profiles
+// carry broken ACLs on AppData\Roaming\Electron which makes the GPU cache
+// creation fail hard.
+try {
+  fs.mkdirSync(DATA_ROOT, { recursive: true });
+  app.setPath('userData', path.join(DATA_ROOT, 'shell'));
+} catch {
+  // keep Electron's default if the data directory is not writable yet
+}
+
+if (process.env.YFY_DISABLE_GPU === '1') {
+  app.commandLine.appendSwitch('disable-gpu');
+  app.commandLine.appendSwitch('disable-software-rasterizer');
+}
+
+const LOG_FILE = path.join(DATA_ROOT, 'logs', 'desktop.log');
+function log(line: string): void {
+  try {
+    fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+    fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // logging must never take the app down
+  }
+}
+
+let mainWindow: BrowserWindow | null = null;
+let closeServer: (() => Promise<void>) | null = null;
+
+async function boot(): Promise<void> {
+  const token = crypto.randomBytes(24).toString('hex');
+  const serverModule = require(path.join(__dirname, '..', 'server', 'index.js')) as typeof import('../server/index');
+  log(`starting server data=${DATA_ROOT} dev=${Boolean(DEV_URL)}`);
+  const server = await serverModule.startServer({
+    dataDir: DATA_ROOT,
+    port: 0,
+    staticDir: path.join(app.getAppPath(), 'dist', 'web'),
+    token: DEV_URL ? null : token,
+    safeStorage,
+    version: app.getVersion(),
+  });
+  closeServer = server.close;
+  log(`server ready on ${server.port}`);
+
+  const url = DEV_URL ?? `http://127.0.0.1:${server.port}/`;
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 920,
+    minWidth: 1024,
+    minHeight: 680,
+    show: false,
+    backgroundColor: '#0a0c0f',
+    title: '易付云工作台',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      additionalArguments: [`--yfy-token=${DEV_URL ? '' : token}`, `--yfy-data-dir=${DATA_ROOT}`],
+    },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    log('window ready');
+    mainWindow?.show();
+  });
+  mainWindow.webContents.on('render-process-gone', (_event, details) => log(`renderer gone: ${details.reason}`));
+  mainWindow.webContents.on('did-fail-load', (_event, code, description) => log(`load failed ${code} ${description}`));
+  mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
+    void shell.openExternal(target);
+    return { action: 'deny' };
+  });
+  await mainWindow.loadURL(url);
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+app.whenReady().then(async () => {
+  app.setAppUserModelId('cn.yifuyun.workspace');
+  log(`app ready electron=${process.versions.electron} node=${process.versions.node}`);
+
+  ipcMain.handle('yfy:pick-directory', async (_event, title?: string) => {
+    const result = await dialog.showOpenDialog({
+      properties: ['openDirectory', 'createDirectory'],
+      title: title ?? '选择目录',
+    });
+    return result.canceled ? null : result.filePaths[0];
+  });
+  ipcMain.handle('yfy:pick-file', async (_event, title?: string) => {
+    const result = await dialog.showOpenDialog({ properties: ['openFile'], title: title ?? '选择文件' });
+    return result.canceled ? null : result.filePaths[0];
+  });
+  ipcMain.handle('yfy:open-external', async (_event, url: string) => {
+    if (/^https?:\/\//i.test(url)) await shell.openExternal(url);
+  });
+  ipcMain.handle('yfy:open-path', async (_event, target: string) => {
+    await shell.openPath(target);
+  });
+  ipcMain.handle('yfy:app-info', async () => ({
+    version: app.getVersion(),
+    dataDir: DATA_ROOT,
+    platform: process.platform,
+  }));
+
+  try {
+    await boot();
+  } catch (error) {
+    log(`boot failed ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+    dialog.showErrorBox('启动失败', String(error instanceof Error ? error.stack ?? error.message : error));
+    app.quit();
+  }
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) void boot();
+  });
+});
+
+process.on('uncaughtException', (error) => {
+  log(`uncaught ${error.stack ?? error.message}`);
+});
+
+app.on('window-all-closed', async () => {
+  if (process.platform !== 'darwin') {
+    if (closeServer) await closeServer().catch(() => undefined);
+    closeServer = null;
+    app.quit();
+  }
+});
+
+app.on('before-quit', async () => {
+  if (closeServer) {
+    await closeServer().catch(() => undefined);
+    closeServer = null;
+  }
+});

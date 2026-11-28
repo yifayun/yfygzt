@@ -1,0 +1,509 @@
+import { nanoid } from 'nanoid';
+import type { Agent, ChangesMeta, Machine, Phase, Project, Route, Run, Task } from '../shared/types';
+import { transition, type TaskAction } from '../shared/state-machine';
+import { slugify } from '../shared/utils';
+import type { Repo } from '../db/repo';
+import type { EventBus } from './events';
+import type { HostRegistry } from './hosts';
+import type { SecretCodec } from './crypto';
+import { RouteService } from './route-service';
+import { createRunner, type ApiProvider } from '../engine';
+import { EngineError } from '../engine/types';
+import {
+  addWorktree,
+  commitAll,
+  currentSha,
+  deleteBranch,
+  diffMeta,
+  isRepo,
+  mergeBranch,
+  removeWorktree,
+} from '../host/git';
+import { HostError } from '../host/types';
+
+type JobMode = 'plan' | 'build' | 'merge';
+
+interface Job {
+  taskId: string;
+  mode: JobMode;
+  feedback?: string;
+}
+
+interface ActiveRun {
+  taskId: string;
+  machineId: string;
+  controller: AbortController;
+}
+
+export interface OrchestratorDeps {
+  repo: Repo;
+  bus: EventBus;
+  hosts: HostRegistry;
+  secrets: SecretCodec;
+  dataDir: string;
+}
+
+/** Owns the queue, execution slots, run lifecycle and every phase transition. */
+export class Orchestrator {
+  private queue: Job[] = [];
+  private active = new Map<string, ActiveRun>();
+  private used = new Map<string, number>();
+  private routeService: RouteService;
+
+  constructor(private readonly deps: OrchestratorDeps) {
+    this.routeService = new RouteService(deps.repo, deps.hosts);
+  }
+
+  // ------------------------------------------------------------------ public
+
+  async start(taskId: string, options: { mode: 'plan' | 'run'; agentId?: string | null; route?: Route | null; machineId?: string | null }): Promise<Task> {
+    const task = this.requireTask(taskId);
+    if (task.phase === 'queued' || task.phase === 'planning' || task.phase === 'building') {
+      throw new HostError('任务正在运行中');
+    }
+    const project = this.requireProject(task.projectId);
+    const machineId = options.machineId ?? task.machineId ?? project.machineId;
+    const machine = this.requireMachine(machineId);
+    const agent = this.resolveAgent(options.agentId ?? task.agentId);
+    const route = options.route ?? (await this.routeService.route(task, project, machine));
+
+    const moved = this.apply(task, options.mode === 'plan' ? 'start-plan' : 'start-run');
+    const updated = this.deps.repo.updateTask(taskId, {
+      phase: moved.phase,
+      gate: null,
+      gateSince: null,
+      machineId: machine.id,
+      agentId: agent?.id ?? null,
+      route,
+      lastError: null,
+    });
+    this.publishTask(updated);
+    this.enqueue({ taskId, mode: options.mode === 'plan' ? 'plan' : 'build' });
+    this.pump();
+    return updated;
+  }
+
+  async confirm(taskId: string): Promise<Task> {
+    const task = this.requireTask(taskId);
+    const plan = this.deps.repo.latestArtifact(taskId, 'plan');
+    const moved = this.apply(task, 'confirm', { hasPlan: Boolean(plan), hasChanges: false });
+    const updated = this.deps.repo.updateTask(taskId, { phase: moved.phase, gate: null, gateSince: null });
+    this.addSystemMessage(taskId, 'notice', 'plan.confirmed');
+    this.publishTask(updated);
+    this.enqueue({ taskId, mode: 'build' });
+    this.pump();
+    return updated;
+  }
+
+  async revisePlan(taskId: string, feedback: string): Promise<Task> {
+    const task = this.requireTask(taskId);
+    const moved = this.apply(task, 'request-plan-changes');
+    const updated = this.deps.repo.updateTask(taskId, { phase: moved.phase, gate: null, gateSince: null });
+    this.publishTask(updated);
+    this.enqueue({ taskId, mode: 'plan', feedback });
+    this.pump();
+    return updated;
+  }
+
+  async requestChanges(taskId: string, feedback: string): Promise<Task> {
+    const task = this.requireTask(taskId);
+    const changes = this.deps.repo.latestArtifact(taskId, 'changes');
+    const moved = this.apply(task, 'request-changes', { hasPlan: true, hasChanges: Boolean(changes) });
+    const updated = this.deps.repo.updateTask(taskId, { phase: moved.phase, gate: null, gateSince: null });
+    this.publishTask(updated);
+    this.enqueue({ taskId, mode: 'build', feedback });
+    this.pump();
+    return updated;
+  }
+
+  async complete(taskId: string, options: { merge: boolean }): Promise<Task> {
+    const task = this.requireTask(taskId);
+    const project = this.requireProject(task.projectId);
+    const branch = this.branchFor(task);
+    const runs = this.deps.repo.listRuns(taskId).filter((run) => run.kind === 'build' && run.status === 'done');
+    const hasBuild = runs.length > 0;
+
+    if (options.merge && hasBuild && task.phase === 'review') {
+      const updated = this.deps.repo.updateTask(taskId, { gate: null, gateSince: null });
+      this.publishTask(updated);
+      this.enqueue({ taskId, mode: 'merge' });
+      this.pump();
+      return updated;
+    }
+
+    const moved = this.apply(task, 'complete', { hasPlan: true, hasChanges: hasBuild });
+    const done = this.deps.repo.updateTask(taskId, { phase: moved.phase, gate: null, gateSince: null, reviewing: false });
+    this.deps.repo.addNotification({ kind: 'done', title: done.title, body: 'done', taskId });
+    this.addSystemMessage(taskId, 'notice', 'task.done');
+    this.publishTask(done);
+    this.deps.bus.publish({ type: 'notification', taskId, payload: { kind: 'done', title: done.title } });
+    return done;
+  }
+
+  close(taskId: string): Task {
+    const task = this.requireTask(taskId);
+    const moved = this.apply(task, 'close');
+    const updated = this.deps.repo.updateTask(taskId, { phase: moved.phase, gate: null, gateSince: null });
+    this.publishTask(updated);
+    return updated;
+  }
+
+  reopen(taskId: string): Task {
+    const task = this.requireTask(taskId);
+    const hasPlan = Boolean(this.deps.repo.latestArtifact(taskId, 'plan'));
+    const hasChanges = Boolean(this.deps.repo.latestArtifact(taskId, 'changes'));
+    const moved = this.apply(task, 'reopen', { hasPlan, hasChanges });
+    const updated = this.deps.repo.updateTask(taskId, {
+      phase: moved.phase,
+      gate: moved.gate,
+      gateSince: moved.gate ? Date.now() : null,
+    });
+    this.publishTask(updated);
+    return updated;
+  }
+
+  async retry(taskId: string): Promise<Task> {
+    const task = this.requireTask(taskId);
+    const moved = this.apply(task, 'retry');
+    const last = this.deps.repo.listRuns(taskId)[0];
+    const mode: JobMode = last?.kind === 'plan' ? 'plan' : 'build';
+    const updated = this.deps.repo.updateTask(taskId, { phase: moved.phase, gate: null, gateSince: null, lastError: null });
+    this.publishTask(updated);
+    this.enqueue({ taskId, mode });
+    this.pump();
+    return updated;
+  }
+
+  stop(taskId: string): Task {
+    const active = this.active.get(taskId);
+    if (active) {
+      active.controller.abort();
+    }
+    const task = this.requireTask(taskId);
+    if (task.phase === 'planning' || task.phase === 'building' || task.phase === 'queued') {
+      const updated = this.deps.repo.updateTask(taskId, { phase: 'failed', lastError: '已停止', gate: null, gateSince: null });
+      this.publishTask(updated);
+      return updated;
+    }
+    return task;
+  }
+
+  async routePreview(taskId: string, machineId?: string | null): Promise<Route> {
+    const task = this.requireTask(taskId);
+    const project = this.requireProject(task.projectId);
+    const machine = this.requireMachine(machineId ?? task.machineId ?? project.machineId);
+    return this.routeService.route(task, project, machine);
+  }
+
+  isRunning(taskId: string): boolean {
+    return this.active.has(taskId);
+  }
+
+  async dispose(): Promise<void> {
+    for (const active of this.active.values()) active.controller.abort();
+    this.queue = [];
+  }
+
+  // ------------------------------------------------------------------ queue
+
+  private enqueue(job: Job): void {
+    if (this.queue.some((item) => item.taskId === job.taskId)) return;
+    this.queue.push(job);
+  }
+
+  private pump(): void {
+    for (const job of [...this.queue]) {
+      const task = this.deps.repo.getTask(job.taskId);
+      if (!task) {
+        this.queue = this.queue.filter((item) => item !== job);
+        continue;
+      }
+      const project = this.deps.repo.getProject(task.projectId);
+      const machineId = task.machineId ?? project?.machineId;
+      if (!machineId) continue;
+      const machine = this.deps.repo.getMachine(machineId);
+      const limit = machine?.concurrency ?? 3;
+      if ((this.used.get(machineId) ?? 0) >= limit) continue;
+      this.queue = this.queue.filter((item) => item !== job);
+      this.used.set(machineId, (this.used.get(machineId) ?? 0) + 1);
+      void this.execute(job).finally(() => {
+        this.used.set(machineId, Math.max(0, (this.used.get(machineId) ?? 1) - 1));
+        this.pump();
+      });
+    }
+  }
+
+  // --------------------------------------------------------------- execution
+
+  private async execute(job: Job): Promise<void> {
+    const task = this.deps.repo.getTask(job.taskId);
+    if (!task) return;
+    if (job.mode === 'merge') {
+      await this.executeMerge(task);
+      return;
+    }
+    await this.executeAgentRun(task, job);
+  }
+
+  private async executeAgentRun(task: Task, job: Job): Promise<void> {
+    const repo = this.deps.repo;
+    const project = this.requireProject(task.projectId);
+    const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const agent = this.resolveAgent(task.agentId);
+    const route = task.route ?? (await this.routeService.route(task, project, machine));
+    const controller = new AbortController();
+    this.active.set(task.id, { taskId: task.id, machineId: machine.id, controller });
+
+    const mode: 'plan' | 'build' = job.mode === 'plan' ? 'plan' : 'build';
+    const branch = this.branchFor(task);
+    const worktree = this.worktreePath(machine, project, task);
+    const run = repo.createRun({
+      taskId: task.id,
+      kind: mode,
+      executor: route.executor,
+      runtime: route.runtime,
+      model: route.model,
+      machineId: machine.id,
+      branch,
+      worktree,
+    });
+
+    const phase: Phase = mode === 'plan' ? 'planning' : 'building';
+    const started = repo.updateTask(task.id, { phase, gate: null, gateSince: null, machineId: machine.id, route });
+    this.publishTask(started);
+    this.deps.bus.publish({ type: 'run.start', runId: run.id, taskId: task.id, payload: { run, phase } });
+
+    const emit = (type: 'thinking' | 'text' | 'tool' | 'log' | 'usage', payload: Record<string, unknown>) => {
+      this.deps.bus.publish({ type: `run.${type}` as const, runId: run.id, taskId: task.id, payload });
+    };
+
+    try {
+      const host = await this.deps.hosts.get(machine.id);
+      if (!(await isRepo(host, project.repoPath))) {
+        throw new EngineError('项目仓库不可用', `在 ${machine.name} 上找不到 git 仓库：${project.repoPath}`);
+      }
+      const baseSha = await currentSha(host, project.repoPath, project.baseBranch);
+      const exists = await host.exists(worktree);
+      if (!exists) {
+        emit('log', { text: `创建 worktree ${worktree}` });
+        await addWorktree(host, project.repoPath, worktree, branch, project.baseBranch);
+      }
+      repo.updateRun(run.id, { baseSha, branch, worktree });
+
+      const planText = mode === 'build' ? (repo.latestArtifact(task.id, 'plan')?.content ?? null) : null;
+      const provider = route.runtime === 'api:openai' ? await this.providerFor(agent) : null;
+      const runner = createRunner(route, provider);
+
+      emit('log', { text: `${runner.id} 开始执行 · ${machine.name}${agent ? ` · ${agent.name}` : ''}` });
+      const result = await runner.run({
+        task: started,
+        run,
+        project,
+        agent,
+        machine,
+        host,
+        worktree,
+        baseSha,
+        branch,
+        mode,
+        route,
+        planText,
+        feedback: job.feedback ?? null,
+        signal: controller.signal,
+        emit,
+      });
+
+      if (mode === 'plan') {
+        const plan = result.plan ?? '';
+        const artifact = repo.addArtifact({ taskId: task.id, runId: run.id, kind: 'plan', content: plan, title: 'Plan' });
+        const current = repo.getTask(task.id)!;
+        const moved = transition(current, 'plan-complete', { hasPlan: true, hasChanges: false });
+        if (!moved.ok) throw new EngineError('阶段流转失败', moved.message);
+        const updated = repo.updateTask(task.id, { phase: moved.phase, gate: moved.gate, gateSince: Date.now(), reviewing: false, tokens: current.tokens + result.tokens });
+        repo.updateRun(run.id, { status: 'done', endedAt: Date.now(), usage: { tokens: result.tokens, steps: result.steps } });
+        this.addSystemMessage(task.id, 'plan-chip', 'plan.ready', { artifactId: artifact.id, runId: run.id, version: artifact.version });
+        this.notify('gate', updated.title, 'gate.plan', task.id);
+        this.publishTask(updated);
+        this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', usage: { tokens: result.tokens, steps: result.steps } } });
+        return;
+      }
+
+      const head = await commitAll(host, worktree, `${task.title} (#${task.seq})`);
+      const headSha = head ?? baseSha;
+      const meta: ChangesMeta = await diffMeta(host, project.repoPath, baseSha, headSha);
+      const artifact = repo.addArtifact({
+        taskId: task.id,
+        runId: run.id,
+        kind: 'changes',
+        content: '',
+        title: 'Changes',
+        meta,
+      });
+      const current = repo.getTask(task.id)!;
+      const moved = transition(current, 'build-complete', { hasPlan: true, hasChanges: true });
+      if (!moved.ok) throw new EngineError('阶段流转失败', moved.message);
+      const updated = repo.updateTask(task.id, {
+        phase: moved.phase,
+        gate: moved.gate,
+        gateSince: Date.now(),
+        reviewing: false,
+        tokens: current.tokens + result.tokens,
+      });
+      repo.updateRun(run.id, { status: 'done', endedAt: Date.now(), headSha, usage: { tokens: result.tokens, steps: result.steps } });
+      this.addSystemMessage(task.id, 'plan-chip', 'changes.ready', {
+        artifactId: artifact.id,
+        runId: run.id,
+        version: artifact.version,
+        files: meta.files.length,
+        additions: meta.additions,
+        deletions: meta.deletions,
+      });
+      this.notify('gate', updated.title, 'gate.changes', task.id);
+      this.publishTask(updated);
+      this.deps.bus.publish({ type: 'run.changes', runId: run.id, taskId: task.id, payload: { meta } });
+      this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', usage: { tokens: result.tokens, steps: result.steps } } });
+    } catch (error) {
+      const aborted = controller.signal.aborted;
+      const message = error instanceof EngineError ? error.message : error instanceof HostError ? `${error.message}${error.detail ? `：${error.detail}` : ''}` : String(error);
+      const detail = error instanceof EngineError ? error.detail : error instanceof HostError ? error.detail : undefined;
+      repo.updateRun(run.id, { status: aborted ? 'stopped' : 'failed', endedAt: Date.now(), error: [message, detail].filter(Boolean).join('\n') });
+      const current = repo.getTask(task.id);
+      if (current && (current.phase === 'planning' || current.phase === 'building' || current.phase === 'queued')) {
+        const failed = repo.updateTask(task.id, {
+          phase: 'failed',
+          lastError: [message, detail].filter(Boolean).join(' · '),
+          reviewing: false,
+        });
+        this.addSystemMessage(task.id, 'error', aborted ? 'run.stopped' : 'run.failed', { message, detail: detail ?? null });
+        this.notify('failed', failed.title, aborted ? 'run.stopped' : 'run.failed', task.id);
+        this.publishTask(failed);
+      }
+      this.deps.bus.publish({ type: 'run.error', runId: run.id, taskId: task.id, payload: { message, detail: detail ?? null, aborted } });
+      this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: aborted ? 'stopped' : 'failed' } });
+    } finally {
+      this.active.delete(task.id);
+    }
+  }
+
+  private async executeMerge(task: Task): Promise<void> {
+    const repo = this.deps.repo;
+    const project = this.requireProject(task.projectId);
+    const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const branch = this.branchFor(task);
+    const run = repo.createRun({
+      taskId: task.id,
+      kind: 'merge',
+      executor: 'mock',
+      runtime: 'mock',
+      model: null,
+      machineId: machine.id,
+      branch,
+      worktree: null,
+    });
+    this.deps.bus.publish({ type: 'run.start', runId: run.id, taskId: task.id, payload: { run } });
+    try {
+      const host = await this.deps.hosts.get(machine.id);
+      const result = await mergeBranch(host, project.repoPath, project.baseBranch, branch, project.mergeStrategy);
+      if (!result.ok) {
+        repo.updateRun(run.id, { status: 'failed', endedAt: Date.now(), error: result.detail });
+        const current = repo.getTask(task.id)!;
+        const updated = repo.updateTask(task.id, { phase: 'review', gate: 'changes', gateSince: current.gateSince ?? Date.now(), lastError: result.detail });
+        this.addSystemMessage(task.id, 'error', 'merge.failed', { message: result.detail });
+        this.notify('failed', updated.title, 'merge.failed', task.id);
+        this.publishTask(updated);
+        this.deps.bus.publish({ type: 'run.error', runId: run.id, taskId: task.id, payload: { message: result.detail } });
+        return;
+      }
+      repo.updateRun(run.id, { status: 'done', endedAt: Date.now(), headSha: result.sha ?? null });
+      const done = repo.updateTask(task.id, { phase: 'done', gate: null, gateSince: null, reviewing: false });
+      this.addSystemMessage(task.id, 'notice', 'task.done');
+      this.notify('done', done.title, 'done', task.id);
+      this.publishTask(done);
+      const worktree = this.worktreePath(machine, project, task);
+      if (project.deleteBranchOnDone) {
+        await removeWorktree(host, project.repoPath, worktree).catch(() => undefined);
+        await deleteBranch(host, project.repoPath, branch).catch(() => undefined);
+      }
+      this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', merged: true } });
+    } catch (error) {
+      const message = error instanceof HostError ? `${error.message}：${error.detail ?? ''}` : String(error);
+      repo.updateRun(run.id, { status: 'failed', endedAt: Date.now(), error: message });
+      const current = repo.getTask(task.id)!;
+      const updated = repo.updateTask(task.id, { phase: 'review', gate: 'changes', gateSince: current.gateSince ?? Date.now(), lastError: message });
+      this.addSystemMessage(task.id, 'error', 'merge.failed', { message });
+      this.notify('failed', updated.title, 'merge.failed', task.id);
+      this.publishTask(updated);
+      this.deps.bus.publish({ type: 'run.error', runId: run.id, taskId: task.id, payload: { message } });
+    }
+  }
+
+  // ---------------------------------------------------------------- helpers
+
+  private apply(task: Task, action: TaskAction, ctx?: { hasPlan: boolean; hasChanges: boolean }) {
+    const hasPlan = ctx?.hasPlan ?? Boolean(this.deps.repo.latestArtifact(task.id, 'plan'));
+    const hasChanges = ctx?.hasChanges ?? Boolean(this.deps.repo.latestArtifact(task.id, 'changes'));
+    const moved = transition(task, action, { hasPlan, hasChanges });
+    if (!moved.ok) throw new HostError(moved.message, moved.code);
+    return moved;
+  }
+
+  private requireTask(taskId: string): Task {
+    const task = this.deps.repo.getTask(taskId);
+    if (!task) throw new HostError('任务不存在', taskId);
+    return task;
+  }
+
+  private requireProject(projectId: string): Project {
+    const project = this.deps.repo.getProject(projectId);
+    if (!project) throw new HostError('项目不存在', projectId);
+    return project;
+  }
+
+  private requireMachine(machineId: string): Machine {
+    const machine = this.deps.repo.getMachine(machineId);
+    if (!machine) throw new HostError('机器不存在', machineId);
+    return machine;
+  }
+
+  private resolveAgent(agentId: string | null): Agent | null {
+    if (!agentId) return null;
+    return this.deps.repo.getAgent(agentId);
+  }
+
+  private branchFor(task: Task): string {
+    return `yfw/${task.seq}-${slugify(task.title, 'task')}`;
+  }
+
+  private worktreePath(machine: Machine, project: Project, task: Task): string {
+    const base = machine.workRoot.replace(/[\\/]+$/, '');
+    const sep = machine.kind === 'ssh' ? '/' : base.includes('\\') ? '\\' : '/';
+    return `${base}${sep}${project.slug}${sep}task-${task.seq}`;
+  }
+
+  private async providerFor(agent: Agent | null): Promise<ApiProvider | null> {
+    const providers = this.deps.repo.listProviders().filter((provider) => provider.hasKey);
+    if (!providers.length) return null;
+    const chosen = (agent?.providerId ? providers.find((provider) => provider.id === agent.providerId) : null) ?? providers[0]!;
+    const cipher = this.deps.repo.getProviderSecret(chosen.id);
+    if (!cipher) return null;
+    const apiKey = await this.deps.secrets.decrypt(cipher);
+    return { baseUrl: chosen.baseUrl, model: agent?.model ?? chosen.model, apiKey };
+  }
+
+  private addSystemMessage(taskId: string, kind: 'notice' | 'error' | 'plan-chip', code: string, meta?: Record<string, unknown>): void {
+    this.deps.repo.addMessage({ scope: 'task', taskId, role: 'system', kind, content: code, meta: meta ?? null });
+  }
+
+  private notify(kind: 'gate' | 'failed' | 'done', title: string, body: string, taskId: string): void {
+    this.deps.repo.addNotification({ kind, title, body, taskId });
+    this.deps.bus.publish({ type: 'notification', taskId, payload: { kind, title, body } });
+  }
+
+  private publishTask(task: Task): void {
+    this.deps.bus.publish({ type: 'task.update', taskId: task.id, payload: { task } });
+  }
+}
+
+export function newTaskId(): string {
+  return `task_${nanoid(10)}`;
+}

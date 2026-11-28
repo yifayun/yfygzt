@@ -1,0 +1,352 @@
+import type { Route, RouteSignal, Tier, ThinkingLevel } from './types';
+
+export interface RouterAvailability {
+  mock: boolean;
+  claude: boolean;
+  codex: boolean;
+  api: boolean;
+  providerCount: number;
+}
+
+export interface RouterMachine {
+  kind: 'local' | 'ssh';
+  git: boolean;
+  node: boolean;
+  claude: boolean;
+  codex: boolean;
+  detectedClaude?: boolean;
+  detectedCodex?: boolean;
+  concurrency: number;
+}
+
+export interface RouteInput {
+  title: string;
+  spec: string;
+  tags: string[];
+  project: { fileCount: number; languages: number };
+  machine: RouterMachine | null;
+  history: { attempts: number; failures: number };
+  available: RouterAvailability;
+}
+
+export type RouteReasonCode =
+  | 'mock-only'
+  | 'cli-unverified'
+  | 'light-fast'
+  | 'standard-main'
+  | 'heavy-strong'
+  | 'remote-no-cli'
+  | 'user-override'
+  | 'llm-decided';
+
+export interface RouteDecision extends Route {
+  reasonCode: RouteReasonCode;
+}
+
+const HEAVY_HINTS = [
+  '重构',
+  '迁移',
+  '架构',
+  '全站',
+  '跨模块',
+  '数据库',
+  '权限',
+  '部署',
+  '上线',
+  'refactor',
+  'migrate',
+  'architecture',
+  'database',
+  'permission',
+  'deploy',
+  'across',
+  'rewrite',
+];
+
+const RISK_HINTS = [
+  '安全',
+  '支付',
+  '数据',
+  '删除',
+  '生产',
+  '回滚',
+  '兼容',
+  'security',
+  'payment',
+  'data',
+  'delete',
+  'production',
+  'rollback',
+  'breaking',
+];
+
+function countAcceptanceLines(spec: string): number {
+  return spec
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^[-*]\s+\[[ x]\]/.test(line) || /^[-*]\s+/.test(line)).length;
+}
+
+function includesAny(text: string, hints: string[]): string[] {
+  const lower = text.toLowerCase();
+  return hints.filter((hint) => lower.includes(hint.toLowerCase()));
+}
+
+/** Heuristic complexity score in 0..100, with the evidence that produced it. */
+export function scoreTask(input: RouteInput): {
+  score: number;
+  tier: Tier;
+  signals: RouteSignal[];
+} {
+  const specText = `${input.title}\n${input.spec}`;
+  const specLength = specText.trim().length;
+  const acceptance = countAcceptanceLines(input.spec);
+
+  const specScore = Math.min(1, specLength / 900) * 0.6 + Math.min(1, acceptance / 6) * 0.4;
+  const surfaceScore = Math.min(
+    1,
+    input.project.fileCount / 800 + (input.project.languages > 4 ? 0.15 : 0),
+  );
+  const heavyHits = includesAny(specText, HEAVY_HINTS);
+  const heavyScore = Math.min(1, heavyHits.length / 4 + (input.project.fileCount > 1500 ? 0.2 : 0));
+  const riskScore = Math.min(1, includesAny(specText, RISK_HINTS).length / 3);
+  const historyScore =
+    input.history.attempts === 0 ? 0 : Math.min(1, input.history.failures / input.history.attempts);
+
+  const signals: RouteSignal[] = [
+    {
+      key: 'specSize',
+      weight: 0.24,
+      value: Math.round(specScore * 100),
+      hint: `${specLength} 字 / ${acceptance} 条要点`,
+    },
+    {
+      key: 'surface',
+      weight: 0.24,
+      value: Math.round(surfaceScore * 100),
+      hint: `${input.project.fileCount} 个文件 / ${input.project.languages} 种语言`,
+    },
+    {
+      key: 'scope',
+      weight: 0.2,
+      value: Math.round(heavyScore * 100),
+      hint: heavyHits.length ? heavyHits.slice(0, 3).join('、') : '无跨模块信号',
+    },
+    {
+      key: 'risk',
+      weight: 0.14,
+      value: Math.round(riskScore * 100),
+      hint: includesAny(specText, RISK_HINTS).slice(0, 3).join('、') || '无风险标签',
+    },
+    {
+      key: 'history',
+      weight: 0.1,
+      value: Math.round(historyScore * 100),
+      hint: input.history.attempts ? `${input.history.failures}/${input.history.attempts} 次失败` : '首次执行',
+    },
+    {
+      key: 'machine',
+      weight: 0.08,
+      value: input.machine ? (input.machine.kind === 'ssh' ? 60 : 40) : 50,
+      hint: !input.machine
+        ? '未绑定机器'
+        : input.machine.kind === 'ssh'
+          ? `SSH 机器${input.machine.git ? '' : '（缺少 git）'}`
+          : '本地机器',
+    },
+  ];
+
+  const score =
+    specScore * 0.24 +
+    surfaceScore * 0.24 +
+    heavyScore * 0.2 +
+    riskScore * 0.14 +
+    historyScore * 0.1 +
+    (input.machine?.kind === 'ssh' ? 0.06 : 0.04);
+
+  const normalized = Math.round(Math.min(1, Math.max(0, score)) * 100);
+  const tier: Tier = normalized < 35 ? 'light' : normalized < 70 ? 'standard' : 'heavy';
+  return { score: normalized, tier, signals };
+}
+
+function thinkingFor(tier: Tier): ThinkingLevel {
+  return tier === 'light' ? 'low' : tier === 'standard' ? 'medium' : 'high';
+}
+
+/**
+ * Pick an execution route from the complexity tier and what is actually
+ * available. Never returns a route whose runtime cannot run here.
+ */
+export function decideRoute(input: RouteInput): RouteDecision {
+  const { score, tier, signals } = scoreTask(input);
+  const machine = input.machine;
+  const localClaude = input.available.claude && (machine ? machine.claude : true);
+  const localCodex = input.available.codex && (machine ? machine.codex : true);
+  const apiReady = input.available.api && input.available.providerCount > 0;
+  const remoteWithoutCli = machine?.kind === 'ssh' && !machine.claude && !machine.codex;
+
+  const base = {
+    tier,
+    thinking: thinkingFor(tier),
+    signals: signals.map((s) => ({ ...s, weight: s.weight })),
+    score,
+    decidedBy: 'heuristic' as const,
+    model: null as string | null,
+  };
+
+  if (!input.available.mock && !localClaude && !localCodex && !apiReady) {
+    return {
+      ...base,
+      executor: 'mock',
+      runtime: 'mock',
+      splitPlanBuild: false,
+      aiReview: false,
+      reason: '没有可用的执行器，使用内置模拟器',
+      reasonCode: 'mock-only',
+    };
+  }
+
+  const detectedUnverified = Boolean(machine && (machine.detectedClaude || machine.detectedCodex));
+  if (detectedUnverified && !localClaude && !localCodex && !apiReady) {
+    return {
+      ...base,
+      executor: 'mock',
+      runtime: 'mock',
+      splitPlanBuild: false,
+      aiReview: false,
+      reason: '检测到 CLI Agent，但还没验证登录状态；先用模拟执行器，验证后自动改走真实 CLI',
+      reasonCode: 'cli-unverified',
+    };
+  }
+
+  const preferCli = localClaude || localCodex;
+  const cliRuntime = localClaude ? 'cli:claude' : 'cli:codex';
+
+  if (remoteWithoutCli) {
+    if (apiReady) {
+      return {
+        ...base,
+        executor: 'api',
+        runtime: 'api:openai',
+        splitPlanBuild: tier === 'heavy',
+        aiReview: tier === 'heavy',
+        reason: '远端没有安装 CLI Agent，改用 API 执行器',
+        reasonCode: 'remote-no-cli',
+      };
+    }
+    return {
+      ...base,
+      executor: 'mock',
+      runtime: 'mock',
+      splitPlanBuild: false,
+      aiReview: false,
+      reason: '远端缺少 CLI 与 API Key，退化为模拟执行',
+      reasonCode: 'remote-no-cli',
+    };
+  }
+
+  if (tier === 'light') {
+    if (preferCli) {
+      return {
+        ...base,
+        executor: 'cli',
+        runtime: cliRuntime,
+        splitPlanBuild: false,
+        aiReview: false,
+        reason: '任务面小、风险低，用快模型一轮做完',
+        reasonCode: 'light-fast',
+      };
+    }
+    if (apiReady) {
+      return {
+        ...base,
+        executor: 'api',
+        runtime: 'api:openai',
+        splitPlanBuild: false,
+        aiReview: false,
+        reason: '任务面小，调用 API 快模型直接执行',
+        reasonCode: 'light-fast',
+      };
+    }
+    return {
+      ...base,
+      executor: 'mock',
+      runtime: 'mock',
+      splitPlanBuild: false,
+      aiReview: false,
+      reason: '未配置真实执行器，使用内置模拟器演示完整流程',
+      reasonCode: 'mock-only',
+    };
+  }
+
+  if (tier === 'standard') {
+    if (preferCli) {
+      return {
+        ...base,
+        executor: 'cli',
+        runtime: cliRuntime,
+        splitPlanBuild: false,
+        aiReview: true,
+        reason: '中等复杂度，主力模型独立完成并做一次自审',
+        reasonCode: 'standard-main',
+      };
+    }
+    if (apiReady) {
+      return {
+        ...base,
+        executor: 'api',
+        runtime: 'api:openai',
+        splitPlanBuild: false,
+        aiReview: true,
+        reason: '中等复杂度，API 主力模型执行并做一次自审',
+        reasonCode: 'standard-main',
+      };
+    }
+    return {
+      ...base,
+      executor: 'mock',
+      runtime: 'mock',
+      splitPlanBuild: false,
+      aiReview: false,
+      reason: '未配置真实执行器，使用内置模拟器演示完整流程',
+      reasonCode: 'mock-only',
+    };
+  }
+
+  // heavy
+  if (preferCli) {
+    return {
+      ...base,
+      executor: 'cli',
+      runtime: cliRuntime,
+      splitPlanBuild: true,
+      aiReview: true,
+      reason: '跨模块/高风险任务：规划与构建分离、高思考档、默认开启 AI 复审',
+      reasonCode: 'heavy-strong',
+    };
+  }
+  if (apiReady) {
+    return {
+      ...base,
+      executor: 'api',
+      runtime: 'api:openai',
+      splitPlanBuild: true,
+      aiReview: true,
+      reason: '跨模块任务：API 强模型规划与构建分离，并做 AI 复审',
+      reasonCode: 'heavy-strong',
+    };
+  }
+  return {
+    ...base,
+    executor: 'mock',
+    runtime: 'mock',
+    splitPlanBuild: false,
+    aiReview: false,
+    reason: '未配置真实执行器，使用内置模拟器演示完整流程',
+    reasonCode: 'mock-only',
+  };
+}
+
+export function tierLabel(tier: Tier): string {
+  return tier === 'light' ? '轻' : tier === 'standard' ? '中' : '重';
+}

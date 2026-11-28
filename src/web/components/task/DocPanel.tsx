@@ -1,0 +1,313 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Download, Expand, FileDiff, FileText, Filter, Search, X } from 'lucide-react';
+import type { Artifact, ChangeFile, ChangesMeta, Task } from '../../../shared/types';
+import type { TaskDetail } from '../../lib/hooks';
+import { useDiff } from '../../lib/hooks';
+import { useT } from '../../i18n';
+import { useAppStore } from '../../store/app';
+import { Badge, Button, EmptyState, IconButton, Input, Spinner, Tabs, TabsList, TabsTrigger, cn } from '../ui';
+import { Markdown } from '../Markdown';
+import { formatRelative } from '../../lib/format';
+
+type DocTab = 'plan' | 'changes';
+
+function downloadArtifact(artifact: Artifact, name: string): void {
+  const blob = new Blob([artifact.content || ''], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+function FileRow({ file, active, onSelect }: { file: ChangeFile; active: boolean; onSelect: () => void }) {
+  const statusColor =
+    file.status === 'added' ? 'text-success' : file.status === 'deleted' ? 'text-danger' : file.status === 'renamed' ? 'text-review' : 'text-muted';
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={cn(
+        'flex w-full items-center gap-1.5 rounded-md px-1.5 py-[3px] text-left text-[11px]',
+        active ? 'bg-raised text-ink' : 'text-muted hover:bg-raised/60 hover:text-ink',
+      )}
+      title={file.path}
+    >
+      <span className={cn('w-3 shrink-0 font-mono text-[10px]', statusColor)}>
+        {file.status === 'added' ? 'A' : file.status === 'deleted' ? 'D' : file.status === 'renamed' ? 'R' : 'M'}
+      </span>
+      <span className="min-w-0 flex-1 truncate">{file.path.split('/').slice(-2).join('/')}</span>
+      <span className="shrink-0 font-mono text-[9.5px] text-faint">
+        {file.additions ? <span className="text-success">+{file.additions}</span> : null}
+        {file.deletions ? <span className="text-danger"> −{file.deletions}</span> : null}
+      </span>
+    </button>
+  );
+}
+
+interface DiffRow {
+  kind: 'add' | 'del' | 'ctx' | 'hunk' | 'meta';
+  text: string;
+  oldNo: number | null;
+  newNo: number | null;
+}
+
+function parseUnified(patch: string): DiffRow[] {
+  const rows: DiffRow[] = [];
+  let oldNo = 0;
+  let newNo = 0;
+  for (const raw of patch.split('\n')) {
+    if (raw.startsWith('@@')) {
+      const match = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+      oldNo = match ? Number(match[1]) : oldNo;
+      newNo = match ? Number(match[2]) : newNo;
+      rows.push({ kind: 'hunk', text: raw, oldNo: null, newNo: null });
+      continue;
+    }
+    if (raw.startsWith('diff --git') || raw.startsWith('index ') || raw.startsWith('--- ') || raw.startsWith('+++ ') || raw.startsWith('new file') || raw.startsWith('deleted file') || raw.startsWith('similarity') || raw.startsWith('rename ')) {
+      rows.push({ kind: 'meta', text: raw, oldNo: null, newNo: null });
+      continue;
+    }
+    if (raw.startsWith('+')) {
+      rows.push({ kind: 'add', text: raw.slice(1), oldNo: null, newNo });
+      newNo += 1;
+      continue;
+    }
+    if (raw.startsWith('-')) {
+      rows.push({ kind: 'del', text: raw.slice(1), oldNo, newNo: null });
+      oldNo += 1;
+      continue;
+    }
+    if (raw.startsWith('\\')) {
+      rows.push({ kind: 'meta', text: raw, oldNo: null, newNo: null });
+      continue;
+    }
+    rows.push({ kind: 'ctx', text: raw.slice(1), oldNo, newNo });
+    oldNo += 1;
+    newNo += 1;
+  }
+  return rows;
+}
+
+function DiffView({ patch }: { patch: string }) {
+  const rows = useMemo(() => parseUnified(patch), [patch]);
+  return (
+    <div className="min-w-full font-mono text-[11px] leading-[1.65]">
+      {rows.map((row, index) => (
+        <div
+          key={index}
+          className={cn(
+            'flex min-w-max',
+            row.kind === 'add' && 'bg-success/[0.08]',
+            row.kind === 'del' && 'bg-danger/[0.08]',
+            row.kind === 'hunk' && 'bg-raised/70 text-info/80',
+            row.kind === 'meta' && 'text-faint',
+          )}
+        >
+          <span className="w-9 shrink-0 select-none border-r border-line/40 pr-1 text-right text-[9.5px] text-faint/60">
+            {row.oldNo ?? ''}
+          </span>
+          <span className="w-9 shrink-0 select-none border-r border-line/40 pr-1 text-right text-[9.5px] text-faint/60">
+            {row.newNo ?? ''}
+          </span>
+          <span
+            className={cn(
+              'w-4 shrink-0 select-none pl-1',
+              row.kind === 'add' ? 'text-success' : row.kind === 'del' ? 'text-danger' : 'text-transparent',
+            )}
+          >
+            {row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}
+          </span>
+          <span className={cn('whitespace-pre pr-4', row.kind === 'add' && 'text-success/90', row.kind === 'del' && 'text-danger/90')}>
+            {row.text || ' '}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
+  const t = useT();
+  const language = useAppStore((state) => state.language);
+  const [tab, setTab] = useState<DocTab>('plan');
+  const [planVersion, setPlanVersion] = useState<number | null>(null);
+  const [changesVersion, setChangesVersion] = useState<number | null>(null);
+  const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState(false);
+
+  const plans = detail.plans;
+  const changes = detail.changes;
+  const plan = plans.find((item) => item.version === planVersion) ?? plans[0] ?? null;
+  const changeArtifact = changes.find((item) => item.version === changesVersion) ?? changes[0] ?? null;
+  const meta = (changeArtifact?.meta ?? null) as ChangesMeta | null;
+  const diff = useDiff(task.id, changeArtifact?.id ?? null, selectedFile);
+
+  useEffect(() => {
+    if (task.phase === 'confirm') {
+      setTab('plan');
+      return;
+    }
+    if (task.phase === 'review' || task.phase === 'done' || task.phase === 'failed') {
+      setTab(changes.length && !plans.length ? 'changes' : changes.length ? 'changes' : 'plan');
+    }
+  }, [task.phase, plans.length, changes.length]);
+
+  useEffect(() => {
+    setSelectedFile(null);
+    setPlanVersion(null);
+    setChangesVersion(null);
+  }, [task.id]);
+
+  const files = (meta?.files ?? []).filter((file) => {
+    if (query && !file.path.toLowerCase().includes(query.toLowerCase())) return false;
+    return true;
+  });
+
+  return (
+    <div className={cn('flex min-h-0 flex-col border-l border-line bg-surface', expanded ? 'fixed inset-0 z-40' : 'w-[46%] min-w-[380px]')}>
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
+        <Tabs value={tab} onValueChange={(value) => setTab(value as DocTab)} className="flex items-center">
+          <TabsList className="border-0">
+            <TabsTrigger value="plan">
+              <FileText className="mr-1 inline h-3 w-3" />
+              {t('task.plan')}
+              {plans.length ? <span className="ml-1 text-[9.5px] text-faint">v{plan?.version ?? 1}</span> : null}
+            </TabsTrigger>
+            <TabsTrigger value="changes">
+              <FileDiff className="mr-1 inline h-3 w-3" />
+              {t('task.changes')}
+              {changes.length ? <span className="ml-1 text-[9.5px] text-faint">v{changeArtifact?.version ?? 1}</span> : null}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <div className="ml-auto flex items-center gap-1">
+          {tab === 'plan' && plans.length > 1 ? (
+            <select
+              value={plan?.version ?? 1}
+              onChange={(event) => setPlanVersion(Number(event.target.value))}
+              className="h-6 rounded border border-line bg-canvas px-1 text-[10.5px] text-muted"
+            >
+              {plans.map((item) => (
+                <option key={item.id} value={item.version}>
+                  v{item.version}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {tab === 'changes' && changes.length > 1 ? (
+            <select
+              value={changeArtifact?.version ?? 1}
+              onChange={(event) => setChangesVersion(Number(event.target.value))}
+              className="h-6 rounded border border-line bg-canvas px-1 text-[10.5px] text-muted"
+            >
+              {changes.map((item) => (
+                <option key={item.id} value={item.version}>
+                  v{item.version}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {tab === 'plan' && plan ? (
+            <IconButton className="h-6 w-6" onClick={() => downloadArtifact(plan, `plan-${task.seq}-v${plan.version}.md`)} title={t('task.download')}>
+              <Download className="h-3 w-3" />
+            </IconButton>
+          ) : null}
+          <IconButton className="h-6 w-6" onClick={() => setExpanded((value) => !value)} title={t('common.view')}>
+            <Expand className="h-3 w-3" />
+          </IconButton>
+        </div>
+      </div>
+
+      {tab === 'plan' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 scroll-thin">
+          {plan ? (
+            <>
+              <div className="mb-3 flex items-center gap-2 text-[10.5px] text-faint">
+                <Badge tone="brand">{t('task.plan')}</Badge>
+                <span>v{plan.version}</span>
+                <span>·</span>
+                <span>{formatRelative(plan.createdAt, language)}</span>
+              </div>
+              <Markdown content={plan.content} />
+            </>
+          ) : (
+            <EmptyState icon={<FileText className="h-5 w-5" />} title={t('task.noPlan')} hint={t('newTask.planFirstHint')} />
+          )}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <div className="flex w-[212px] shrink-0 flex-col border-r border-line">
+            <div className="border-b border-line p-1.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-faint" />
+                <Input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t('task.filterFiles')}
+                  className="h-6 pl-6 text-[10.5px]"
+                />
+              </div>
+            </div>
+            <div className="border-b border-line px-2 py-1.5 text-[10px] text-faint">
+              {meta ? t('task.changesSummary', { files: meta.files.length, additions: meta.additions, deletions: meta.deletions }) : '—'}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-1 scroll-thin">
+              <button
+                type="button"
+                onClick={() => setSelectedFile(null)}
+                className={cn(
+                  'mb-0.5 flex w-full items-center gap-1.5 rounded-md px-1.5 py-[3px] text-left text-[11px]',
+                  selectedFile === null ? 'bg-raised text-ink' : 'text-muted hover:bg-raised/60',
+                )}
+              >
+                <Filter className="h-3 w-3" />
+                {t('common.all')}
+              </button>
+              {files.map((file) => (
+                <FileRow key={file.path} file={file} active={selectedFile === file.path} onSelect={() => setSelectedFile(file.path)} />
+              ))}
+            </div>
+          </div>
+
+          <div className="min-w-0 flex-1 overflow-auto scroll-thin">
+            {!changeArtifact ? (
+              <EmptyState icon={<FileDiff className="h-5 w-5" />} title={t('task.noChanges')} />
+            ) : diff.isLoading ? (
+              <div className="flex h-24 items-center justify-center">
+                <Spinner className="text-muted" />
+              </div>
+            ) : diff.data?.patch ? (
+              <>
+                {diff.data.truncated ? (
+                  <div className="border-b border-waiting/30 bg-waiting/10 px-3 py-1 text-[10.5px] text-waiting">{t('task.diffTooLarge')}</div>
+                ) : null}
+                <DiffView patch={diff.data.patch} />
+              </>
+            ) : (
+              <EmptyState title={t('task.diffEmpty')} />
+            )}
+          </div>
+        </div>
+      )}
+
+      {expanded ? (
+        <button type="button" onClick={() => setExpanded(false)} className="absolute right-3 top-3 rounded-md bg-raised p-1 text-muted">
+          <X className="h-4 w-4" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+export function PlanBadge({ task, detail }: { task: Task; detail: TaskDetail }) {
+  const t = useT();
+  void task;
+  void detail;
+  return <Badge tone="brand">{t('task.plan')}</Badge>;
+}
+
+export { Button };

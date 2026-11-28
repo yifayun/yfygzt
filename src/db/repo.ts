@@ -1,0 +1,1007 @@
+import { nanoid } from 'nanoid';
+import type {
+  Agent,
+  AppSettings,
+  Artifact,
+  ChangeFile,
+  ChangesMeta,
+  Machine,
+  MachineCapabilities,
+  Message,
+  Notification,
+  Phase,
+  Project,
+  Provider,
+  Route,
+  Run,
+  RunKind,
+  Tag,
+  Task,
+  Team,
+  Topic,
+  TopicBrief,
+} from '../shared/types';
+import type { Db, SqlValue } from './index';
+
+const now = () => Date.now();
+const json = (value: unknown): string => JSON.stringify(value ?? null);
+const parseJson = <T>(value: unknown, fallback: T): T => {
+  if (typeof value !== 'string' || !value) return fallback;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
+};
+
+type Row = Record<string, unknown>;
+
+export interface AgentInput {
+  name: string;
+  role?: string;
+  avatar?: string;
+  color?: string;
+  runtime?: Agent['runtime'];
+  providerId?: string | null;
+  model?: string | null;
+  thinking?: Agent['thinking'];
+  permissions?: Agent['permissions'];
+}
+
+export interface MachineInput {
+  name: string;
+  kind: Machine['kind'];
+  host?: string | null;
+  port?: number | null;
+  user?: string | null;
+  authKind?: Machine['authKind'];
+  secretCipher?: string | null;
+  keyPath?: string | null;
+  passphraseCipher?: string | null;
+  workRoot: string;
+  concurrency?: number;
+}
+
+export interface ProjectInput {
+  name: string;
+  slug: string;
+  icon?: string;
+  machineId: string;
+  repoPath: string;
+  remoteUrl?: string | null;
+  baseBranch?: string;
+  mergeStrategy?: Project['mergeStrategy'];
+  deleteBranchOnDone?: boolean;
+}
+
+export interface TaskInput {
+  projectId: string;
+  title: string;
+  spec?: string;
+  agentId?: string | null;
+  machineId?: string | null;
+  route?: Route | null;
+  createdBy?: Task['createdBy'];
+  origin?: string;
+  tagIds?: string[];
+}
+
+export class Repo {
+  constructor(private readonly db: Db) {}
+
+  // ---------- meta / settings ----------
+
+  getMeta(key: string): string | null {
+    const row = this.db.get<{ value: string }>('SELECT value FROM meta WHERE key = ?', [key]);
+    return row?.value ?? null;
+  }
+
+  setMeta(key: string, value: string): void {
+    this.db.run('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = ?', [
+      key,
+      value,
+      value,
+    ]);
+  }
+
+  getSettings(): AppSettings {
+    const raw = this.getMeta('settings');
+    const defaults: AppSettings = {
+      theme: 'dark',
+      language: 'zh-CN',
+      chiefAgentId: null,
+      routerMode: 'heuristic',
+      dataDir: '',
+      version: '0.1.0',
+    };
+    return { ...defaults, ...parseJson<Partial<AppSettings>>(raw, {}) };
+  }
+
+  saveSettings(patch: Partial<AppSettings>): AppSettings {
+    const next = { ...this.getSettings(), ...patch };
+    this.setMeta('settings', json(next));
+    return next;
+  }
+
+  // ---------- team / members ----------
+
+  getTeam(): Team {
+    const row = this.db.get<Row>('SELECT * FROM team LIMIT 1');
+    if (!row) throw new Error('团队尚未初始化');
+    return { id: String(row.id), name: String(row.name), charter: String(row.charter ?? '') };
+  }
+
+  saveTeam(patch: Partial<Team>): Team {
+    const team = this.getTeam();
+    const next = { ...team, ...patch };
+    this.db.run('UPDATE team SET name = ?, charter = ? WHERE id = ?', [next.name, next.charter, next.id]);
+    return next;
+  }
+
+  initTeam(team: Team): void {
+    this.db.run('INSERT INTO team (id, name, charter) VALUES (?, ?, ?)', [team.id, team.name, team.charter]);
+  }
+
+  addMember(input: { id: string; name: string; avatar: string; role?: string }): void {
+    this.db.run('INSERT INTO members (id, name, avatar, role) VALUES (?, ?, ?, ?)', [
+      input.id,
+      input.name,
+      input.avatar,
+      input.role ?? 'admin',
+    ]);
+  }
+
+  listMembers(): { id: string; name: string; avatar: string }[] {
+    return this.db.all<Row>('SELECT * FROM members ORDER BY rowid').map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      avatar: String(row.avatar),
+    }));
+  }
+
+  getOwner(): { id: string; name: string; avatar: string } {
+    const members = this.listMembers();
+    if (!members.length) throw new Error('缺少团队成员');
+    return members[0]!;
+  }
+
+  // ---------- agents ----------
+
+  listAgents(): Agent[] {
+    return this.db.all<Row>('SELECT * FROM agents ORDER BY created_at').map(mapAgent);
+  }
+
+  getAgent(id: string): Agent | null {
+    const row = this.db.get<Row>('SELECT * FROM agents WHERE id = ?', [id]);
+    return row ? mapAgent(row) : null;
+  }
+
+  createAgent(input: AgentInput): Agent {
+    const id = `agent_${nanoid(10)}`;
+    this.db.run(
+      `INSERT INTO agents (id, name, role, avatar, color, runtime, provider_id, model, thinking, permissions, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        input.name,
+        input.role ?? '',
+        input.avatar ?? '🤖',
+        input.color ?? '#34D3B4',
+        input.runtime ?? 'mock',
+        input.providerId ?? null,
+        input.model ?? null,
+        input.thinking ?? 'medium',
+        json(input.permissions ?? { push: false, merge: false, remoteShell: false }),
+        now(),
+      ],
+    );
+    return this.getAgent(id)!;
+  }
+
+  updateAgent(id: string, patch: Partial<AgentInput>): Agent {
+    const current = this.getAgent(id);
+    if (!current) throw new Error('Agent 不存在');
+    const next = {
+      ...current,
+      ...patch,
+      permissions: patch.permissions ?? current.permissions,
+    };
+    this.db.run(
+      `UPDATE agents SET name = ?, role = ?, avatar = ?, color = ?, runtime = ?, provider_id = ?, model = ?, thinking = ?, permissions = ? WHERE id = ?`,
+      [
+        next.name,
+        next.role,
+        next.avatar,
+        next.color,
+        next.runtime,
+        next.providerId,
+        next.model,
+        next.thinking,
+        json(next.permissions),
+        id,
+      ],
+    );
+    return this.getAgent(id)!;
+  }
+
+  deleteAgent(id: string): void {
+    this.db.run('DELETE FROM agents WHERE id = ?', [id]);
+    this.db.run('DELETE FROM agent_memories WHERE agent_id = ?', [id]);
+    this.db.run('UPDATE tasks SET agent_id = NULL WHERE agent_id = ?', [id]);
+  }
+
+  listMemories(agentId: string): { id: string; content: string; source: string | null; createdAt: number }[] {
+    return this.db
+      .all<Row>('SELECT * FROM agent_memories WHERE agent_id = ? ORDER BY created_at DESC', [agentId])
+      .map((row) => ({
+        id: String(row.id),
+        content: String(row.content),
+        source: (row.source as string | null) ?? null,
+        createdAt: Number(row.created_at),
+      }));
+  }
+
+  addMemory(agentId: string, content: string, source = 'run'): void {
+    this.db.run('INSERT INTO agent_memories (id, agent_id, content, source, created_at) VALUES (?, ?, ?, ?, ?)', [
+      `mem_${nanoid(10)}`,
+      agentId,
+      content,
+      source,
+      now(),
+    ]);
+  }
+
+  deleteMemory(id: string): void {
+    this.db.run('DELETE FROM agent_memories WHERE id = ?', [id]);
+  }
+
+  // ---------- providers ----------
+
+  listProviders(): Provider[] {
+    return this.db.all<Row>('SELECT * FROM providers ORDER BY created_at').map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      baseUrl: String(row.base_url),
+      model: String(row.model),
+      hasKey: Boolean(row.api_key_cipher),
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  getProviderSecret(id: string): string | null {
+    const row = this.db.get<{ api_key_cipher: string | null }>('SELECT api_key_cipher FROM providers WHERE id = ?', [id]);
+    return row?.api_key_cipher ?? null;
+  }
+
+  createProvider(input: { name: string; baseUrl: string; model: string; apiKeyCipher: string | null }): Provider {
+    const id = `prov_${nanoid(10)}`;
+    this.db.run('INSERT INTO providers (id, name, base_url, model, api_key_cipher, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
+      id,
+      input.name,
+      input.baseUrl,
+      input.model,
+      input.apiKeyCipher,
+      now(),
+    ]);
+    return this.listProviders().find((p) => p.id === id)!;
+  }
+
+  updateProvider(id: string, patch: { name?: string; baseUrl?: string; model?: string; apiKeyCipher?: string | null }): void {
+    const current = this.db.get<Row>('SELECT * FROM providers WHERE id = ?', [id]);
+    if (!current) throw new Error('Provider 不存在');
+    this.db.run('UPDATE providers SET name = ?, base_url = ?, model = ?, api_key_cipher = ? WHERE id = ?', [
+      patch.name ?? String(current.name),
+      patch.baseUrl ?? String(current.base_url),
+      patch.model ?? String(current.model),
+      patch.apiKeyCipher === undefined ? (current.api_key_cipher as string | null) : patch.apiKeyCipher,
+      id,
+    ]);
+  }
+
+  deleteProvider(id: string): void {
+    this.db.run('DELETE FROM providers WHERE id = ?', [id]);
+    this.db.run('UPDATE agents SET provider_id = NULL WHERE provider_id = ?', [id]);
+  }
+
+  // ---------- machines ----------
+
+  listMachines(): Machine[] {
+    return this.db.all<Row>('SELECT * FROM machines ORDER BY created_at').map(mapMachine);
+  }
+
+  getMachine(id: string): Machine | null {
+    const row = this.db.get<Row>('SELECT * FROM machines WHERE id = ?', [id]);
+    return row ? mapMachine(row) : null;
+  }
+
+  getMachineSecrets(id: string): { secret: string | null; passphrase: string | null } {
+    const row = this.db.get<Row>('SELECT secret_cipher, passphrase_cipher FROM machines WHERE id = ?', [id]);
+    return {
+      secret: (row?.secret_cipher as string | null) ?? null,
+      passphrase: (row?.passphrase_cipher as string | null) ?? null,
+    };
+  }
+
+  createMachine(input: MachineInput): Machine {
+    const id = `mach_${nanoid(10)}`;
+    this.db.run(
+      `INSERT INTO machines (id, name, kind, host, port, "user", auth_kind, secret_cipher, key_path, passphrase_cipher, work_root, status, status_detail, last_seen, capabilities, concurrency, fingerprint, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', NULL, NULL, '{}', ?, NULL, ?)`,
+      [
+        id,
+        input.name,
+        input.kind,
+        input.host ?? null,
+        input.port ?? null,
+        input.user ?? null,
+        input.authKind ?? null,
+        input.secretCipher ?? null,
+        input.keyPath ?? null,
+        input.passphraseCipher ?? null,
+        input.workRoot,
+        input.concurrency ?? 3,
+        now(),
+      ],
+    );
+    return this.getMachine(id)!;
+  }
+
+  updateMachine(id: string, patch: Partial<MachineInput> & { status?: Machine['status']; statusDetail?: string | null; capabilities?: MachineCapabilities; fingerprint?: string | null; lastSeen?: number | null }): Machine {
+    const current = this.getMachine(id);
+    if (!current) throw new Error('机器不存在');
+    this.db.run(
+      `UPDATE machines SET name = ?, host = ?, port = ?, "user" = ?, auth_kind = ?, key_path = ?, work_root = ?, concurrency = ?, status = ?, status_detail = ?, capabilities = ?, fingerprint = ?, last_seen = ? WHERE id = ?`,
+      [
+        patch.name ?? current.name,
+        patch.host === undefined ? current.host : patch.host,
+        patch.port === undefined ? current.port : patch.port,
+        patch.user === undefined ? current.user : patch.user,
+        patch.authKind === undefined ? current.authKind : patch.authKind,
+        patch.keyPath === undefined ? current.keyPath : patch.keyPath,
+        patch.workRoot ?? current.workRoot,
+        patch.concurrency ?? current.concurrency,
+        patch.status ?? current.status,
+        patch.statusDetail === undefined ? current.statusDetail : patch.statusDetail,
+        json(patch.capabilities ?? current.capabilities),
+        patch.fingerprint === undefined ? current.fingerprint : patch.fingerprint,
+        now(),
+        id,
+      ],
+    );
+    if (patch.secretCipher !== undefined) {
+      this.db.run('UPDATE machines SET secret_cipher = ? WHERE id = ?', [patch.secretCipher, id]);
+    }
+    if (patch.passphraseCipher !== undefined) {
+      this.db.run('UPDATE machines SET passphrase_cipher = ? WHERE id = ?', [patch.passphraseCipher, id]);
+    }
+    return this.getMachine(id)!;
+  }
+
+  deleteMachine(id: string): void {
+    this.db.run('DELETE FROM machines WHERE id = ?', [id]);
+  }
+
+  trustFingerprint(machineId: string, fingerprint: string, algorithm: string): void {
+    this.db.run(
+      'INSERT INTO ssh_known_hosts (machine_id, fingerprint, algorithm, trusted_at) VALUES (?, ?, ?, ?) ON CONFLICT(machine_id, fingerprint) DO NOTHING',
+      [machineId, fingerprint, algorithm, now()],
+    );
+  }
+
+  isFingerprintTrusted(machineId: string, fingerprint: string): boolean {
+    return Boolean(
+      this.db.get('SELECT 1 FROM ssh_known_hosts WHERE machine_id = ? AND fingerprint = ?', [machineId, fingerprint]),
+    );
+  }
+
+  // ---------- projects ----------
+
+  listProjects(): Project[] {
+    return this.db.all<Row>('SELECT * FROM projects ORDER BY created_at').map(mapProject);
+  }
+
+  getProject(id: string): Project | null {
+    const row = this.db.get<Row>('SELECT * FROM projects WHERE id = ?', [id]);
+    return row ? mapProject(row) : null;
+  }
+
+  createProject(input: ProjectInput): Project {
+    const id = `proj_${nanoid(10)}`;
+    this.db.run(
+      `INSERT INTO projects (id, name, slug, icon, machine_id, repo_path, remote_url, base_branch, merge_strategy, delete_branch_on_done, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        input.name,
+        input.slug,
+        input.icon ?? '📁',
+        input.machineId,
+        input.repoPath,
+        input.remoteUrl ?? null,
+        input.baseBranch ?? 'main',
+        input.mergeStrategy ?? 'merge',
+        input.deleteBranchOnDone === false ? 0 : 1,
+        now(),
+      ],
+    );
+    return this.getProject(id)!;
+  }
+
+  updateProject(id: string, patch: Partial<ProjectInput>): Project {
+    const current = this.getProject(id);
+    if (!current) throw new Error('项目不存在');
+    this.db.run(
+      'UPDATE projects SET name = ?, icon = ?, base_branch = ?, merge_strategy = ?, delete_branch_on_done = ? WHERE id = ?',
+      [
+        patch.name ?? current.name,
+        patch.icon ?? current.icon,
+        patch.baseBranch ?? current.baseBranch,
+        patch.mergeStrategy ?? current.mergeStrategy,
+        (patch.deleteBranchOnDone ?? current.deleteBranchOnDone) ? 1 : 0,
+        id,
+      ],
+    );
+    return this.getProject(id)!;
+  }
+
+  deleteProject(id: string): void {
+    this.db.run('DELETE FROM projects WHERE id = ?', [id]);
+    this.db.run('DELETE FROM tasks WHERE project_id = ?', [id]);
+    this.db.run('DELETE FROM tags WHERE project_id = ?', [id]);
+  }
+
+  // ---------- tags ----------
+
+  listTags(projectId?: string): Tag[] {
+    const rows = projectId
+      ? this.db.all<Row>('SELECT * FROM tags WHERE project_id = ? ORDER BY name', [projectId])
+      : this.db.all<Row>('SELECT * FROM tags ORDER BY name');
+    return rows.map((row) => ({
+      id: String(row.id),
+      projectId: String(row.project_id),
+      name: String(row.name),
+      color: String(row.color),
+    }));
+  }
+
+  createTag(projectId: string, name: string, color = '#6EA8FE'): Tag {
+    const existing = this.db.get<Row>('SELECT * FROM tags WHERE project_id = ? AND name = ?', [projectId, name]);
+    if (existing) {
+      return { id: String(existing.id), projectId, name: String(existing.name), color: String(existing.color) };
+    }
+    const id = `tag_${nanoid(8)}`;
+    this.db.run('INSERT INTO tags (id, project_id, name, color) VALUES (?, ?, ?, ?)', [id, projectId, name, color]);
+    return { id, projectId, name, color };
+  }
+
+  deleteTag(id: string): void {
+    this.db.run('DELETE FROM tags WHERE id = ?', [id]);
+    this.db.run('DELETE FROM task_tags WHERE tag_id = ?', [id]);
+  }
+
+  // ---------- tasks ----------
+
+  nextSeq(projectId: string): number {
+    const value = this.db.scalar<number>('SELECT COALESCE(MAX(seq), 0) FROM tasks WHERE project_id = ?', [projectId]);
+    return Number(value ?? 0) + 1;
+  }
+
+  listTasks(filter: { projectId?: string; phase?: Phase; limit?: number } = {}): Task[] {
+    const clauses: string[] = [];
+    const params: SqlValue[] = [];
+    if (filter.projectId) {
+      clauses.push('project_id = ?');
+      params.push(filter.projectId);
+    }
+    if (filter.phase) {
+      clauses.push('phase = ?');
+      params.push(filter.phase);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const limit = filter.limit ? `LIMIT ${Math.max(1, Math.floor(filter.limit))}` : '';
+    const rows = this.db.all<Row>(`SELECT * FROM tasks ${where} ORDER BY updated_at DESC ${limit}`, params);
+    return rows.map((row) => this.mapTask(row));
+  }
+
+  getTask(id: string): Task | null {
+    const row = this.db.get<Row>('SELECT * FROM tasks WHERE id = ?', [id]);
+    return row ? this.mapTask(row) : null;
+  }
+
+  createTask(input: TaskInput): Task {
+    const id = `task_${nanoid(10)}`;
+    const seq = this.nextSeq(input.projectId);
+    const owner = this.getOwner();
+    const machineId = input.machineId ?? this.getProject(input.projectId)?.machineId ?? null;
+    this.db.run(
+      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at)
+       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL)`,
+      [
+        id,
+        input.projectId,
+        seq,
+        input.title,
+        input.spec ?? '',
+        input.agentId ?? null,
+        machineId,
+        input.route ? json(input.route) : null,
+        owner.id,
+        input.createdBy ?? 'human',
+        input.origin ?? 'ui',
+        now(),
+        now(),
+      ],
+    );
+    if (input.tagIds?.length) this.setTaskTags(id, input.tagIds);
+    return this.getTask(id)!;
+  }
+
+  updateTask(id: string, patch: Partial<Pick<Task, 'title' | 'spec' | 'phase' | 'gate' | 'reviewing' | 'agentId' | 'machineId' | 'route' | 'tokens' | 'gateSince' | 'archivedAt'>> & { lastError?: string | null; tagIds?: string[] }): Task {
+    const current = this.getTask(id);
+    if (!current) throw new Error('任务不存在');
+    this.db.run(
+      `UPDATE tasks SET title = ?, spec = ?, phase = ?, gate = ?, reviewing = ?, agent_id = ?, machine_id = ?, route = ?, tokens = ?, last_error = ?, updated_at = ?, gate_since = ?, archived_at = ? WHERE id = ?`,
+      [
+        patch.title ?? current.title,
+        patch.spec ?? current.spec,
+        patch.phase ?? current.phase,
+        patch.gate === undefined ? current.gate : patch.gate,
+        (patch.reviewing ?? current.reviewing) ? 1 : 0,
+        patch.agentId === undefined ? current.agentId : patch.agentId,
+        patch.machineId === undefined ? current.machineId : patch.machineId,
+        patch.route === undefined ? (current.route ? json(current.route) : null) : patch.route ? json(patch.route) : null,
+        patch.tokens ?? current.tokens,
+        patch.lastError === undefined ? null : patch.lastError,
+        now(),
+        patch.gateSince === undefined ? current.gateSince : patch.gateSince,
+        patch.archivedAt === undefined ? current.archivedAt : patch.archivedAt,
+        id,
+      ],
+    );
+    if (patch.tagIds) this.setTaskTags(id, patch.tagIds);
+    return this.getTask(id)!;
+  }
+
+  deleteTask(id: string): void {
+    this.db.run('DELETE FROM tasks WHERE id = ?', [id]);
+    this.db.run('DELETE FROM task_tags WHERE task_id = ?', [id]);
+    this.db.run('DELETE FROM messages WHERE task_id = ?', [id]);
+    this.db.run('DELETE FROM artifacts WHERE task_id = ?', [id]);
+    this.db.run('DELETE FROM runs WHERE task_id = ?', [id]);
+    this.db.run('DELETE FROM notifications WHERE task_id = ?', [id]);
+  }
+
+  setTaskTags(taskId: string, tagIds: string[]): void {
+    this.db.run('DELETE FROM task_tags WHERE task_id = ?', [taskId]);
+    for (const tagId of tagIds) {
+      this.db.run('INSERT INTO task_tags (task_id, tag_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [taskId, tagId]);
+    }
+  }
+
+  private mapTask(row: Row): Task {
+    const tags = this.db.all<Row>(
+      'SELECT t.* FROM tags t JOIN task_tags tt ON tt.tag_id = t.id WHERE tt.task_id = ? ORDER BY t.name',
+      [String(row.id)],
+    );
+    return {
+      id: String(row.id),
+      projectId: String(row.project_id),
+      seq: Number(row.seq),
+      title: String(row.title),
+      spec: String(row.spec ?? ''),
+      phase: String(row.phase) as Phase,
+      gate: (row.gate as Task['gate']) ?? null,
+      reviewing: Boolean(row.reviewing),
+      agentId: (row.agent_id as string | null) ?? null,
+      machineId: (row.machine_id as string | null) ?? null,
+      route: parseJson<Route | null>(row.route, null),
+      ownerId: String(row.owner_id),
+      createdBy: String(row.created_by) as Task['createdBy'],
+      origin: String(row.origin ?? 'ui'),
+      tokens: Number(row.tokens ?? 0),
+      tags: tags.map((tag) => ({
+        id: String(tag.id),
+        projectId: String(tag.project_id),
+        name: String(tag.name),
+        color: String(tag.color),
+      })),
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+      gateSince: row.gate_since == null ? null : Number(row.gate_since),
+      archivedAt: row.archived_at == null ? null : Number(row.archived_at),
+    };
+  }
+
+  // ---------- runs ----------
+
+  createRun(input: { taskId: string; kind: RunKind; executor: Run['executor']; runtime: Run['runtime']; model: string | null; machineId: string; branch?: string | null; worktree?: string | null }): Run {
+    const id = `run_${nanoid(10)}`;
+    this.db.run(
+      `INSERT INTO runs (id, task_id, kind, status, executor, runtime, model, machine_id, branch, worktree, base_sha, head_sha, error, usage, started_at, ended_at)
+       VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, NULL)`,
+      [id, input.taskId, input.kind, input.executor, input.runtime, input.model, input.machineId, input.branch ?? null, input.worktree ?? null, now()],
+    );
+    return this.getRun(id)!;
+  }
+
+  updateRun(id: string, patch: Partial<Pick<Run, 'status' | 'branch' | 'worktree' | 'baseSha' | 'headSha' | 'error' | 'usage' | 'endedAt'>>): Run {
+    const current = this.getRun(id);
+    if (!current) throw new Error('运行不存在');
+    this.db.run(
+      'UPDATE runs SET status = ?, branch = ?, worktree = ?, base_sha = ?, head_sha = ?, error = ?, usage = ?, ended_at = ? WHERE id = ?',
+      [
+        patch.status ?? current.status,
+        patch.branch === undefined ? current.branch : patch.branch,
+        patch.worktree === undefined ? current.worktree : patch.worktree,
+        patch.baseSha === undefined ? current.baseSha : patch.baseSha,
+        patch.headSha === undefined ? current.headSha : patch.headSha,
+        patch.error === undefined ? current.error : patch.error,
+        patch.usage === undefined ? (current.usage ? json(current.usage) : null) : patch.usage ? json(patch.usage) : null,
+        patch.endedAt === undefined ? current.endedAt : patch.endedAt,
+        id,
+      ],
+    );
+    return this.getRun(id)!;
+  }
+
+  getRun(id: string): Run | null {
+    const row = this.db.get<Row>('SELECT * FROM runs WHERE id = ?', [id]);
+    return row ? mapRun(row) : null;
+  }
+
+  listRuns(taskId: string): Run[] {
+    return this.db.all<Row>('SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC', [taskId]).map(mapRun);
+  }
+
+  latestRun(taskId: string, kind?: RunKind): Run | null {
+    const row = kind
+      ? this.db.get<Row>('SELECT * FROM runs WHERE task_id = ? AND kind = ? ORDER BY started_at DESC LIMIT 1', [taskId, kind])
+      : this.db.get<Row>('SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC LIMIT 1', [taskId]);
+    return row ? mapRun(row) : null;
+  }
+
+  // ---------- artifacts ----------
+
+  addArtifact(input: { taskId: string; runId: string; kind: Artifact['kind']; version?: number; title?: string | null; content: string; meta?: ChangesMeta | Record<string, unknown> | null }): Artifact {
+    const version =
+      input.version ??
+      Number(
+        this.db.scalar<number>('SELECT COALESCE(MAX(version), 0) FROM artifacts WHERE task_id = ? AND kind = ?', [
+          input.taskId,
+          input.kind,
+        ]) ?? 0,
+      ) + 1;
+    const id = `art_${nanoid(10)}`;
+    this.db.run(
+      'INSERT INTO artifacts (id, task_id, run_id, kind, version, title, content, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, input.taskId, input.runId, input.kind, version, input.title ?? null, input.content, input.meta ? json(input.meta) : null, now()],
+    );
+    return this.getArtifact(id)!;
+  }
+
+  getArtifact(id: string): Artifact | null {
+    const row = this.db.get<Row>('SELECT * FROM artifacts WHERE id = ?', [id]);
+    return row ? mapArtifact(row) : null;
+  }
+
+  listArtifacts(taskId: string, kind: Artifact['kind']): Artifact[] {
+    return this.db
+      .all<Row>('SELECT * FROM artifacts WHERE task_id = ? AND kind = ? ORDER BY version DESC', [taskId, kind])
+      .map(mapArtifact);
+  }
+
+  latestArtifact(taskId: string, kind: Artifact['kind']): Artifact | null {
+    return this.listArtifacts(taskId, kind)[0] ?? null;
+  }
+
+  // ---------- messages ----------
+
+  addMessage(input: { scope: Message['scope']; topicId?: string | null; taskId?: string | null; runId?: string | null; role: Message['role']; kind?: Message['kind']; content: string; meta?: Record<string, unknown> | null }): Message {
+    const id = `msg_${nanoid(10)}`;
+    const createdAt = now();
+    this.db.run(
+      'INSERT INTO messages (id, scope, topic_id, task_id, run_id, role, kind, content, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        id,
+        input.scope,
+        input.topicId ?? null,
+        input.taskId ?? null,
+        input.runId ?? null,
+        input.role,
+        input.kind ?? 'text',
+        input.content,
+        input.meta ? json(input.meta) : null,
+        createdAt,
+      ],
+    );
+    return { id, scope: input.scope, topicId: input.topicId ?? null, taskId: input.taskId ?? null, runId: input.runId ?? null, role: input.role, kind: input.kind ?? 'text', content: input.content, meta: input.meta ?? null, createdAt };
+  }
+
+  listMessages(query: { topicId?: string; taskId?: string; limit?: number }): Message[] {
+    const clauses: string[] = [];
+    const params: SqlValue[] = [];
+    if (query.topicId) {
+      clauses.push('topic_id = ?');
+      params.push(query.topicId);
+    }
+    if (query.taskId) {
+      clauses.push('task_id = ?');
+      params.push(query.taskId);
+    }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+    const limit = query.limit ?? 500;
+    const rows = this.db.all<Row>(`SELECT * FROM messages ${where} ORDER BY created_at DESC LIMIT ?`, [...params, limit]);
+    return rows.reverse().map((row) => ({
+      id: String(row.id),
+      scope: String(row.scope) as Message['scope'],
+      topicId: (row.topic_id as string | null) ?? null,
+      taskId: (row.task_id as string | null) ?? null,
+      runId: (row.run_id as string | null) ?? null,
+      role: String(row.role) as Message['role'],
+      kind: String(row.kind) as Message['kind'],
+      content: String(row.content),
+      meta: parseJson<Record<string, unknown> | null>(row.meta, null),
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  // ---------- topics ----------
+
+  listTopics(includeArchived = false): Topic[] {
+    const rows = this.db.all<Row>(
+      `SELECT * FROM topics ${includeArchived ? '' : "WHERE status = 'active'"} ORDER BY pinned DESC, last_active_at DESC`,
+    );
+    return rows.map((row) => ({
+      id: String(row.id),
+      title: String(row.title),
+      brief: parseJson<TopicBrief | null>(row.brief, null),
+      status: String(row.status) as Topic['status'],
+      pinned: Boolean(row.pinned),
+      createdAt: Number(row.created_at),
+      lastActiveAt: Number(row.last_active_at),
+      unread: 0,
+    }));
+  }
+
+  getTopic(id: string): Topic | null {
+    return this.listTopics(true).find((topic) => topic.id === id) ?? null;
+  }
+
+  createTopic(title: string): Topic {
+    const id = `topic_${nanoid(10)}`;
+    this.db.run('INSERT INTO topics (id, title, brief, status, pinned, created_at, last_active_at) VALUES (?, ?, NULL, ?, 0, ?, ?)', [
+      id,
+      title,
+      'active',
+      now(),
+      now(),
+    ]);
+    return this.getTopic(id)!;
+  }
+
+  updateTopic(id: string, patch: { title?: string; brief?: TopicBrief | null; status?: Topic['status']; pinned?: boolean }): Topic {
+    const current = this.getTopic(id);
+    if (!current) throw new Error('话题不存在');
+    this.db.run('UPDATE topics SET title = ?, brief = ?, status = ?, pinned = ?, last_active_at = ? WHERE id = ?', [
+      patch.title ?? current.title,
+      patch.brief === undefined ? (current.brief ? json(current.brief) : null) : patch.brief ? json(patch.brief) : null,
+      patch.status ?? current.status,
+      (patch.pinned ?? current.pinned) ? 1 : 0,
+      now(),
+      id,
+    ]);
+    return this.getTopic(id)!;
+  }
+
+  touchTopic(id: string): void {
+    this.db.run('UPDATE topics SET last_active_at = ? WHERE id = ?', [now(), id]);
+  }
+
+  // ---------- notifications ----------
+
+  addNotification(input: { kind: Notification['kind']; title: string; body?: string; taskId?: string | null }): Notification {
+    const id = `ntf_${nanoid(10)}`;
+    const createdAt = now();
+    this.db.run('INSERT INTO notifications (id, kind, title, body, task_id, read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)', [
+      id,
+      input.kind,
+      input.title,
+      input.body ?? '',
+      input.taskId ?? null,
+      createdAt,
+    ]);
+    return { id, kind: input.kind, title: input.title, body: input.body ?? '', taskId: input.taskId ?? null, read: false, createdAt };
+  }
+
+  listNotifications(limit = 100): Notification[] {
+    return this.db.all<Row>('SELECT * FROM notifications ORDER BY created_at DESC LIMIT ?', [limit]).map((row) => ({
+      id: String(row.id),
+      kind: String(row.kind) as Notification['kind'],
+      title: String(row.title),
+      body: String(row.body ?? ''),
+      taskId: (row.task_id as string | null) ?? null,
+      read: Boolean(row.read),
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  markNotificationRead(id: string): void {
+    this.db.run('UPDATE notifications SET read = 1 WHERE id = ?', [id]);
+  }
+
+  markAllNotificationsRead(): void {
+    this.db.run('UPDATE notifications SET read = 1 WHERE read = 0');
+  }
+
+  // ---------- events ----------
+
+  appendEvent(event: { runId?: string | null; taskId?: string | null; seq: number; type: string; payload: unknown }): number {
+    this.db.run('INSERT INTO events (run_id, task_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
+      event.runId ?? null,
+      event.taskId ?? null,
+      event.seq,
+      event.type,
+      json(event.payload),
+      now(),
+    ]);
+    const id = this.db.scalar<number>('SELECT last_insert_rowid() AS id');
+    return Number(id ?? 0);
+  }
+
+  listEvents(runId: string, afterSeq = 0): { seq: number; type: string; payload: unknown; createdAt: number }[] {
+    return this.db
+      .all<Row>('SELECT * FROM events WHERE run_id = ? AND seq > ? ORDER BY seq', [runId, afterSeq])
+      .map((row) => ({ seq: Number(row.seq), type: String(row.type), payload: parseJson(row.payload, {}), createdAt: Number(row.created_at) }));
+  }
+
+  listEventsSince(lastId: number, limit = 400): { id: number; type: string; runId: string | null; taskId: string | null; payload: unknown; createdAt: number }[] {
+    return this.db
+      .all<Row>('SELECT * FROM events WHERE id > ? ORDER BY id LIMIT ?', [lastId, limit])
+      .map((row) => ({
+        id: Number(row.id),
+        type: String(row.type),
+        runId: (row.run_id as string | null) ?? null,
+        taskId: (row.task_id as string | null) ?? null,
+        payload: parseJson(row.payload, {}),
+        createdAt: Number(row.created_at),
+      }));
+  }
+
+  latestEventId(): number {
+    return Number(this.db.scalar<number>('SELECT COALESCE(MAX(id), 0) AS id FROM events') ?? 0);
+  }
+
+  // ---------- route stats ----------
+
+  recordRouteStat(input: { tier: string; executor: string; success: boolean; durationMs: number; tokens: number }): void {
+    this.db.run('INSERT INTO route_stats (id, tier, executor, success, duration_ms, tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
+      `rs_${nanoid(8)}`,
+      input.tier,
+      input.executor,
+      input.success ? 1 : 0,
+      input.durationMs,
+      input.tokens,
+      now(),
+    ]);
+  }
+
+  routeStats(): { tier: string; attempts: number; failures: number }[] {
+    return this.db
+      .all<Row>('SELECT tier, COUNT(*) AS attempts, SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) AS failures FROM route_stats GROUP BY tier')
+      .map((row) => ({ tier: String(row.tier), attempts: Number(row.attempts), failures: Number(row.failures ?? 0) }));
+  }
+
+  // ---------- derived counts ----------
+
+  counts(): { waitingOnYou: number; running: number; failed: number; inboxUnread: number; backlog: number; inProgress: number; inConfirm: number; done: number } {
+    const counts = this.db.all<{ phase: string; n: number }>('SELECT phase, COUNT(*) AS n FROM tasks GROUP BY phase');
+    const byPhase = new Map(counts.map((row) => [row.phase, Number(row.n)]));
+    const backlog = byPhase.get('todo') ?? 0;
+    const inProgress = (byPhase.get('queued') ?? 0) + (byPhase.get('planning') ?? 0) + (byPhase.get('building') ?? 0);
+    const inConfirm = (byPhase.get('confirm') ?? 0) + (byPhase.get('review') ?? 0) + (byPhase.get('failed') ?? 0);
+    const done = byPhase.get('done') ?? 0;
+    const unread = this.db.scalar<number>('SELECT COUNT(*) FROM notifications WHERE read = 0') ?? 0;
+    const waiting = this.db.scalar<number>("SELECT COUNT(*) FROM tasks WHERE phase IN ('confirm','review')") ?? 0;
+    return {
+      waitingOnYou: Number(waiting),
+      running: Number(inProgress),
+      failed: byPhase.get('failed') ?? 0,
+      inboxUnread: Number(unread),
+      backlog,
+      inProgress,
+      inConfirm,
+      done,
+    };
+  }
+}
+
+function mapAgent(row: Row): Agent {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    role: String(row.role ?? ''),
+    avatar: String(row.avatar ?? '🤖'),
+    color: String(row.color ?? '#34D3B4'),
+    runtime: String(row.runtime) as Agent['runtime'],
+    providerId: (row.provider_id as string | null) ?? null,
+    model: (row.model as string | null) ?? null,
+    thinking: String(row.thinking) as Agent['thinking'],
+    permissions: parseJson(row.permissions, { push: false, merge: false, remoteShell: false }),
+    createdAt: Number(row.created_at),
+  };
+}
+
+function mapMachine(row: Row): Machine {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    kind: String(row.kind) as Machine['kind'],
+    host: (row.host as string | null) ?? null,
+    port: row.port == null ? null : Number(row.port),
+    user: (row.user as string | null) ?? null,
+    authKind: (row.auth_kind as Machine['authKind']) ?? null,
+    keyPath: (row.key_path as string | null) ?? null,
+    workRoot: String(row.work_root),
+    status: String(row.status) as Machine['status'],
+    statusDetail: (row.status_detail as string | null) ?? null,
+    lastSeen: row.last_seen == null ? null : Number(row.last_seen),
+    capabilities: parseJson<MachineCapabilities>(row.capabilities, {}),
+    concurrency: Number(row.concurrency ?? 3),
+    hasSecret: Boolean(row.secret_cipher || row.passphrase_cipher),
+    fingerprint: (row.fingerprint as string | null) ?? null,
+    createdAt: Number(row.created_at),
+  };
+}
+
+function mapProject(row: Row): Project {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    slug: String(row.slug),
+    icon: String(row.icon ?? '📁'),
+    machineId: String(row.machine_id),
+    repoPath: String(row.repo_path),
+    remoteUrl: (row.remote_url as string | null) ?? null,
+    baseBranch: String(row.base_branch ?? 'main'),
+    mergeStrategy: String(row.merge_strategy ?? 'merge') as Project['mergeStrategy'],
+    deleteBranchOnDone: Boolean(row.delete_branch_on_done),
+    createdAt: Number(row.created_at),
+  };
+}
+
+function mapRun(row: Row): Run {
+  return {
+    id: String(row.id),
+    taskId: String(row.task_id),
+    kind: String(row.kind) as RunKind,
+    status: String(row.status) as Run['status'],
+    executor: String(row.executor) as Run['executor'],
+    runtime: String(row.runtime) as Run['runtime'],
+    model: (row.model as string | null) ?? null,
+    machineId: String(row.machine_id),
+    branch: (row.branch as string | null) ?? null,
+    worktree: (row.worktree as string | null) ?? null,
+    baseSha: (row.base_sha as string | null) ?? null,
+    headSha: (row.head_sha as string | null) ?? null,
+    error: (row.error as string | null) ?? null,
+    usage: parseJson(row.usage, null),
+    startedAt: Number(row.started_at),
+    endedAt: row.ended_at == null ? null : Number(row.ended_at),
+  };
+}
+
+function mapArtifact(row: Row): Artifact {
+  return {
+    id: String(row.id),
+    taskId: String(row.task_id),
+    runId: String(row.run_id),
+    kind: String(row.kind) as Artifact['kind'],
+    version: Number(row.version),
+    title: (row.title as string | null) ?? null,
+    content: String(row.content),
+    meta: parseJson<ChangesMeta | Record<string, unknown> | null>(row.meta, null),
+    createdAt: Number(row.created_at),
+  };
+}
+
+export type { ChangeFile };
