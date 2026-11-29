@@ -29,6 +29,7 @@ export interface TaskDetail {
   messages: Message[];
   plans: Artifact[];
   changes: Artifact[];
+  verifications: Artifact[];
 }
 
 const POLL = 4000;
@@ -146,6 +147,15 @@ export function useDoneTask() {
   return useMutation({
     mutationFn: ({ id, merge }: { id: string; merge: boolean }) => api.post<Task>(`/api/tasks/${id}/done`, { merge }),
     onSuccess: (task) => invalidate(['tasks'], ['task', task.id], ['bootstrap'], ['notifications']),
+  });
+}
+
+export function useReviewTask() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, reviewerAgentId }: { id: string; reviewerAgentId?: string | null }) =>
+      api.post<Task>(`/api/tasks/${id}/review`, { reviewerAgentId: reviewerAgentId ?? null }),
+    onSuccess: (task) => invalidate(['task', task.id], ['tasks'], ['bootstrap'], ['notifications']),
   });
 }
 

@@ -265,6 +265,12 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return orchestrator.confirm(id);
   });
 
+  app.post('/api/tasks/:id/review', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { reviewerAgentId?: string | null };
+    return orchestrator.review(id, body.reviewerAgentId ?? null);
+  });
+
   app.post('/api/tasks/:id/done', async (request) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { merge?: boolean };
@@ -754,6 +760,7 @@ function taskDetail(repo: Repo, id: string) {
     messages: repo.listMessages({ taskId: id, limit: 400 }),
     plans: repo.listArtifacts(id, 'plan'),
     changes: repo.listArtifacts(id, 'changes'),
+    verifications: repo.listArtifacts(id, 'verification'),
   };
 }
 

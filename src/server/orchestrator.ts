@@ -15,10 +15,12 @@ import {
   currentSha,
   deleteBranch,
   diffMeta,
+  diffPatch,
   isRepo,
   mergeBranch,
   removeWorktree,
 } from '../host/git';
+import { llmReview, mockReview, renderReview } from './review';
 import { HostError } from '../host/types';
 
 type JobMode = 'plan' | 'build' | 'merge';
@@ -138,6 +140,70 @@ export class Orchestrator {
     this.publishTask(done);
     this.deps.bus.publish({ type: 'notification', taskId, payload: { kind: 'done', title: done.title } });
     return done;
+  }
+
+  /** Runs an independent review over the current gate's artifact. */
+  async review(taskId: string, reviewerAgentId?: string | null): Promise<Task> {
+    const repo = this.deps.repo;
+    const task = this.requireTask(taskId);
+    if (task.phase !== 'confirm' && task.phase !== 'review') {
+      throw new HostError('只有待确认或待验收的任务可以复审');
+    }
+    const project = this.requireProject(task.projectId);
+    const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const gate: 'plan' | 'changes' = task.phase === 'confirm' ? 'plan' : 'changes';
+    const plan = gate === 'plan' ? (repo.latestArtifact(taskId, 'plan')?.content ?? null) : null;
+    const changeArtifact = gate === 'changes' ? repo.latestArtifact(taskId, 'changes') : null;
+    const changes = (changeArtifact?.meta as ChangesMeta | null) ?? null;
+
+    const pool = repo.listAgents().filter((agent) => agent.id !== task.agentId);
+    const reviewer =
+      (reviewerAgentId ? repo.getAgent(reviewerAgentId) : null) ??
+      pool.find((agent) => /评审|review/i.test(agent.name + agent.role)) ??
+      pool[0] ??
+      null;
+
+    const reviewingTask = repo.updateTask(taskId, { reviewing: true });
+    this.publishTask(reviewingTask);
+
+    try {
+      let patch: string | null = null;
+      if (gate === 'changes' && changes) {
+        const host = await this.deps.hosts.get(machine.id);
+        patch = await diffPatch(host, project.repoPath, changes.baseSha, changes.headSha).catch(() => null);
+      }
+      const provider = reviewer?.runtime === 'api:openai' ? await this.providerFor(reviewer) : null;
+      const result = provider
+        ? await llmReview({ task, project, gate, plan, changes, patch, reviewer, provider })
+        : mockReview({ task, gate, plan, changes, patch, reviewer });
+
+      const artifact = repo.addArtifact({
+        taskId,
+        runId: `review_${Date.now()}`,
+        kind: 'verification',
+        title: 'Review',
+        content: renderReview(result, { task, gate, at: Date.now() }),
+        meta: {
+          gate,
+          verdict: result.verdict,
+          source: result.source,
+          reviewer: result.reviewer,
+          reviewerAgentId: reviewer?.id ?? null,
+          findings: result.findings.length,
+        },
+      });
+      repo.addMessage({ scope: 'task', taskId, role: 'system', kind: 'plan-chip', content: 'review.ready', meta: { artifactId: artifact.id, gate, verdict: result.verdict } });
+      const updated = repo.updateTask(taskId, { reviewing: false });
+      this.publishTask(updated);
+      this.notify('info', updated.title, 'review.ready', taskId);
+      return updated;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      repo.addMessage({ scope: 'task', taskId, role: 'system', kind: 'error', content: 'review.failed', meta: { message } });
+      const updated = repo.updateTask(taskId, { reviewing: false, lastError: message });
+      this.publishTask(updated);
+      return updated;
+    }
   }
 
   close(taskId: string): Task {
@@ -494,7 +560,7 @@ export class Orchestrator {
     this.deps.repo.addMessage({ scope: 'task', taskId, role: 'system', kind, content: code, meta: meta ?? null });
   }
 
-  private notify(kind: 'gate' | 'failed' | 'done', title: string, body: string, taskId: string): void {
+  private notify(kind: 'gate' | 'failed' | 'done' | 'info', title: string, body: string, taskId: string): void {
     this.deps.repo.addNotification({ kind, title, body, taskId });
     this.deps.bus.publish({ type: 'notification', taskId, payload: { kind, title, body } });
   }

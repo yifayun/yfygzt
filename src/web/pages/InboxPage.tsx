@@ -11,6 +11,7 @@ const BODY_LABEL: Record<string, 'gate.plan' | 'gate.changes' | 'run.failed' | '
   'gate.plan': '计划待确认',
   'gate.changes': '变更待验收',
   'run.failed': '运行失败',
+  'review.ready': '复审完成',
   done: '已完成',
 };
 
@@ -25,6 +26,7 @@ export function InboxPage() {
   const icon = (item: Notification) => {
     if (item.kind === 'failed') return <AlertTriangle className="h-3.5 w-3.5 text-danger" />;
     if (item.kind === 'done') return <CheckCircle2 className="h-3.5 w-3.5 text-success" />;
+    if (item.kind === 'info') return <CheckCircle2 className="h-3.5 w-3.5 text-review" />;
     return <UserRound className="h-3.5 w-3.5 text-waiting" />;
   };
 

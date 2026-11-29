@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Expand, FileDiff, FileText, Filter, Search, X } from 'lucide-react';
+import { Download, Expand, FileDiff, FileText, Filter, Search, ShieldCheck, X } from 'lucide-react';
 import type { Artifact, ChangeFile, ChangesMeta, Task } from '../../../shared/types';
 import type { TaskDetail } from '../../lib/hooks';
 import { useDiff } from '../../lib/hooks';
@@ -9,7 +9,7 @@ import { Badge, Button, EmptyState, IconButton, Input, Spinner, Tabs, TabsList, 
 import { Markdown } from '../Markdown';
 import { formatRelative } from '../../lib/format';
 
-type DocTab = 'plan' | 'changes';
+type DocTab = 'plan' | 'changes' | 'review';
 
 function downloadArtifact(artifact: Artifact, name: string): void {
   const blob = new Blob([artifact.content || ''], { type: 'text/markdown;charset=utf-8' });
@@ -137,23 +137,38 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const [reviewVersion, setReviewVersion] = useState<number | null>(null);
 
   const plans = detail.plans;
   const changes = detail.changes;
+  const verifications = detail.verifications ?? [];
+  const reviewArtifact = verifications.find((item) => item.version === reviewVersion) ?? verifications[0] ?? null;
+  const reviewMeta = (reviewArtifact?.meta ?? {}) as Record<string, unknown>;
   const plan = plans.find((item) => item.version === planVersion) ?? plans[0] ?? null;
   const changeArtifact = changes.find((item) => item.version === changesVersion) ?? changes[0] ?? null;
   const meta = (changeArtifact?.meta ?? null) as ChangesMeta | null;
   const diff = useDiff(task.id, changeArtifact?.id ?? null, selectedFile);
 
   useEffect(() => {
+    if (verifications.length) {
+      setTab('review');
+      setReviewVersion(verifications[0]!.version);
+    }
+  }, [verifications.length]);
+
+  useEffect(() => {
+    if (verifications.length) {
+      setTab('review');
+      return;
+    }
     if (task.phase === 'confirm') {
       setTab('plan');
       return;
     }
     if (task.phase === 'review' || task.phase === 'done' || task.phase === 'failed') {
-      setTab(changes.length && !plans.length ? 'changes' : changes.length ? 'changes' : 'plan');
+      setTab(changes.length ? 'changes' : 'plan');
     }
-  }, [task.phase, plans.length, changes.length]);
+  }, [task.phase, plans.length, changes.length, verifications.length]);
 
   useEffect(() => {
     setSelectedFile(null);
@@ -181,6 +196,13 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
               {t('task.changes')}
               {changes.length ? <span className="ml-1 text-[9.5px] text-faint">v{changeArtifact?.version ?? 1}</span> : null}
             </TabsTrigger>
+            {verifications.length ? (
+              <TabsTrigger value="review">
+                <ShieldCheck className="mr-1 inline h-3 w-3" />
+                {t('task.reviewFindings')}
+                <span className="ml-1 text-[9.5px] text-faint">v{reviewArtifact?.version ?? 1}</span>
+              </TabsTrigger>
+            ) : null}
           </TabsList>
         </Tabs>
 
@@ -216,6 +238,19 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
               <Download className="h-3 w-3" />
             </IconButton>
           ) : null}
+          {tab === 'review' && verifications.length > 1 ? (
+            <select
+              value={reviewArtifact?.version ?? 1}
+              onChange={(event) => setReviewVersion(Number(event.target.value))}
+              className="h-6 rounded border border-line bg-canvas px-1 text-[10.5px] text-muted"
+            >
+              {verifications.map((item) => (
+                <option key={item.id} value={item.version}>
+                  v{item.version}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <IconButton className="h-6 w-6" onClick={() => setExpanded((value) => !value)} title={t('common.view')}>
             <Expand className="h-3 w-3" />
           </IconButton>
@@ -238,7 +273,7 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
             <EmptyState icon={<FileText className="h-5 w-5" />} title={t('task.noPlan')} hint={t('newTask.planFirstHint')} />
           )}
         </div>
-      ) : (
+      ) : tab === 'changes' ? (
         <div className="flex min-h-0 flex-1">
           <div className="flex w-[212px] shrink-0 flex-col border-r border-line">
             <div className="border-b border-line p-1.5">
@@ -291,6 +326,26 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
               <EmptyState title={t('task.diffEmpty')} />
             )}
           </div>
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 scroll-thin">
+          {reviewArtifact ? (
+            <>
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-[10.5px] text-faint">
+                <Badge tone={reviewMeta.verdict === 'pass' ? 'success' : 'waiting'}>
+                  {reviewMeta.verdict === 'pass' ? 'PASS' : 'REVISE'}
+                </Badge>
+                <span className="text-ink">{String(reviewMeta.reviewer ?? '评审官')}</span>
+                <span>·</span>
+                <span>{reviewMeta.source === 'llm' ? '模型评审' : '规则评审'}</span>
+                <span>·</span>
+                <span>{formatRelative(reviewArtifact.createdAt, language)}</span>
+              </div>
+              <Markdown content={reviewArtifact.content} />
+            </>
+          ) : (
+            <EmptyState icon={<ShieldCheck className="h-5 w-5" />} title={t('task.noReview')} />
+          )}
         </div>
       )}
 

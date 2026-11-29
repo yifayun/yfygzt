@@ -6,6 +6,7 @@
 - 工作区既可以在本机，也可以**通过 SSH 连到服务器**（仓库、worktree、执行全部在远端）
 - 三层执行器：内置模拟器 / 真实 CLI（Claude Code、Codex）/ OpenAI 兼容 API
 - 智能路由：按任务复杂度与机器能力选择执行器、思考档位，并给出可解释的理由
+- 独立 AI 复审：在计划/变更闸门前由另一个 Agent 先挑问题，结论与发现可版本回看
 - 中英双语、明暗双主题、四列看板、计划与 diff 双文档面板
 
 ![工作台](docs/screenshots/workspace-dark.png)
@@ -103,6 +104,8 @@
 
 ![变更审阅](docs/screenshots/task-changes.png)
 
+![独立复审](docs/screenshots/task-review.png)
+
 ## 本地开发
 
 要求：Node.js ≥ 22、git。
@@ -142,7 +145,6 @@ docs/        架构与设计文档、截图
 
 ## 路线图
 
-- [ ] 独立 Reviewer Agent 的 AI 复审闭环（当前路由会标记 `aiReview`，尚未自动触发）
 - [ ] MCP 服务端（让外部 Coding Agent 直接读写看板）
 - [ ] 技能库（SKILL.md Playbook）与定时重跑
 - [ ] 团队/多用户与权限

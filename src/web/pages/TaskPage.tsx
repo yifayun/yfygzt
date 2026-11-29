@@ -14,6 +14,7 @@ import {
   PanelRight,
   RotateCcw,
   Sparkles,
+  ShieldCheck,
   Square,
   XCircle,
 } from 'lucide-react';
@@ -21,7 +22,9 @@ import type { Artifact, Run, Task } from '../../shared/types';
 import {
   useConfirmTask,
   useDeleteTask,
+  useBootstrap,
   useDoneTask,
+  useReviewTask,
   useSendTaskMessage,
   useTask,
   useTaskAction,
@@ -47,6 +50,8 @@ function SystemMessage({ content, meta, onOpenPlan }: { content: string; meta: R
     'run.failed': t('chat.runFailed'),
     'run.stopped': t('chat.runStopped'),
     'merge.failed': t('chat.mergeFailed'),
+    'review.ready': t('chat.reviewReady'),
+    'review.failed': t('chat.reviewFailed'),
   };
   if (content === 'plan.ready' || content === 'changes.ready') {
     return (
@@ -187,6 +192,8 @@ export function TaskPage() {
   const confirmTask = useConfirmTask();
   const doneTask = useDoneTask();
   const sendMessage = useSendTaskMessage();
+  const reviewTask = useReviewTask();
+  const { data: bootstrap } = useBootstrap();
   const taskAction = useTaskAction();
   const deleteTask = useDeleteTask();
   const [doneOpen, setDoneOpen] = useState(false);
@@ -266,6 +273,32 @@ export function TaskPage() {
         </button>
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {task.reviewing ? (
+            <Badge tone="review" className="animate-pulse">
+              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+              {t('task.reviewing')}
+            </Badge>
+          ) : task.phase === 'confirm' || task.phase === 'review' ? (
+            <Dropdown>
+              <DropdownTrigger asChild>
+                <Button variant="ghost" size="sm">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {t('task.review')}
+                </Button>
+              </DropdownTrigger>
+              <DropdownContent>
+                <DropdownLabel>{t('task.chooseReviewer')}</DropdownLabel>
+                {(bootstrap?.agents ?? [])
+                  .filter((agent) => agent.id !== task.agentId)
+                  .map((agent) => (
+                    <DropdownItem key={agent.id} onSelect={() => reviewTask.mutate({ id: task.id, reviewerAgentId: agent.id })}>
+                      <Avatar name={agent.name} emoji={agent.avatar} color={agent.color} size={16} />
+                      {agent.name}
+                    </DropdownItem>
+                  ))}
+              </DropdownContent>
+            </Dropdown>
+          ) : null}
           {task.tokens ? (
             <Tip label={`${task.tokens} tokens`} side="bottom">
               <span className="hidden items-center gap-1 text-[10.5px] text-faint md:flex">
