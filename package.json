@@ -79,7 +79,8 @@
       ],
       "language": "2052",
       "deleteAppDataOnUninstall": false,
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "include": "build/installer-hooks.nsh"
     }
   },
   "dependencies": {

@@ -53,6 +53,10 @@
 2. 安装完成后桌面与开始菜单会出现「易付云工作台」
 3. 首次启动会在 `%APPDATA%\Yifuyun Workspace` 生成本地数据目录（SQLite、worktree）
 
+### 安装位置
+
+安装向导可以选择任意磁盘或目录。选到磁盘根目录（例如 `D:\`）时点「下一步」会自动补成 `D:\Yifuyun Workspace`（`build/installer-hooks.nsh` 里的 `.onVerifyInstDir` 钩子），不会把文件直接铺到根目录。
+
 ### 安装时报 NSIS “Error writing temporary file”
 
 这通常是安装器解包插件时的临时目录或安全软件问题（本机 360 主动防御会拦截未签名安装器的临时文件写入），不是安装包损坏。按顺序尝试：
