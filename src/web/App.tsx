@@ -28,6 +28,7 @@ import { Toaster } from 'sonner';
 function Shortcuts() {
   const navigate = useNavigate();
   const { setPaletteOpen, toggleSidebar, openCompose } = useAppStore();
+  const language = useAppStore((state) => state.language);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -56,6 +57,21 @@ function Shortcuts() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, [navigate, openCompose, setPaletteOpen, toggleSidebar]);
+
+  // Keep the native menu in sync with the UI language.
+  useEffect(() => {
+    void window.yfy?.setMenuLanguage?.(language);
+  }, [language]);
+
+  // Native menu items are forwarded here so they can drive the SPA.
+  useEffect(() => {
+    const off = window.yfy?.onCommand?.((command) => {
+      if (command === 'new-task') openCompose();
+      else if (command === 'settings') navigate('/settings');
+      else if (command === 'guide') navigate('/guide');
+    });
+    return () => off?.();
+  }, [navigate, openCompose]);
 
   return null;
 }

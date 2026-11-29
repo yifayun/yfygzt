@@ -7,6 +7,8 @@ interface YfyBridge {
   openExternal: (url: string) => Promise<void>;
   openPath: (target: string) => Promise<void>;
   appInfo: () => Promise<{ version: string; dataDir: string; platform: string }>;
+  setMenuLanguage?: (language: string) => Promise<boolean>;
+  onCommand?: (callback: (command: string) => void) => () => void;
 }
 
 declare global {

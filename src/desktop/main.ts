@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'electron';
+import { buildMenuTemplate } from './menu';
 
 const DEV_URL = process.env.YFY_WEB_URL ?? null;
 const DATA_ROOT = process.env.YFY_DATA_DIR ?? path.join(app.getPath('userData'), 'data');
@@ -32,6 +33,23 @@ function log(line: string): void {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let menuLanguage = 'zh-CN';
+
+function installMenu(): void {
+  const template = buildMenuTemplate(menuLanguage, {
+    command: (name) => mainWindow?.webContents.send('yfy:command', name),
+    about: () => {
+      void dialog.showMessageBox({
+        type: 'info',
+        title: menuLanguage.startsWith('en') ? 'About' : '关于',
+        message: '易付云工作台',
+        detail: `版本 ${app.getVersion()}\n本地优先的多 Agent 协作工作台`,
+        buttons: ['OK'],
+      });
+    },
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 let closeServer: (() => Promise<void>) | null = null;
 
 async function boot(): Promise<void> {
@@ -78,6 +96,7 @@ async function boot(): Promise<void> {
     void shell.openExternal(target);
     return { action: 'deny' };
   });
+  installMenu();
   await mainWindow.loadURL(url);
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -86,6 +105,12 @@ async function boot(): Promise<void> {
 
 app.whenReady().then(async () => {
   app.setAppUserModelId('cn.yifuyun.workspace');
+
+  ipcMain.handle('yfy:set-menu-language', (_event, language: string) => {
+    menuLanguage = String(language || 'zh-CN');
+    installMenu();
+    return true;
+  });
   log(`app ready electron=${process.versions.electron} node=${process.versions.node}`);
 
   ipcMain.handle('yfy:pick-directory', async (_event, title?: string) => {

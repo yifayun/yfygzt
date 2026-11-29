@@ -13,4 +13,10 @@ contextBridge.exposeInMainWorld('yfy', {
   openExternal: (url: string) => ipcRenderer.invoke('yfy:open-external', url),
   openPath: (target: string) => ipcRenderer.invoke('yfy:open-path', target),
   appInfo: () => ipcRenderer.invoke('yfy:app-info'),
+  setMenuLanguage: (language: string) => ipcRenderer.invoke('yfy:set-menu-language', language),
+  onCommand: (callback: (command: string) => void) => {
+    const handler = (_event: unknown, command: string) => callback(command);
+    ipcRenderer.on('yfy:command', handler);
+    return () => ipcRenderer.removeListener('yfy:command', handler);
+  },
 });
