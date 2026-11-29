@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, Cpu, Inbox, Moon, Plus, Search, Settings, Sun, Users } from 'lucide-react';
+import { Activity, BookOpen, Cpu, Inbox, Moon, Plus, Search, Settings, Sun, Users } from 'lucide-react';
 import { useBootstrap } from '../lib/hooks';
 import { useAppStore } from '../store/app';
 import { useT } from '../i18n';
@@ -79,6 +79,12 @@ export function Rail() {
       <RailButton label={t('nav.runtime')} icon={<Activity className="h-[16px] w-[16px]" />} active={path.startsWith('/runtime')} onClick={() => navigate('/runtime')} />
 
       <div className="mt-auto flex flex-col items-center gap-1">
+        <RailButton
+          label={t('nav.guide')}
+          icon={<BookOpen className="h-[16px] w-[16px]" />}
+          active={path.startsWith('/guide')}
+          onClick={() => navigate('/guide')}
+        />
         <RailButton
           label={isDark ? t('settings.light') : t('settings.dark')}
           icon={isDark ? <Sun className="h-[16px] w-[16px]" /> : <Moon className="h-[16px] w-[16px]" />}

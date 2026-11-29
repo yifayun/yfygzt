@@ -50,7 +50,8 @@ beforeAll(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-api-'));
   server = await startServer({ dataDir, port: 0, staticDir: null, seed: true, token: null });
   base = `http://127.0.0.1:${server.port}`;
-}, 120_000);
+  await api('POST', '/api/demo', {});
+}, 180_000);
 
 afterAll(async () => {
   await server?.close();

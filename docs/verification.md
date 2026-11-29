@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `7716cda7794a65f029d66ad802fadc6ef12d65a8634e15c829194be44ed7df8d`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `4d3fce6f3db1290f6870a10844b33dbd118685e542ff9fc6364531d84d59015b`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `7716cda7794a65f029d66ad802fadc6ef12d65a8634e15c829194be44ed7df8d` |
+| SHA256 | `4d3fce6f3db1290f6870a10844b33dbd118685e542ff9fc6364531d84d59015b` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -192,4 +192,14 @@ resources.pak / *.dll / locales / …
 - 新增 `build/installer-hooks.nsh`，通过 `nsis.include` 注入；在目录页离开时把 `D:\` / `D:` 归一化为 `D:\Yifuyun Workspace` 并刷新输入框（目录页文件夹编辑框控件 1019）
 - 安装前 electron-builder 自带的 `instFilesPre` 仍会在路径不含应用名时补全，两道保险互为幂等
 - 安装包已重建（含该钩子），安装行为需在放行安全软件后人工确认
+
+
+
+## 16. 全新首次启动与升级
+
+- 首次启动只初始化：团队、4 个默认 Agent、本机；`projects=0 tasks=0 topics=0 connections=0 providers=0`
+- 空工作区点「加载示例数据」才生成示例项目；再次调用会被 409 拒绝（已有项目）
+- Chief 在无项目时回复引导语，不创建任务
+- 升级安装：`seedDefaults` 只在团队缺失时初始化，既有团队/机器/Agent/设置一律不动；`demo` 不会被自动写入
+- 新增应用内「使用教程」页（`/guide`，Markdown 渲染 `src/web/content/guide.md`）与 [docs/GUIDE.md](../docs/GUIDE.md)
 

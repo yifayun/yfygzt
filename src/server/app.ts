@@ -19,6 +19,7 @@ import { resolveProvider } from './providers';
 import { listMcpTools } from './mcp-client';
 import { getRuntimeOverrides, effectivePresets, saveRuntimeOverride } from './runtime-config';
 import { presetById } from '../shared/runtimes';
+import { seedDemo } from './seed';
 
 export interface AppContext {
   dataDir: string;
@@ -653,6 +654,14 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return { ok: true };
   });
 
+  app.post('/api/demo', async (_request, reply) => {
+    if (repo.listProjects().length > 0) return reply.code(409).send({ error: '已有项目，示例数据只在空工作区加载' });
+    const created = await seedDemo({ repo, hosts: ctx.hosts, dataDir: ctx.dataDir });
+    if (!created) return reply.code(409).send({ error: '示例数据加载失败' });
+    const project = repo.listProjects()[0] ?? null;
+    return { ok: true, projectId: project?.id ?? null };
+  });
+
   // --------------------------------------------------------------- runtimes
 
   app.get('/api/runtimes', async () => {
@@ -765,10 +774,20 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const body = (request.body ?? {}) as { topicId?: string; text?: string };
     const text = (body.text ?? '').trim();
     if (!text) return reply.code(400).send({ error: '消息不能为空' });
-    const topic = body.topicId ? repo.getTopic(body.topicId) : repo.listTopics()[0];
-    if (!topic) return reply.code(400).send({ error: '还没有话题' });
+    const topic =
+      (body.topicId ? repo.getTopic(body.topicId) : repo.listTopics()[0]) ?? repo.createTopic('新话题');
     repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'user', kind: 'text', content: text });
     repo.touchTopic(topic.id);
+    if (repo.listProjects().length === 0) {
+      const replyMessage = repo.addMessage({
+        scope: 'topic',
+        topicId: topic.id,
+        role: 'chief',
+        kind: 'text',
+        content: '还没有项目。先在左侧「项目」里新建一个，或到欢迎页点「加载示例数据」，然后我们再开始拆任务。',
+      });
+      return { messages: repo.listMessages({ topicId: topic.id }), created: [], reply: replyMessage };
+    }
     const chiefAgentId = repo.getSettings().chiefAgentId;
     const chiefAgent = chiefAgentId ? repo.getAgent(chiefAgentId) : null;
     const provider = await resolveProvider(repo, ctx.secrets, chiefAgent ?? null);

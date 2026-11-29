@@ -173,53 +173,121 @@ const POST_PUBLIC = `# 公开构建的第一周
 `;
 
 /** Creates the demo workspace on first launch so the board is never empty. */
-export async function seedWorkspace(options: { repo: Repo; hosts: HostRegistry; dataDir: string }): Promise<boolean> {
-  const { repo, hosts, dataDir } = options;
-  if (repo.getMeta('seeded')) return false;
+export interface SeedOptions {
+  repo: Repo;
+  hosts: HostRegistry;
+  dataDir: string;
+}
 
-  repo.initTeam({ id: 'team_yifuyun', name: '易付云 · 研发', charter: '先把原型跑通，再谈打磨。所有改动都走计划确认与变更审阅两个闸门。' });
-  repo.addMember({ id: 'me', name: 'Yifayun', avatar: 'Y' });
-
-  const machine = repo.createMachine({
-    name: '本机',
-    kind: 'local',
-    workRoot: path.join(dataDir, 'worktrees'),
-    concurrency: 3,
-  });
-  await hosts.probe(machine.id).catch(() => undefined);
-
-  const chief = repo.createAgent({
+const DEFAULT_AGENTS: {
+  name: string;
+  role: string;
+  avatar: string;
+  color: string;
+  runtime: string;
+  thinking: 'low' | 'medium' | 'high';
+}[] = [
+  {
     name: '总管',
     role: '拆解目标、分派任务、盯住每个闸门，并在关键节点向你汇报。',
     avatar: '🧭',
     color: '#A78BFA',
     runtime: 'mock',
     thinking: 'high',
-  });
-  const frontend = repo.createAgent({
+  },
+  {
     name: '前端工程师',
     role: '负责页面结构、样式与交互，把设计稿落成可用的界面。',
     avatar: '🎨',
     color: '#34D3B4',
     runtime: 'mock',
     thinking: 'medium',
-  });
-  const backend = repo.createAgent({
+  },
+  {
     name: '后端工程师',
     role: '负责数据、接口与脚本，保证改动可测试、可回滚。',
     avatar: '🧱',
     color: '#6EA8FE',
     runtime: 'mock',
     thinking: 'medium',
-  });
-  const reviewer = repo.createAgent({
+  },
+  {
     name: '评审官',
     role: '独立审阅计划与变更，只挑真正影响交付的问题。',
     avatar: '🔍',
     color: '#F5A524',
     runtime: 'mock',
     thinking: 'high',
-  });
+  },
+];
+
+/**
+ * First-run bootstrap only: team, local machine and the default agent roster.
+ * Never creates a project, task, topic or demo repository — an existing install
+ * keeps every record it has.
+ */
+export async function seedDefaults(options: SeedOptions): Promise<boolean> {
+  const { repo, hosts, dataDir } = options;
+  let hasTeam = true;
+  try {
+    repo.getTeam();
+  } catch {
+    hasTeam = false;
+  }
+  const firstRun = !hasTeam;
+  if (firstRun) {
+    repo.initTeam({
+      id: 'team_yifuyun',
+      name: '易付云 · 研发',
+      charter: '先把原型跑通，再谈打磨。所有改动都走计划确认与变更审阅两个闸门。',
+    });
+    repo.addMember({ id: 'me', name: 'Yifayun', avatar: 'Y' });
+  }
+
+  let machine = repo.listMachines().find((item) => item.kind === 'local') ?? null;
+  if (!machine) {
+    machine = repo.createMachine({
+      name: '本机',
+      kind: 'local',
+      workRoot: path.join(dataDir, 'worktrees'),
+      concurrency: 3,
+    });
+  }
+  await hosts.probe(machine.id).catch(() => undefined);
+
+  if (repo.listAgents().length === 0) {
+    for (const agent of DEFAULT_AGENTS) repo.createAgent(agent);
+  }
+
+  if (firstRun && !repo.getMeta('defaults')) {
+    const chief = repo.listAgents().find((agent) => agent.name === '总管') ?? repo.listAgents()[0] ?? null;
+    repo.saveSettings({
+      theme: 'dark',
+      language: 'zh-CN',
+      chiefAgentId: chief?.id ?? null,
+      routerMode: 'heuristic',
+      dataDir,
+      version: '0.1.0',
+    });
+    repo.setMeta('defaults', new Date().toISOString());
+  }
+  return true;
+}
+
+/** Opt-in demo workspace. Only runs when the board has no project yet. */
+export async function seedDemo(options: SeedOptions): Promise<boolean> {
+  const { repo, hosts, dataDir } = options;
+  if (repo.listProjects().length > 0) return false;
+  await seedDefaults(options);
+
+  const machine = repo.listMachines().find((item) => item.kind === 'local') ?? repo.listMachines()[0];
+  if (!machine) return false;
+  const agent = (name: string, index: number) =>
+    repo.listAgents().find((item) => item.name === name) ?? repo.createAgent(DEFAULT_AGENTS[index]!);
+  const chief = agent('总管', 0);
+  const frontend = agent('前端工程师', 1);
+  const backend = agent('后端工程师', 2);
+  const reviewer = agent('评审官', 3);
 
   const repoPath = path.join(dataDir, 'repos', 'demo-blog');
   const host = await hosts.get(machine.id);
@@ -440,15 +508,7 @@ export async function seedWorkspace(options: { repo: Repo; hosts: HostRegistry; 
   repo.addNotification({ kind: 'gate', title: '给首页加一个订阅区块', body: 'gate.plan', taskId: t3.id });
   repo.addNotification({ kind: 'failed', title: '修复移动端代码块横向溢出', body: 'run.failed', taskId: t6.id });
 
-  repo.saveSettings({
-    theme: 'dark',
-    language: 'zh-CN',
-    chiefAgentId: chief.id,
-    routerMode: 'heuristic',
-    dataDir,
-    version: '0.1.0',
-  });
-  repo.setMeta('seeded', new Date().toISOString());
+  repo.setMeta('demo', new Date().toISOString());
   void reviewer;
   return true;
 }

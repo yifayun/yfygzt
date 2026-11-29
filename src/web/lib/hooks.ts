@@ -403,6 +403,14 @@ export function useSaveRuntime() {
   });
 }
 
+export function useLoadDemo() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: () => api.post<{ ok: boolean; projectId: string | null }>('/api/demo', {}),
+    onSuccess: () => invalidate(['bootstrap'], ['tasks'], ['topics'], ['notifications']),
+  });
+}
+
 export function useCreateConnection() {
   const invalidate = useInvalidate();
   return useMutation({

@@ -8,7 +8,7 @@ import { createFileSecretCodec, createSafeStorageCodec, type SafeStorageLike, ty
 import { EventBus } from './events';
 import { HostRegistry } from './hosts';
 import { Orchestrator } from './orchestrator';
-import { seedWorkspace } from './seed';
+import { seedDefaults } from './seed';
 
 export interface ServerOptions {
   dataDir: string;
@@ -42,7 +42,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const orchestrator = new Orchestrator({ repo, bus, hosts, secrets, dataDir });
 
   if (options.seed !== false) {
-    await seedWorkspace({ repo, hosts, dataDir }).catch((error) => {
+    await seedDefaults({ repo, hosts, dataDir }).catch((error: unknown) => {
       console.error('[yfy] seed failed', error);
     });
   }

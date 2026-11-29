@@ -9,6 +9,7 @@ import { StartDialog } from './components/dialogs/StartDialog';
 import { startDialogTarget } from './lib/dialog-bus';
 import { BrandMark } from './components/Brand';
 import { Workspace } from './pages/Workspace';
+import { GuidePage } from './pages/GuidePage';
 import { TaskPage } from './pages/TaskPage';
 import { TeamPage } from './pages/TeamPage';
 import { AgentPage } from './pages/AgentPage';
@@ -90,6 +91,7 @@ function Layout() {
           <Route path="/runtime" element={<RuntimePage />} />
           <Route path="/inbox" element={<InboxPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/guide" element={<GuidePage />} />
           <Route path="/skills" element={<StubPage ns="skills" />} />
           <Route path="/schedules" element={<StubPage ns="schedules" />} />
           <Route path="*" element={<Navigate to="/" replace />} />

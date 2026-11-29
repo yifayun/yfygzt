@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { PanelRightOpen } from 'lucide-react';
 import { Board } from '../components/board/Board';
+import { Welcome } from '../components/Welcome';
 import { ChiefChat } from '../components/chat/ChiefChat';
 import { useBootstrap } from '../lib/hooks';
 import { useAppStore } from '../store/app';
@@ -46,6 +47,10 @@ export function Workspace() {
       onUp();
     };
   }, [setSplitRatio]);
+
+  if (!data?.projects.length) {
+    return <Welcome />;
+  }
 
   return (
     <div ref={containerRef} className="flex h-full min-h-0">
