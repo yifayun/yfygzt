@@ -3,6 +3,7 @@ import type { ChangesMeta } from '../shared/types';
 import type { Repo } from '../db/repo';
 import type { HostRegistry } from './hosts';
 import { addWorktree, commitAll, currentSha, diffMeta, isRepo } from '../host/git';
+import { mockReview, renderReview } from './review';
 import type { Host } from '../host/types';
 
 const INDEX_HTML = `<!doctype html>
@@ -323,6 +324,39 @@ export async function seedWorkspace(options: { repo: Repo; hosts: HostRegistry; 
     kind: 'plan-chip',
     content: 'plan.ready',
     meta: { artifactId: planArtifact.id, runId: planRun.id, version: 1 },
+  });
+
+  // Seed one finished independent review so the Review tab is visible on first run.
+  const seededReview = mockReview({
+    task: t3,
+    gate: 'plan',
+    plan: planArtifact.content,
+    changes: null,
+    patch: null,
+    reviewer,
+  });
+  const reviewArtifact = repo.addArtifact({
+    taskId: t3.id,
+    runId: 'review_seed_plan',
+    kind: 'verification',
+    title: 'Review',
+    content: renderReview(seededReview, { task: t3, gate: 'plan', at: Date.now() - 1000 * 60 * 35 }),
+    meta: {
+      gate: 'plan',
+      verdict: seededReview.verdict,
+      source: seededReview.source,
+      reviewer: seededReview.reviewer,
+      reviewerAgentId: reviewer.id,
+      findings: seededReview.findings.length,
+    },
+  });
+  repo.addMessage({
+    scope: 'task',
+    taskId: t3.id,
+    role: 'system',
+    kind: 'plan-chip',
+    content: 'review.ready',
+    meta: { artifactId: reviewArtifact.id, gate: 'plan', verdict: seededReview.verdict },
   });
 
   const t4 = repo.createTask({
