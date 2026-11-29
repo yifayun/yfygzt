@@ -5,6 +5,7 @@ import { useBootstrap, useCreateProject, useRepoInfo } from '../../lib/hooks';
 import { useT } from '../../i18n';
 import { bridge } from '../../lib/api';
 import { Button, Dialog, DialogContent, Field, Input, Select, Spinner, cn } from '../ui';
+import { DirectoryPicker } from './DirectoryPicker';
 import { toast } from 'sonner';
 
 const ICONS = ['📁', '📝', '🌐', '⚙️', '🧪', '📦', '🛠️', '🚀'];
@@ -14,6 +15,7 @@ export function ProjectDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   const navigate = useNavigate();
   const { data } = useBootstrap();
   const create = useCreateProject();
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [form, setForm] = useState({
     name: '',
     icon: '📁',
@@ -138,20 +140,20 @@ export function ProjectDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                 placeholder={machine?.kind === 'ssh' ? '/home/user/project' : 'D:\\work\\project'}
                 className="font-mono text-[12px]"
               />
-              {machine?.kind === 'local' ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={async () => {
-                    const picked = await bridge.pickDirectory(t('project.repoPath'));
-                    if (picked) setForm({ ...form, repoPath: picked });
-                  }}
-                >
-                  <FolderOpen className="h-3.5 w-3.5" />
-                </Button>
-              ) : null}
+              <Button variant="secondary" size="sm" disabled={!form.machineId} onClick={() => setPickerOpen(true)}>
+                <FolderOpen className="h-3.5 w-3.5" />
+                {t('project.browse')}
+              </Button>
             </div>
           </Field>
+
+          <DirectoryPicker
+            open={pickerOpen}
+            machineId={form.machineId || null}
+            initialPath={form.repoPath}
+            onOpenChange={setPickerOpen}
+            onPick={(picked) => setForm((current) => ({ ...current, repoPath: picked }))}
+          />
 
           <div className={cn('rounded-lg border px-2.5 py-2 text-[11px]', info.data?.ok ? 'border-success/30 bg-success/[0.06] text-success' : info.data && info.data.ok === false ? 'border-danger/30 bg-danger/[0.06] text-danger' : 'border-line text-faint')}>
             {info.isFetching ? (

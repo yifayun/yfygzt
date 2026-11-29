@@ -458,6 +458,25 @@ export interface SshSuggestions {
   configs: { alias: string; hostname: string | null; user: string | null; port: number | null; identityFile: string | null }[];
 }
 
+export interface BrowseResult {
+  path: string;
+  parent: string | null;
+  home: string;
+  separator: '/' | '\\';
+  isRepo: boolean;
+  dirs: { name: string; path: string }[];
+}
+
+export function useBrowseDir(machineId: string | null, target: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ['browse', machineId, target],
+    queryFn: () =>
+      api.get<BrowseResult>(`/api/machines/${machineId}/browse?path=${encodeURIComponent(target ?? '')}`),
+    enabled: enabled && Boolean(machineId),
+    retry: false,
+  });
+}
+
 export function useSshSuggestions(enabled: boolean) {
   return useQuery({
     queryKey: ['ssh-suggestions'],

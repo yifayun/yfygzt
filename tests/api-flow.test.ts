@@ -378,6 +378,49 @@ describe('API integration', () => {
     expect(reset.presets.find((preset) => preset.id === 'cli:dsh')?.overridden).toBe(false);
   }, 60_000);
 
+  it('browses directories and fetches provider models', async () => {
+    const bootstrap = await api<{ machines: { id: string; kind: string }[] }>('GET', '/api/bootstrap');
+    const local = bootstrap.machines.find((machine) => machine.kind === 'local')!;
+    const browse = await api<{ path: string; dirs: { name: string; path: string }[]; isRepo: boolean }>(
+      'GET',
+      `/api/machines/${local.id}/browse?path=${encodeURIComponent(dataDir)}`,
+    );
+    expect(browse.path).toBe(dataDir);
+    expect(Array.isArray(browse.dirs)).toBe(true);
+
+    const modelServer = http.createServer((request, response) => {
+      if ((request.url ?? '').endsWith('/models')) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ data: [{ id: 'model-a' }, { id: 'model-b' }] }));
+        return;
+      }
+      response.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => modelServer.listen(0, '127.0.0.1', () => resolve()));
+    const port = (modelServer.address() as AddressInfo).port;
+    try {
+      const provider = await api<{ id: string }>('POST', '/api/providers', {
+        name: '模型列表渠道',
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        model: 'model-a',
+        apiKey: 'test-key',
+      });
+      const direct = await api<{ models: string[] }>('POST', '/api/providers/models', {
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        apiKey: 'test-key',
+      });
+      expect(direct.models).toEqual(['model-a', 'model-b']);
+      const stored = await api<{ models: string[] }>('POST', '/api/providers/models', {
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        providerId: provider.id,
+      });
+      expect(stored.models).toContain('model-a');
+      await api('DELETE', `/api/providers/${provider.id}`);
+    } finally {
+      modelServer.close();
+    }
+  }, 60_000);
+
   it('deletes topics and projects and tests API channels', async () => {
     const topic = await api<{ id: string }>('POST', '/api/topics', { title: '待删除话题' });
     await api('POST', '/api/chief/messages', { topicId: topic.id, text: '这条消息会随话题一起删除' });

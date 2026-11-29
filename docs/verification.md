@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `1d209d962c406891f17724c925c40ec4a036f3713ff171cb3e19313a95b760ec`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `5ced1b12597e2caf25ab42cde7b401d4767e8dcf9e1365fba3dd605aac21043b`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `1d209d962c406891f17724c925c40ec4a036f3713ff171cb3e19313a95b760ec` |
+| SHA256 | `5ced1b12597e2caf25ab42cde7b401d4767e8dcf9e1365fba3dd605aac21043b` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -326,4 +326,12 @@ resources.pak / *.dll / locales / …
 - 清理：完成后删除本地 worktree/分支；删除项目时删除本地 clone
 - 测试：`tests/local-clone.test.ts` 用临时仓库验证 clone、worktree、commit、push 全链路；URL/环境构造单测
 - 限制：密码登录的机器不支持本机模式；首次会下载仓库（之后增量）
+
+
+
+## 30. 目录浏览与模型列表（0.4.0）
+
+- `GET /api/machines/:id/browse?path=`：本机用 fs、远端用 `ls`，返回子目录、父目录、home、是否 git 仓库；UI 目录选择器支持输入路径、上下级、选中后回填
+- `POST /api/providers/models`：用请求里的 Key 或已保存渠道的 Key 调 `${baseUrl}/models`，返回模型 ID 列表；UI 模型输入框带 datalist，可下拉选择也可手输
+- 实测：从本机目录选择器选中 demo 仓库并回填路径（`directory-picker.png`）；接口测试覆盖目录浏览与模型列表（含已保存 Key 的渠道）
 

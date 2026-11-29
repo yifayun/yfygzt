@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { Provider } from '../../../shared/types';
 import { useCreateProvider, useUpdateProvider } from '../../lib/hooks';
+import { api } from '../../lib/api';
 import { useT } from '../../i18n';
-import { Button, Dialog, DialogContent, Field, Input } from '../ui';
+import { Button, Dialog, DialogContent, Field, Input, Spinner } from '../ui';
 import { toast } from 'sonner';
 
 export function ProviderDialog({
@@ -18,6 +19,8 @@ export function ProviderDialog({
   const create = useCreateProvider();
   const update = useUpdateProvider();
   const [form, setForm] = useState({ name: '', baseUrl: '', model: '', apiKey: '' });
+  const [models, setModels] = useState<string[]>([]);
+  const [fetching, setFetching] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -69,8 +72,44 @@ export function ProviderDialog({
           <Field label={t('settings.baseUrl')}>
             <Input value={form.baseUrl} onChange={(event) => setForm({ ...form, baseUrl: event.target.value })} placeholder="https://api.deepseek.com/v1" />
           </Field>
-          <Field label={t('settings.modelId')}>
-            <Input value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })} placeholder="deepseek-chat" />
+          <Field label={t('settings.modelId')} hint={t('settings.modelsHint')}>
+            <div className="flex items-center gap-1.5">
+              <Input
+                list="provider-model-options"
+                value={form.model}
+                onChange={(event) => setForm({ ...form, model: event.target.value })}
+                placeholder="deepseek-chat"
+              />
+              <datalist id="provider-model-options">
+                {models.map((model) => (
+                  <option key={model} value={model} />
+                ))}
+              </datalist>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={fetching || !form.baseUrl.trim()}
+                onClick={async () => {
+                  setFetching(true);
+                  try {
+                    const result = await api.post<{ models: string[] }>('/api/providers/models', {
+                      baseUrl: form.baseUrl.trim(),
+                      apiKey: form.apiKey || undefined,
+                      providerId: provider?.id,
+                    });
+                    setModels(result.models ?? []);
+                    toast.success(result.models?.length ? `${result.models.length} ${t('settings.modelsFound')}` : t('settings.modelsEmpty'));
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : String(error));
+                  } finally {
+                    setFetching(false);
+                  }
+                }}
+              >
+                {fetching ? <Spinner size={12} /> : null}
+                {t('settings.fetchModels')}
+              </Button>
+            </div>
           </Field>
           <Field label={t('settings.apiKey')} hint={provider?.hasKey ? t('settings.keyKeepHint') : undefined}>
             <Input type="password" value={form.apiKey} onChange={(event) => setForm({ ...form, apiKey: event.target.value })} placeholder="sk-…" />

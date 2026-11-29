@@ -21,6 +21,7 @@ import { getRuntimeOverrides, effectivePresets, saveRuntimeOverride } from './ru
 import { presetById } from '../shared/runtimes';
 import { seedDemo } from './seed';
 import { readSshSuggestions } from './ssh-suggestions';
+import { browseDirectories } from './browse';
 import { cliSummarize, compactTopic, llmSummary, taskJson, taskMarkdown, topicJson, topicMarkdown, type Summarizer } from './conversation';
 
 export interface AppContext {
@@ -442,6 +443,47 @@ export function createApp(ctx: AppContext): FastifyInstance {
   app.get('/api/machines', async () => repo.listMachines());
 
   app.get('/api/ssh/suggestions', async () => readSshSuggestions());
+
+  app.get('/api/machines/:id/browse', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const machine = repo.getMachine(id);
+    if (!machine) return reply.code(404).send({ error: '机器不存在' });
+    try {
+      const host = await hosts.get(id);
+      const result = await browseDirectories(host, (request.query as { path?: string }).path ?? null);
+      return result;
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof HostError ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.post('/api/providers/models', async (request, reply) => {
+    const body = (request.body ?? {}) as { baseUrl?: string; apiKey?: string; providerId?: string };
+    if (!body.baseUrl?.trim()) return reply.code(400).send({ error: '请先填写接口地址' });
+    let apiKey = body.apiKey?.trim() ?? '';
+    if (!apiKey && body.providerId) {
+      const cipher = repo.getProviderSecret(body.providerId);
+      if (cipher) apiKey = await ctx.secrets.decrypt(cipher);
+    }
+    if (!apiKey) return reply.code(409).send({ error: '请先填写 API Key，或保存渠道后再获取' });
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15_000);
+      const response = await fetch(`${body.baseUrl.replace(/\/+$/, '')}/models`, {
+        headers: { authorization: `Bearer ${apiKey}` },
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timer));
+      const text = await response.text();
+      if (!response.ok) return reply.code(409).send({ error: `HTTP ${response.status}：${text.slice(0, 300)}` });
+      const parsed = JSON.parse(text) as { data?: { id?: string }[] } | { id?: string }[];
+      const list = Array.isArray(parsed)
+        ? parsed.map((item) => (typeof item === 'string' ? item : item?.id)).filter(Boolean)
+        : (parsed.data ?? []).map((item) => item.id).filter(Boolean);
+      return { models: [...new Set(list)] as string[] };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
 
   app.post('/api/machines', async (request, reply) => {
     const parsed = machineSchema.safeParse(request.body);
