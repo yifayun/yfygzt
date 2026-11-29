@@ -15,6 +15,7 @@ export class Db {
   private db: SqlJsDatabase;
   private dirty = false;
   private timer: NodeJS.Timeout | null = null;
+  private closed = false;
 
   private constructor(
     db: SqlJsDatabase,
@@ -95,6 +96,7 @@ export class Db {
   }
 
   private markDirty(): void {
+    if (this.closed) return;
     this.dirty = true;
     if (this.timer) return;
     this.timer = setTimeout(() => {
@@ -108,7 +110,7 @@ export class Db {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (!this.dirty) return;
+    if (this.closed || !this.dirty) return;
     const data = Buffer.from(this.db.export());
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
@@ -118,8 +120,14 @@ export class Db {
   }
 
   close(): void {
+    if (this.closed) return;
     this.persistNow();
-    this.db.close();
+    this.closed = true;
+    try {
+      this.db.close();
+    } catch {
+      // already closed by the engine
+    }
   }
 }
 

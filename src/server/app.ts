@@ -530,7 +530,10 @@ export function createApp(ctx: AppContext): FastifyInstance {
     try {
       const host = await hosts.get(machine.id);
       if (!(await isRepo(host, data.repoPath))) {
-        return reply.code(400).send({ error: `不是 git 仓库：${data.repoPath}` });
+        return reply.code(400).send({
+          error: `不是 git 仓库根目录：${data.repoPath}`,
+          detail: '请填写仓库根目录（例如 git rev-parse --show-toplevel 的输出），不要填子目录。',
+        });
       }
       const branches = await listBranches(host, data.repoPath);
       if (data.baseBranch && branches.length && !branches.includes(data.baseBranch)) {

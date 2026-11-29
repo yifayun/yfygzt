@@ -16,7 +16,15 @@ Test Files  3 passed (3)
 Tests       19 passed (19)
 ```
 
-覆盖：任务状态机（含非法迁移）、智能路由分档与降级、i18n 键对齐与占位符一致。
+覆盖：任务状态机（含非法迁移）、智能路由分档与降级、i18n 键对齐与占位符一致；另有 API 集成测试（见下）。
+
+```
+✓ tests/api-flow.test.ts (2 tests) 11.4s
+Test Files  4 passed (4)
+Tests       21 passed (21)
+```
+
+`tests/api-flow.test.ts` 在临时数据目录里拉起真实服务，跑「建任务 → 规划 → 确认 → 构建 → diff → 完成并合并」，断言 plan/build/merge 三次运行均为 done；同一文件还验证 MCP 端点鉴权与工具调用。
 
 ## 2. 前端流程（Playwright，真实浏览器）
 
@@ -95,3 +103,9 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 - `initialize` 握手返回 `yifuyun-workspace` / `2025-06-18`
 - `tools/list` 返回 6 个工具；`tools/call board_list` 返回看板 JSON
 - `tools/call task_create` 创建任务后，`board_list` 能立即看到该任务（total 6 → 7，随后清理掉冒烟任务）
+
+
+## 8. 回归修复
+
+- **仓库根判断**：`isRepo` 原来用 `git rev-parse --is-inside-work-tree`，数据目录若位于某个仓库内部会把上级仓库误认为示例仓库，导致分支/worktree 写进项目仓库。已改为比较 `--show-toplevel` 与目标路径完全一致，并要求示例仓库存在自己的 `.git`；新建项目也要求填写仓库根目录。
+- **关停竞态**：编排器关停后仍在排队的任务可能触发未处理异常；已加入 `closed` 守卫、任务失败兜底与数据库关闭后的写保护，测试套件不再出现 unhandled rejection。

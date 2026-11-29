@@ -18,8 +18,15 @@ export async function gitOk(host: Host, cwd: string | null, args: string[], opti
 }
 
 export async function isRepo(host: Host, dir: string): Promise<boolean> {
-  const result = await host.exec(['git', 'rev-parse', '--is-inside-work-tree'], { cwd: dir, timeoutMs: 20_000 });
-  return result.code === 0 && result.stdout.trim() === 'true';
+  // `--is-inside-work-tree` is true for any subdirectory of any repository,
+  // which would silently adopt a parent repo when the given path is nested
+  // inside one. Require the path to be the repository root itself.
+  const result = await host.exec(['git', 'rev-parse', '--show-toplevel'], { cwd: dir, timeoutMs: 20_000 });
+  if (result.code !== 0) return false;
+  const topLevel = result.stdout.trim();
+  if (!topLevel) return false;
+  const normalize = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return normalize(topLevel) === normalize(dir);
 }
 
 export async function currentSha(host: Host, cwd: string, ref: string): Promise<string> {

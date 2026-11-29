@@ -51,6 +51,7 @@ export class Orchestrator {
   private active = new Map<string, ActiveRun>();
   private used = new Map<string, number>();
   private routeService: RouteService;
+  private closed = false;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.routeService = new RouteService(deps.repo, deps.hosts);
@@ -122,8 +123,7 @@ export class Orchestrator {
     const task = this.requireTask(taskId);
     const project = this.requireProject(task.projectId);
     const branch = this.branchFor(task);
-    const runs = this.deps.repo.listRuns(taskId).filter((run) => run.kind === 'build' && run.status === 'done');
-    const hasBuild = runs.length > 0;
+    const hasBuild = Boolean(this.deps.repo.latestArtifact(taskId, 'changes'));
 
     if (options.merge && hasBuild && task.phase === 'review') {
       const updated = this.deps.repo.updateTask(taskId, { gate: null, gateSince: null });
@@ -266,6 +266,7 @@ export class Orchestrator {
   }
 
   async dispose(): Promise<void> {
+    this.closed = true;
     for (const active of this.active.values()) active.controller.abort();
     this.queue = [];
   }
@@ -278,6 +279,7 @@ export class Orchestrator {
   }
 
   private pump(): void {
+    if (this.closed) return;
     for (const job of [...this.queue]) {
       const task = this.deps.repo.getTask(job.taskId);
       if (!task) {
@@ -292,16 +294,19 @@ export class Orchestrator {
       if ((this.used.get(machineId) ?? 0) >= limit) continue;
       this.queue = this.queue.filter((item) => item !== job);
       this.used.set(machineId, (this.used.get(machineId) ?? 0) + 1);
-      void this.execute(job).finally(() => {
-        this.used.set(machineId, Math.max(0, (this.used.get(machineId) ?? 1) - 1));
-        this.pump();
-      });
+      void this.execute(job)
+        .catch((error: unknown) => this.reportJobFailure(job, error))
+        .finally(() => {
+          this.used.set(machineId, Math.max(0, (this.used.get(machineId) ?? 1) - 1));
+          this.pump();
+        });
     }
   }
 
   // --------------------------------------------------------------- execution
 
   private async execute(job: Job): Promise<void> {
+    if (this.closed) return;
     const task = this.deps.repo.getTask(job.taskId);
     if (!task) return;
     if (job.mode === 'merge') {
@@ -309,6 +314,22 @@ export class Orchestrator {
       return;
     }
     await this.executeAgentRun(task, job);
+  }
+
+  /** Last-resort handler: never leave a rejected run as an unhandled rejection. */
+  private reportJobFailure(job: Job, error: unknown): void {
+    if (this.closed) return;
+    const message = error instanceof Error ? error.message : String(error);
+    try {
+      const task = this.deps.repo.getTask(job.taskId);
+      if (task && ['queued', 'planning', 'building'].includes(task.phase)) {
+        const failed = this.deps.repo.updateTask(job.taskId, { phase: 'failed', lastError: message, reviewing: false });
+        this.publishTask(failed);
+      }
+    } catch {
+      // database already closed during shutdown
+    }
+    console.error(`[yfy] job ${job.mode} for ${job.taskId} failed: ${message}`);
   }
 
   private async executeAgentRun(task: Task, job: Job): Promise<void> {
@@ -408,6 +429,10 @@ export class Orchestrator {
       const current = repo.getTask(task.id)!;
       const moved = transition(current, 'build-complete', { hasPlan: true, hasChanges: true });
       if (!moved.ok) throw new EngineError('阶段流转失败', moved.message);
+      // Close the run before the task parks at the gate: clients that see the
+      // gate immediately call Done, and the merge path must already see a
+      // finished build run / change artifact.
+      repo.updateRun(run.id, { status: 'done', endedAt: Date.now(), headSha, usage: { tokens: result.tokens, steps: result.steps } });
       const updated = repo.updateTask(task.id, {
         phase: moved.phase,
         gate: moved.gate,
@@ -415,7 +440,6 @@ export class Orchestrator {
         reviewing: false,
         tokens: current.tokens + result.tokens,
       });
-      repo.updateRun(run.id, { status: 'done', endedAt: Date.now(), headSha, usage: { tokens: result.tokens, steps: result.steps } });
       this.addSystemMessage(task.id, 'plan-chip', 'changes.ready', {
         artifactId: artifact.id,
         runId: run.id,

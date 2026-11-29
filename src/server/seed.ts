@@ -437,7 +437,10 @@ async function ensureDemoRepo(host: Host, repoPath: string): Promise<void> {
       await host.writeFile(target, content);
     }
   }
-  if (await isRepo(host, repoPath)) return;
+  // A nested path inside another repository must never be treated as the
+  // demo repo: require an actual .git directory at this exact path.
+  const hasOwnGit = await host.exists(host.join(repoPath, '.git'));
+  if (hasOwnGit && (await isRepo(host, repoPath))) return;
   await host.exec(['git', 'init', '-b', 'main'], { cwd: repoPath });
   await host.exec(['git', 'add', '-A'], { cwd: repoPath });
   const commit = await host.exec(
