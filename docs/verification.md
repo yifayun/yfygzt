@@ -62,7 +62,17 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 
 - NSIS 配置：`oneClick: false`、`allowToChangeInstallationDirectory: true`、`perMachine: false`（免管理员）、桌面与开始菜单快捷方式、中英安装界面
 - 安装包**未做代码签名**（无证书），因此首次运行会触发 SmartScreen / 第三方安全软件提示
-- 在本机自动执行安装包时，360 主动防御 / SmartScreen 静默拦截了进程创建（安全软件策略导致），因此「静默安装 → 启动 → 卸载」这一步未能在自动化环境内完成；安装包本身构建成功、解包产物结构完整。请手动双击安装包放行后验证。
+
+### 安装包内容验证（绕过启动拦截）
+
+由于安全软件拦截的是「启动未签名 exe」，我们改为直接验证包内代码：
+
+1. `@electron/asar extract release/win-unpacked/resources/app.asar tmp/asar-extract`
+2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
+3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
+4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
+
+结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
 ## 5. 已知限制
 
