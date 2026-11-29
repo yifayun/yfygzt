@@ -29,7 +29,11 @@ export class CliRunner implements Runner {
   async run(context: RunContext): Promise<EngineResult> {
     const config = CLI_CONFIGS[this.runtime];
     const prompt = buildPrompt(context);
-    const argv = [config.binary, ...config.buildArgs];
+    const model = context.route.model ?? context.agent?.model ?? null;
+    const argv =
+      this.runtime === 'cli:claude'
+        ? ['claude', '-p', ...(model ? ['--model', model] : []), ...config.buildArgs.slice(1)]
+        : ['codex', 'exec', ...(model ? ['-m', model] : []), ...config.buildArgs.slice(1)];
     context.emit('thinking', { text: `在 ${context.machine.name} 上启动 ${config.binary}…` });
 
     const handle = await context.host.spawn(argv, { cwd: context.worktree });

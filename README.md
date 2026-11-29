@@ -82,7 +82,7 @@
 
 之后在「新建项目」里选择这台机器 + 远端仓库绝对路径即可。项目一旦绑定远端机器，git worktree、diff、合并、Agent 执行全部发生在远端；本机只负责界面与编排。
 
-远端最低要求：SSH + git。要跑真实 CLI，需要远端已安装并登录 Claude Code / Codex（在机器卡片上点「验证」）。
+远端最低要求：SSH + git。要跑真实 CLI，需要远端已安装并登录 Claude Code / Codex（在机器卡片上点「验证」，验证命令走 stdin，不会把提示词拼进命令行）。
 
 ## 智能路由
 
@@ -131,6 +131,7 @@
 | --- | --- | --- |
 | 内置模拟器 | 不需要 | 按任务脚本真实写文件，因此 diff / 分支 / 合并都是真的；用于无 Key 环境验证完整闭环 |
 | Claude Code / Codex | 需要本机或远端已登录 | 在 worktree 中启动 CLI，流式解析 NDJSON 事件；支持中止、超时、错误透传 |
+| 模型选择 | — | Claude Code 按档位自动选 `haiku` / `sonnet` / `opus`；Agent 可覆盖模型；决策模型可在白名单内指定；Codex 使用其自身配置模型，也可由 Agent 指定；API 使用 Provider 的模型 |
 | OpenAI 兼容 API | 需要 Provider | 自身实现工具循环（读写文件、执行命令），Key 只存本机并用系统密钥（DPAPI）加密 |
 
 ![变更审阅](docs/screenshots/task-changes.png)

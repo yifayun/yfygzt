@@ -178,7 +178,20 @@ function thinkingFor(tier: Tier): ThinkingLevel {
  * Pick an execution route from the complexity tier and what is actually
  * available. Never returns a route whose runtime cannot run here.
  */
+/** Claude Code accepts these aliases and maps them to the latest models. */
+export function claudeModelForTier(tier: Tier): string {
+  return tier === 'light' ? 'haiku' : tier === 'standard' ? 'sonnet' : 'opus';
+}
+
 export function decideRoute(input: RouteInput): RouteDecision {
+  const route = decideRouteBase(input);
+  if (route.runtime === 'cli:claude' && !route.model) {
+    route.model = claudeModelForTier(route.tier);
+  }
+  return route;
+}
+
+function decideRouteBase(input: RouteInput): RouteDecision {
   const { score, tier, signals } = scoreTask(input);
   const machine = input.machine;
   const localClaude = input.available.claude && (machine ? machine.claude : true);
@@ -355,10 +368,19 @@ export function tierLabel(tier: Tier): string {
 export interface LlmDecision {
   tier?: string;
   runtime?: string;
+  model?: string;
   thinking?: string;
   splitPlanBuild?: boolean;
   aiReview?: boolean;
   reason?: string;
+}
+
+function validModel(runtime: RuntimeId, model: string | undefined): string | null {
+  if (!model) return null;
+  const value = model.trim();
+  if (runtime === 'cli:claude') return /^(haiku|sonnet|opus)(-[\w.]+)?$/i.test(value) ? value.toLowerCase() : null;
+  if (runtime === 'cli:codex') return /^[A-Za-z0-9][A-Za-z0-9._-]{1,40}$/.test(value) ? value : null;
+  return null;
 }
 
 const TIERS: Tier[] = ['light', 'standard', 'heavy'];
@@ -376,11 +398,13 @@ export function applyLlmDecision(base: Route, decision: LlmDecision, allowedRunt
   }
   const tier = TIERS.includes(decision.tier as Tier) ? (decision.tier as Tier) : base.tier;
   const thinking = THINKING.includes(decision.thinking as ThinkingLevel) ? (decision.thinking as ThinkingLevel) : base.thinking;
+  const model = validModel(runtime, decision.model) ?? base.model;
   return {
     ...base,
     tier,
     thinking,
     runtime,
+    model,
     executor: runtime === 'mock' ? 'mock' : runtime.startsWith('cli') ? 'cli' : 'api',
     splitPlanBuild: decision.splitPlanBuild !== undefined ? Boolean(decision.splitPlanBuild) : base.splitPlanBuild,
     aiReview: decision.aiReview !== undefined ? Boolean(decision.aiReview) : base.aiReview,

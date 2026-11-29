@@ -172,6 +172,84 @@ describe('API integration', () => {
     }
   }, 90_000);
 
+  it('runs a task through the OpenAI-compatible API executor with tools', async () => {
+    let calls = 0;
+    const apiModel = http.createServer((request, response) => {
+      request.on('data', () => undefined);
+      request.on('end', () => {
+        calls += 1;
+        const message =
+          calls === 1
+            ? {
+                content: '',
+                tool_calls: [
+                  {
+                    id: 'call_1',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments: JSON.stringify({ path: 'docs/api-runner.md', content: '# API runner\n\nwritten by the mock model.\n' }),
+                    },
+                  },
+                ],
+              }
+            : { content: '已写入 docs/api-runner.md。' };
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ choices: [{ message }], usage: { total_tokens: 20 } }));
+      });
+    });
+    await new Promise<void>((resolve) => apiModel.listen(0, '127.0.0.1', () => resolve()));
+    const port = (apiModel.address() as AddressInfo).port;
+    try {
+      await api('POST', '/api/providers', {
+        name: 'API executor mock',
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        model: 'deepseek-chat',
+        apiKey: 'test-key',
+      });
+      const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+      const task = await api<{ id: string }>('POST', '/api/tasks', {
+        projectId: bootstrap.projects[0]!.id,
+        title: 'API 执行器写文件',
+        spec: '通过 API 执行器写一份 docs/api-runner.md。',
+      });
+      const route = {
+        tier: 'light',
+        executor: 'api',
+        runtime: 'api:openai',
+        model: 'deepseek-chat',
+        thinking: 'low',
+        splitPlanBuild: false,
+        aiReview: false,
+        reason: '测试 API 执行器',
+        reasonCode: 'user-override',
+        signals: [],
+        score: 10,
+        decidedBy: 'user',
+      };
+      await api('POST', `/api/tasks/${task.id}/start`, { mode: 'run', route });
+      const review = await waitForPhase(task.id, ['review'], 60_000);
+      if (review.task.phase !== 'review') {
+        const failed = await api<{ runs: { kind: string; error: string | null }[] }>('GET', `/api/tasks/${task.id}`);
+        throw new Error(`expected review, got ${review.task.phase}: ${failed.runs.map((run) => run.error).join(' | ')}`);
+      }
+      const detail = await api<{ changes: { meta: { files: { path: string }[] } }[]; runs: { kind: string; executor: string }[] }>(
+        'GET',
+        `/api/tasks/${task.id}`,
+      );
+      const paths = detail.changes[0]!.meta.files.map((file) => file.path);
+      expect(paths).toContain('docs/api-runner.md');
+      expect(detail.runs.some((run) => run.kind === 'build' && run.executor === 'api')).toBe(true);
+      expect(calls).toBeGreaterThanOrEqual(2);
+    } finally {
+      apiModel.close();
+      const providers = await api<{ id: string; name: string }[]>('GET', '/api/providers');
+      for (const provider of providers.filter((item) => item.name === 'API executor mock')) {
+        await api('DELETE', `/api/providers/${provider.id}`);
+      }
+    }
+  }, 120_000);
+
   it('lets the model plan Chief topics and assign agents', async () => {
     const model = await startMockModel({
       tasks: [

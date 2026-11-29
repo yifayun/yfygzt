@@ -131,3 +131,53 @@ describe('decision model routing', () => {
     expect(applied.runtime).toBe('mock');
   });
 });
+
+describe('model selection', () => {
+  it('maps the complexity tier to a Claude model alias', () => {
+    const light = decideRoute({
+      ...base,
+      available: { mock: true, claude: true, codex: false, api: false, providerCount: 0 },
+      machine: { ...base.machine!, claude: true },
+    });
+    expect(light.runtime).toBe('cli:claude');
+    expect(light.model).toBe('haiku');
+
+    const heavyInput: RouteInput = {
+      ...base,
+      title: '重构整个站点的数据库访问层并迁移权限模型',
+      spec: [
+        '这次要把站点从旧的数据库访问层整体迁移到新的仓储层，同时重写权限模型，涉及账号、角色、资源三类对象。',
+        '数据库 migration 需要兼容线上存量数据，部署脚本与回滚方案要一并给出。',
+        '',
+        '验收：',
+        '- [ ] 所有旧接口迁移完成，行为保持一致',
+        '- [ ] 权限模型覆盖账号、角色、资源',
+        '- [ ] 数据库迁移可重复执行且可回滚',
+        '- [ ] 部署脚本在测试环境跑通',
+        '- [ ] 关键路径有回归测试',
+        '- [ ] 文档更新到最新的架构说明',
+        '- [ ] 生产灰度验证通过',
+      ].join('\n'),
+      project: { fileCount: 1600, languages: 7 },
+      available: { mock: true, claude: true, codex: false, api: false, providerCount: 0 },
+      machine: { ...base.machine!, claude: true },
+    };
+    const heavy = decideRoute(heavyInput);
+    expect(heavy.tier).toBe('heavy');
+    expect(heavy.model).toBe('opus');
+  });
+
+  it('accepts a model from the decision model only when it matches the runtime', () => {
+    const route = decideRoute({
+      ...base,
+      available: { mock: true, claude: true, codex: false, api: false, providerCount: 1 },
+      machine: { ...base.machine!, claude: true },
+    });
+    const allowed = applyLlmDecision(route, { runtime: 'cli:claude', model: 'opus' }, ['mock', 'cli:claude']);
+    expect(allowed.model).toBe('opus');
+
+    const invalid = applyLlmDecision(route, { runtime: 'cli:claude', model: 'gpt-4o' }, ['mock', 'cli:claude']);
+    expect(invalid.model).toBe(route.model);
+    expect(invalid.decidedBy).toBe('llm');
+  });
+});

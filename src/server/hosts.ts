@@ -162,14 +162,34 @@ export class HostRegistry {
     const machine = this.repo.getMachine(machineId);
     if (!machine) throw new HostError('机器不存在');
     const host = await this.get(machineId);
-    const argv =
-      runtime === 'claude'
-        ? ['claude', '-p', '--output-format', 'text', 'Reply with the single word: OK']
-        : ['codex', 'exec', '--skip-git-repo-check', 'Reply with the single word: OK'];
-    const result = await host.exec(argv, { timeoutMs: 120_000 }).catch((error: unknown) => {
-      const message = error instanceof HostError ? `${error.message}${error.detail ? `：${error.detail}` : ''}` : String(error);
-      return { code: -1, stdout: '', stderr: message };
-    });
+    // Prompts go through stdin: positional prompts are split by the Windows
+    // .cmd shims and rejected by CLI argument parsers.
+    const argv = runtime === 'claude' ? ['claude', '-p', '--output-format', 'text'] : ['codex', 'exec', '--skip-git-repo-check'];
+    const prompt = 'Reply with the single word: OK';
+    const result = await (async () => {
+      try {
+        const handle = await host.spawn(argv, {});
+        let stdout = '';
+        let stderr = '';
+        handle.onData(({ stream, chunk }) => {
+          if (stream === 'stdout') stdout += chunk;
+          else stderr += chunk;
+        });
+        handle.write(prompt);
+        handle.end();
+        const timeout = new Promise<{ code: number }>((resolve) => {
+          setTimeout(() => {
+            void handle.kill();
+            resolve({ code: -1 });
+          }, 120_000);
+        });
+        const exit = await Promise.race([handle.wait(), timeout]);
+        return { code: exit.code, stdout, stderr };
+      } catch (error) {
+        const message = error instanceof HostError ? `${error.message}${error.detail ? `：${error.detail}` : ''}` : String(error);
+        return { code: -1, stdout: '', stderr: message };
+      }
+    })();
     const ok = result.code === 0 && /ok/i.test(result.stdout);
     const capabilities: MachineCapabilities = {
       ...machine.capabilities,

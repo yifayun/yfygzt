@@ -25,6 +25,7 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
     avatar: '🤖',
     color: '#34D3B4',
     runtime: 'mock',
+    model: '',
     thinking: 'medium',
     push: false,
     merge: false,
@@ -39,6 +40,7 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
       avatar: agent?.avatar ?? '🤖',
       color: agent?.color ?? '#34D3B4',
       runtime: agent?.runtime ?? 'mock',
+      model: agent?.model ?? '',
       thinking: agent?.thinking ?? 'medium',
       push: agent?.permissions.push ?? false,
       merge: agent?.permissions.merge ?? false,
@@ -54,6 +56,7 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
       avatar: form.avatar,
       color: form.color,
       runtime: form.runtime,
+      model: form.model.trim() || null,
       thinking: form.thinking,
       permissions: { push: form.push, merge: form.merge, remoteShell: form.remoteShell },
     };
@@ -100,7 +103,7 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
           <Field label={t('team.role')} hint={t('team.rolePlaceholder')}>
             <Textarea rows={3} value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })} />
           </Field>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <Field label={t('team.runtime')}>
               <Select value={form.runtime} onChange={(event) => setForm({ ...form, runtime: event.target.value })}>
                 {RUNTIMES.map((runtime) => (
@@ -109,6 +112,9 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
                   </option>
                 ))}
               </Select>
+            </Field>
+            <Field label={t('team.model')} hint="haiku / sonnet / opus">
+              <Input value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })} placeholder="默认" />
             </Field>
             <Field label={t('team.thinking')}>
               <Select value={form.thinking} onChange={(event) => setForm({ ...form, thinking: event.target.value })}>
