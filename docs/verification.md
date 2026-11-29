@@ -82,6 +82,18 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
+补充：用 7-Zip 24.09 直接列安装包包内数据，可见 104 个文件、约 128 MB 压缩数据：
+
+```
+Yifuyun Workspace.exe        246294016
+resources/app.asar           （含 dist/web、dist/server、dist/desktop）
+resources/app.asar.unpacked  （sql.js wasm、ssh2 pagent.exe）
+resources.pak / *.dll / locales / …
+7z: Physical Size = 128341085, Tail Size = 371319（尾部为 NSIS 卸载器）
+```
+
+即：安装器携带完整应用与卸载器，安装目录页由 NSIS 生成（`allowToChangeInstallationDirectory`）。
+
 ## 5. 已知限制
 
 - AI 复审（独立 Reviewer Agent）目前只体现在路由标记与 UI 占位，尚未自动触发
