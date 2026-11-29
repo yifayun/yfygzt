@@ -79,6 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
+5. 最终安装包（2026-11-29 11:25，SHA256 `a987b2668f2a4a5cbbb09f17286c8e0f3d00fc68f73b4d8ff0737cad853f2204`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -121,3 +122,14 @@ resources.pak / *.dll / locales / …
 
 - **仓库根判断**：`isRepo` 原来用 `git rev-parse --is-inside-work-tree`，数据目录若位于某个仓库内部会把上级仓库误认为示例仓库，导致分支/worktree 写进项目仓库。已改为比较 `--show-toplevel` 与目标路径完全一致，并要求示例仓库存在自己的 `.git`；新建项目也要求填写仓库根目录。
 - **关停竞态**：编排器关停后仍在排队的任务可能触发未处理异常；已加入 `closed` 守卫、任务失败兜底与数据库关闭后的写保护，测试套件不再出现 unhandled rejection。
+
+
+## 9. 交付物校验
+
+| 项 | 值 |
+| --- | --- |
+| 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
+| 大小 | 122.9 MB |
+| SHA256 | `a987b2668f2a4a5cbbb09f17286c8e0f3d00fc68f73b4d8ff0737cad853f2204` |
+| 构建时间 | 2026-11-29 11:25 |
+| 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
