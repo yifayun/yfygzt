@@ -24,6 +24,7 @@ import { useBootstrap, useEventStream } from './lib/hooks';
 import { useAppStore } from './store/app';
 import { useT } from './i18n';
 import { Toaster } from 'sonner';
+import { Tour } from './components/Tour';
 
 function Shortcuts() {
   const navigate = useNavigate();
@@ -114,6 +115,7 @@ function Layout() {
         </Routes>
       </main>
       <CommandPalette />
+      <Tour />
       <NewTaskDialog />
       <StartDialogHost />
       <Toaster

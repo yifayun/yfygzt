@@ -281,6 +281,7 @@ export interface Notification {
 
 export interface AppSettings {
   theme: 'dark' | 'light' | 'blue' | 'system';
+  tourCompleted?: boolean;
   language: 'zh-CN' | 'en-US';
   chiefAgentId: string | null;
   routerMode: 'heuristic' | 'llm';

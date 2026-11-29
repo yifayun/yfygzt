@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, FolderPlus, Sparkles } from 'lucide-react';
 import { useLoadDemo } from '../lib/hooks';
+import { startTour } from './Tour';
 import { useT } from '../i18n';
 import { ProjectDialog } from './dialogs/ProjectDialog';
 import { Button, Spinner } from './ui';
@@ -16,7 +17,7 @@ export function Welcome() {
 
   return (
     <div className="flex h-full min-h-0 items-center justify-center overflow-y-auto px-6 py-10">
-      <div className="w-full max-w-[640px] rounded-2xl border border-line bg-surface p-8">
+      <div data-tour="welcome" className="w-full max-w-[640px] rounded-2xl border border-line bg-surface p-8">
         <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-faint">{t('welcome.eyebrow')}</div>
         <h1 className="mt-2 text-[24px] font-semibold leading-tight text-ink">{t('welcome.title')}</h1>
         <p className="mt-2 text-[12.5px] leading-6 text-muted">{t('welcome.subtitle')}</p>
@@ -60,6 +61,9 @@ export function Welcome() {
           <Button variant="ghost" onClick={() => navigate('/guide')}>
             <BookOpen className="h-3.5 w-3.5" />
             {t('welcome.guide')}
+          </Button>
+          <Button variant="ghost" onClick={startTour}>
+            {t('tour.start')}
           </Button>
         </div>
         <p className="mt-3 text-[10.5px] leading-5 text-faint">{t('welcome.demoHint')}</p>

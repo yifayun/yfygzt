@@ -40,7 +40,7 @@ export function Sidebar() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3 scroll-thin">
-        <section>
+        <section data-tour="projects">
           <button
             type="button"
             onClick={() => setProjectsOpen((open) => !open)}
@@ -99,7 +99,7 @@ export function Sidebar() {
           ) : null}
         </section>
 
-        <section className="mt-4">
+        <section data-tour="topics" className="mt-4">
           <div className="group flex w-full items-center gap-1 px-1.5 py-1 text-[10.5px] font-medium uppercase tracking-wider text-faint">
             <button type="button" onClick={() => setTopicsOpen((open) => !open)} className="flex items-center gap-1 hover:text-muted">
               {topicsOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}

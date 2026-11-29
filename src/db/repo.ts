@@ -109,6 +109,7 @@ export class Repo {
     const raw = this.getMeta('settings');
     const defaults: AppSettings = {
       theme: 'dark',
+    tourCompleted: false,
       language: 'zh-CN',
       chiefAgentId: null,
       routerMode: 'heuristic',

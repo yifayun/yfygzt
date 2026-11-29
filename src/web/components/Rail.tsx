@@ -14,6 +14,7 @@ function RailButton({
   badge,
   onClick,
   primary,
+  tour,
 }: {
   label: string;
   icon: React.ReactNode;
@@ -21,6 +22,7 @@ function RailButton({
   badge?: number;
   onClick: () => void;
   primary?: boolean;
+  tour?: string;
 }) {
   return (
     <Tip label={label} side="right">
@@ -28,6 +30,7 @@ function RailButton({
         type="button"
         onClick={onClick}
         aria-label={label}
+        data-tour={tour}
         className={cn(
           'relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors',
           primary
@@ -65,7 +68,7 @@ export function Rail() {
         <BrandMark size={26} />
       </button>
 
-      <RailButton label={`${t('nav.new')} · ${t('newTask.title')}`} icon={<Plus className="h-[17px] w-[17px]" />} primary onClick={() => openCompose()} />
+      <RailButton label={`${t('nav.new')} · ${t('newTask.title')}`} icon={<Plus className="h-[17px] w-[17px]" />} primary tour="rail-new" onClick={() => openCompose()} />
       <RailButton label={`${t('nav.search')} ⌘K`} icon={<Search className="h-[16px] w-[16px]" />} onClick={() => setPaletteOpen(true)} />
       <RailButton
         label={t('nav.inbox')}
@@ -74,8 +77,8 @@ export function Rail() {
         badge={unread}
         onClick={() => navigate('/inbox')}
       />
-      <RailButton label={t('nav.machines')} icon={<Cpu className="h-[16px] w-[16px]" />} active={path.startsWith('/machines')} onClick={() => navigate('/machines')} />
-      <RailButton label={t('team.title')} icon={<Users className="h-[16px] w-[16px]" />} active={path.startsWith('/team') || path.startsWith('/agents')} onClick={() => navigate('/team')} />
+      <RailButton label={t('nav.machines')} tour="rail-machines" icon={<Cpu className="h-[16px] w-[16px]" />} active={path.startsWith('/machines')} onClick={() => navigate('/machines')} />
+      <RailButton label={t('team.title')} tour="rail-team" icon={<Users className="h-[16px] w-[16px]" />} active={path.startsWith('/team') || path.startsWith('/agents')} onClick={() => navigate('/team')} />
       <RailButton label={t('nav.runtime')} icon={<Activity className="h-[16px] w-[16px]" />} active={path.startsWith('/runtime')} onClick={() => navigate('/runtime')} />
 
       <div className="mt-auto flex flex-col items-center gap-1">
@@ -90,7 +93,7 @@ export function Rail() {
           icon={isDark ? <Sun className="h-[16px] w-[16px]" /> : <Moon className="h-[16px] w-[16px]" />}
           onClick={() => setTheme(isDark ? 'light' : 'dark')}
         />
-        <RailButton label={t('nav.settings')} icon={<Settings className="h-[16px] w-[16px]" />} active={path.startsWith('/settings')} onClick={() => navigate('/settings')} />
+        <RailButton label={t('nav.settings')} tour="rail-settings" icon={<Settings className="h-[16px] w-[16px]" />} active={path.startsWith('/settings')} onClick={() => navigate('/settings')} />
         <button type="button" onClick={() => navigate('/settings')} className="mt-1" aria-label="account">
           <Avatar name={data?.members[0]?.name ?? 'Y'} size={26} color="#A78BFA" />
         </button>

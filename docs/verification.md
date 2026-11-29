@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `6b0988e4e7e3f11e1dbc53ce8a9a2b1983b18f6691a54dcb67e11638ec0b5553`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `b72a6950ceb9db48d79ff6ff09beab2084beee7f4671843a59611e36228f4042`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `6b0988e4e7e3f11e1dbc53ce8a9a2b1983b18f6691a54dcb67e11638ec0b5553` |
+| SHA256 | `b72a6950ceb9db48d79ff6ff09beab2084beee7f4671843a59611e36228f4042` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -289,4 +289,13 @@ resources.pak / *.dll / locales / …
 - `scripts/make-icon.py` 裁剪蓝色云标、去掉白底、生成透明 PNG 与 ICO（16/24/32/48/64/128/256）
 - 产物：`build/icon.ico`、`build/icon.png`、`build/icon-256.png`、`src/web/assets/logo-mark.png`、`docs/logo.png`
 - 应用内左上角品牌标记、浏览器 favicon、安装器/主程序/卸载器图标均改用新标志
+
+
+
+## 26. 界面引导（Onboarding Tour）
+
+- 首启自动开始，按真实 DOM 元素定位：欢迎卡 → 项目 → 话题 → 新建任务 → 机器 → 团队 → 设置，共 7 步（有项目时欢迎卡省略为 6 步）
+- 聚光灯遮罩 + 高亮描边，卡片带「第 N / M 步」、进度条、跳过引导/上一步/下一步；支持 Esc 与左右方向键
+- 完成状态写入设置（`tourCompleted`），因为端口随机导致 localStorage 的 origin 每次启动都会变；实测跳过后再刷新不再自动弹出，教程页「界面引导」可重播
+- 截图：`docs/screenshots/tour-welcome.png`、`tour-1.png`、`tour-2.png`
 

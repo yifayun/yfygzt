@@ -4,6 +4,7 @@ import guide from '../content/guide.md?raw';
 import { Markdown } from '../components/Markdown';
 import { Button } from '../components/ui';
 import { useT } from '../i18n';
+import { startTour } from '../components/Tour';
 
 export function GuidePage() {
   const t = useT();
@@ -19,6 +20,9 @@ export function GuidePage() {
           <BookOpen className="h-4 w-4 text-brand" />
           {t('guide.title')}
         </div>
+        <Button variant="secondary" size="sm" className="ml-auto" onClick={startTour}>
+          {t('tour.start')}
+        </Button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
         <div className="mx-auto max-w-[760px] rounded-xl border border-line bg-surface px-7 py-6">
