@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideRoute, scoreTask, type RouteInput } from '../src/shared/router';
+import { applyLlmDecision, decideRoute, scoreTask, type RouteInput } from '../src/shared/router';
 
 const base: RouteInput = {
   title: '给首页加订阅区块',
@@ -90,5 +90,44 @@ describe('smart routing', () => {
     });
     expect(route.runtime).toBe('api:openai');
     expect(route.reasonCode).toBe('remote-no-cli');
+  });
+});
+
+describe('decision model routing', () => {
+  it('applies a valid model decision', () => {
+    const heuristic = decideRoute({
+      ...base,
+      available: { mock: true, claude: true, codex: false, api: false, providerCount: 1 },
+      machine: { ...base.machine!, claude: true },
+    });
+    const applied = applyLlmDecision(
+      heuristic,
+      { tier: 'heavy', runtime: 'cli:claude', thinking: 'high', splitPlanBuild: true, aiReview: true, reason: '跨模块改动，需要分离规划' },
+      ['mock', 'cli:claude'],
+    );
+    expect(applied.decidedBy).toBe('llm');
+    expect(applied.reasonCode).toBe('llm-decided');
+    expect(applied.tier).toBe('heavy');
+    expect(applied.runtime).toBe('cli:claude');
+    expect(applied.executor).toBe('cli');
+    expect(applied.splitPlanBuild).toBe(true);
+    expect(applied.thinking).toBe('high');
+  });
+
+  it('falls back when the model picks a runtime that is not available', () => {
+    const heuristic = decideRoute(base);
+    const applied = applyLlmDecision(heuristic, { runtime: 'cli:codex', tier: 'heavy' }, ['mock']);
+    expect(applied.decidedBy).toBe('heuristic');
+    expect(applied.reasonCode).toBe('llm-failed');
+    expect(applied.runtime).toBe(heuristic.runtime);
+    expect(applied.tier).toBe(heuristic.tier);
+  });
+
+  it('keeps heuristic values for unknown tier or thinking levels', () => {
+    const heuristic = decideRoute(base);
+    const applied = applyLlmDecision(heuristic, { runtime: 'mock', tier: 'extreme', thinking: 'max' }, ['mock']);
+    expect(applied.tier).toBe(heuristic.tier);
+    expect(applied.thinking).toBe(heuristic.thinking);
+    expect(applied.runtime).toBe('mock');
   });
 });

@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -100,6 +102,78 @@ describe('API integration', () => {
     expect(kinds).toContain('build:done');
     expect(kinds).toContain('merge:done');
   }, 120_000);
+
+  it('routes through the decision model when one is configured', async () => {
+    const startMockModel = async (decision: Record<string, unknown>) => {
+      const modelServer = http.createServer((request, response) => {
+        let body = '';
+        request.on('data', (chunk: Buffer) => {
+          body += chunk.toString();
+        });
+        request.on('end', () => {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(decision) } }], usage: { total_tokens: 12 } }));
+        });
+      });
+      await new Promise<void>((resolve) => modelServer.listen(0, '127.0.0.1', () => resolve()));
+      return { modelServer, port: (modelServer.address() as AddressInfo).port };
+    };
+
+    const valid = await startMockModel({ tier: 'heavy', runtime: 'mock', thinking: 'high', splitPlanBuild: true, aiReview: true, reason: '模型认为需要深度执行' });
+    try {
+      await api('POST', '/api/providers', {
+        name: 'Mock model',
+        baseUrl: `http://127.0.0.1:${valid.port}/v1`,
+        model: 'mock-model',
+        apiKey: 'test-key',
+      });
+      await api('PATCH', '/api/settings', { routerMode: 'llm' });
+
+      const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+      const task = await api<{ id: string }>('POST', '/api/tasks', {
+        projectId: bootstrap.projects[0]!.id,
+        title: '模型路由验证',
+        spec: '验证决策模型可以覆盖规则路由。',
+      });
+      const route = await api<{ decidedBy: string; reasonCode: string; tier: string; thinking: string; runtime: string }>(
+        'POST',
+        `/api/tasks/${task.id}/route`,
+        {},
+      );
+      expect(route.decidedBy).toBe('llm');
+      expect(route.reasonCode).toBe('llm-decided');
+      expect(route.tier).toBe('heavy');
+      expect(route.thinking).toBe('high');
+      expect(route.runtime).toBe('mock');
+    } finally {
+      valid.modelServer.close();
+    }
+
+    const invalid = await startMockModel({ tier: 'heavy', runtime: 'cli:codex', reason: '不可用的执行器' });
+    try {
+      const providers = await api<{ id: string; name: string }[]>('GET', '/api/providers');
+      const mock = providers.find((provider) => provider.name === 'Mock model');
+      if (mock) {
+        await api('PATCH', `/api/providers/${mock.id}`, { baseUrl: `http://127.0.0.1:${invalid.port}/v1` });
+      }
+      const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+      const task = await api<{ id: string }>('POST', '/api/tasks', {
+        projectId: bootstrap.projects[0]!.id,
+        title: '模型路由回退验证',
+        spec: '模型给出不可用执行器时应回退。',
+      });
+      const route = await api<{ decidedBy: string; reasonCode: string }>('POST', `/api/tasks/${task.id}/route`, {});
+      expect(route.decidedBy).toBe('heuristic');
+      expect(route.reasonCode).toBe('llm-failed');
+    } finally {
+      invalid.modelServer.close();
+      await api('PATCH', '/api/settings', { routerMode: 'heuristic' });
+      const providers = await api<{ id: string; name: string }[]>('GET', '/api/providers');
+      for (const provider of providers.filter((item) => item.name === 'Mock model')) {
+        await api('DELETE', `/api/providers/${provider.id}`);
+      }
+    }
+  }, 90_000);
 
   it('serves the MCP endpoint with a bearer token', async () => {
     const config = await api<{ token: string; tools: string[] }>('GET', '/api/mcp');

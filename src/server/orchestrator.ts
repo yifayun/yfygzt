@@ -54,7 +54,7 @@ export class Orchestrator {
   private closed = false;
 
   constructor(private readonly deps: OrchestratorDeps) {
-    this.routeService = new RouteService(deps.repo, deps.hosts);
+    this.routeService = new RouteService(deps.repo, deps.hosts, deps.secrets);
   }
 
   // ------------------------------------------------------------------ public

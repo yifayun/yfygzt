@@ -24,7 +24,8 @@ export function reasonText(code: RouteReasonCode | string | undefined, language:
     'heavy-strong': '跨模块/高风险：规划与构建分离、高思考档、默认开启 AI 复审',
     'remote-no-cli': '远端没有 CLI Agent，按可用能力选择执行器',
     'user-override': '你手动指定了执行器',
-    'llm-decided': '由决策模型选择',
+    'llm-decided': '由决策模型选择执行器',
+    'llm-failed': '决策模型不可用或给出了无效结果，已回退到规则路由',
   };
   const en: Record<string, string> = {
     'mock-only': 'No real executor available — the built-in simulator demonstrates the full loop',
@@ -35,6 +36,7 @@ export function reasonText(code: RouteReasonCode | string | undefined, language:
     'remote-no-cli': 'The remote host has no CLI agent; the route follows what it can run',
     'user-override': 'You picked the executor manually',
     'llm-decided': 'Chosen by the decision model',
+    'llm-failed': 'The decision model was unavailable or returned an invalid route; fell back to rules',
   };
   return (language === 'en-US' ? en : zh)[code ?? ''] ?? (language === 'en-US' ? 'Heuristic route' : '按规则选择的路由');
 }

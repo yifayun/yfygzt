@@ -1,4 +1,4 @@
-import type { Route, RouteSignal, Tier, ThinkingLevel } from './types';
+import type { Route, RouteSignal, RuntimeId, Tier, ThinkingLevel } from './types';
 
 export interface RouterAvailability {
   mock: boolean;
@@ -37,7 +37,8 @@ export type RouteReasonCode =
   | 'heavy-strong'
   | 'remote-no-cli'
   | 'user-override'
-  | 'llm-decided';
+  | 'llm-decided'
+  | 'llm-failed';
 
 export interface RouteDecision extends Route {
   reasonCode: RouteReasonCode;
@@ -349,4 +350,42 @@ export function decideRoute(input: RouteInput): RouteDecision {
 
 export function tierLabel(tier: Tier): string {
   return tier === 'light' ? '轻' : tier === 'standard' ? '中' : '重';
+}
+
+export interface LlmDecision {
+  tier?: string;
+  runtime?: string;
+  thinking?: string;
+  splitPlanBuild?: boolean;
+  aiReview?: boolean;
+  reason?: string;
+}
+
+const TIERS: Tier[] = ['light', 'standard', 'heavy'];
+const THINKING: ThinkingLevel[] = ['low', 'medium', 'high'];
+
+/**
+ * Applies a decision-model answer on top of the heuristic route.
+ * Anything the model returns that is not actually executable falls back to the
+ * heuristic result, so a bad answer can never break a run.
+ */
+export function applyLlmDecision(base: Route, decision: LlmDecision, allowedRuntimes: RuntimeId[]): Route {
+  const runtime = allowedRuntimes.includes(decision.runtime as RuntimeId) ? (decision.runtime as RuntimeId) : null;
+  if (!runtime) {
+    return { ...base, decidedBy: 'heuristic', reasonCode: 'llm-failed', reason: '决策模型给出了不可用的执行器，已回退到规则路由' };
+  }
+  const tier = TIERS.includes(decision.tier as Tier) ? (decision.tier as Tier) : base.tier;
+  const thinking = THINKING.includes(decision.thinking as ThinkingLevel) ? (decision.thinking as ThinkingLevel) : base.thinking;
+  return {
+    ...base,
+    tier,
+    thinking,
+    runtime,
+    executor: runtime === 'mock' ? 'mock' : runtime.startsWith('cli') ? 'cli' : 'api',
+    splitPlanBuild: decision.splitPlanBuild !== undefined ? Boolean(decision.splitPlanBuild) : base.splitPlanBuild,
+    aiReview: decision.aiReview !== undefined ? Boolean(decision.aiReview) : base.aiReview,
+    decidedBy: 'llm',
+    reasonCode: 'llm-decided',
+    reason: (decision.reason ?? base.reason).slice(0, 240),
+  };
 }
