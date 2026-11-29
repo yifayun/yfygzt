@@ -65,7 +65,7 @@
 2. 右键安装包 → **以管理员身份运行**；或在 360 里放行安装包后再装
 3. 免安装：解压 `release/Yifuyun-Workspace-<版本>-portable.zip`，直接运行 `Yifuyun Workspace.exe`（不需要安装器与 Temp）
 
-> 安装包未做代码签名，Windows SmartScreen 或第三方安全软件可能提示「未知发布者」。选择「更多信息 → 仍要运行」即可；若安全软件直接拦截，请在安全软件中放行该安装包。
+> 安装包未做代码签名，Windows SmartScreen 或第三方安全软件可能提示「未知发布者」。要显示真实发行者，需要申请代码签名证书或使用 Azure Trusted Signing，步骤见 [docs/signing.md](docs/signing.md)。选择「更多信息 → 仍要运行」即可；若安全软件直接拦截，请在安全软件中放行该安装包。
 >
 > 应用只监听 `127.0.0.1` 上的随机端口，数据全部保存在本机，不会上传。
 
