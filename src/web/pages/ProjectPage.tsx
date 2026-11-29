@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, FolderGit2, Plus, Settings2 } from 'lucide-react';
+import { ArrowLeft, FolderGit2, Plus, Settings2, Trash2 } from 'lucide-react';
 import { useBootstrap, useDeleteProject, useRepoInfo, useTasks, useUpdateProject } from '../lib/hooks';
 import { useT } from '../i18n';
 import { useAppStore } from '../store/app';
@@ -41,6 +41,26 @@ export function ProjectPage() {
 
   const own = (tasks ?? []).filter((task) => task.projectId === project.id);
 
+  const removeProject = async () => {
+    if (!window.confirm(t('settings.deleteProjectConfirm'))) return;
+    try {
+      await deleteProject.mutateAsync(project.id);
+      navigate('/projects');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes('运行') && window.confirm(t('project.forceDelete'))) {
+        try {
+          await deleteProject.mutateAsync({ id: project.id, force: true });
+          navigate('/projects');
+        } catch (retryError) {
+          window.alert(retryError instanceof Error ? retryError.message : String(retryError));
+        }
+        return;
+      }
+      window.alert(message);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
@@ -52,6 +72,9 @@ export function ProjectPage() {
         <Badge tone="neutral">{machine?.name ?? '—'}</Badge>
         <Badge tone="info">{project.baseBranch}</Badge>
         <div className="ml-auto flex items-center gap-2">
+          <Button variant="ghost" size="icon" onClick={removeProject} aria-label={t('common.delete')}>
+            <Trash2 className="h-4 w-4 text-danger" />
+          </Button>
           <Button variant="primary" size="sm" onClick={() => openCompose(project.id)}>
             <Plus className="h-3.5 w-3.5" />
             {t('nav.newTask')}
@@ -150,15 +173,7 @@ export function ProjectPage() {
                     variant="danger"
                     size="sm"
                     className="mt-2"
-                    onClick={async () => {
-                      if (!window.confirm(t('settings.deleteProjectConfirm'))) return;
-                      try {
-                        await deleteProject.mutateAsync(project.id);
-                        navigate('/projects');
-                      } catch (error) {
-                        window.alert(error instanceof Error ? error.message : String(error));
-                      }
-                    }}
+                    onClick={removeProject}
                   >
                     {t('common.delete')}
                   </Button>

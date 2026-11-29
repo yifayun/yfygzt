@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useState as useLocalState } from 'react';
-import { Eye, EyeOff, FolderOpen, KeyRound, Monitor, Moon, Palette, Plug, Plus, Sun, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, FolderOpen, KeyRound, Monitor, Moon, Palette, Pencil, Plug, Plus, Sun, Trash2 } from 'lucide-react';
 import {
   useBootstrap,
   useCreateConnection,
@@ -14,10 +14,12 @@ import {
   useTestProvider,
 } from '../lib/hooks';
 import { useAppStore, type Theme } from '../store/app';
+import type { Provider } from '../../shared/types';
 import { useT } from '../i18n';
 import { bridge } from '../lib/api';
 import { Badge, Button, CopyButton, Field, Input, Select, cn } from '../components/ui';
 import { RuntimeTemplates } from '../components/RuntimeTemplates';
+import { ProviderDialog } from '../components/dialogs/ProviderDialog';
 import { toast } from 'sonner';
 
 const THEMES: { value: Theme; icon: React.ReactNode }[] = [
@@ -43,7 +45,8 @@ export function SettingsPage() {
   const testConnection = useTestConnection();
   const [connForm, setConnForm] = useLocalState({ name: '', url: '', token: '' });
   const [connTools, setConnTools] = useLocalState<Record<string, string[]>>({});
-  const [provider, setProvider] = useState({ name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: '' });
+  const [providerOpen, setProviderOpen] = useState(false);
+  const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
 
   const providers = data?.providers ?? [];
   const connections = data?.connections ?? [];
@@ -145,6 +148,19 @@ export function SettingsPage() {
               <KeyRound className="h-3.5 w-3.5 text-brand" />
               <h2 className="text-[12px] font-semibold text-ink">{t('settings.providers')}</h2>
               <Badge tone={providers.length ? 'success' : 'neutral'}>{providers.length}</Badge>
+              <div className="ml-auto">
+                <Button
+                  variant="primary"
+                  size="xs"
+                  onClick={() => {
+                    setEditingProvider(null);
+                    setProviderOpen(true);
+                  }}
+                >
+                  <Plus className="h-3 w-3" />
+                  {t('settings.addProvider')}
+                </Button>
+              </div>
             </div>
             <p className="mt-1.5 text-[11px] leading-5 text-faint">{t('settings.providersHint')}</p>
             {providers.length ? (
@@ -169,6 +185,17 @@ export function SettingsPage() {
                     >
                       {t('settings.testProvider')}
                     </Button>
+                    <button
+                      type="button"
+                      aria-label={t('common.edit')}
+                      className="rounded p-1 text-faint hover:bg-raised hover:text-ink"
+                      onClick={() => {
+                        setEditingProvider(item);
+                        setProviderOpen(true);
+                      }}
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
                     <IconDelete onClick={() => deleteProvider.mutate(item.id)} />
                   </div>
                 ))}
@@ -177,42 +204,6 @@ export function SettingsPage() {
               <p className="mt-1.5 text-[11px] text-faint">{t('settings.noProviders')}</p>
             )}
 
-            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line/60 pt-3">
-              <Field label={t('settings.providerName')}>
-                <Input value={provider.name} onChange={(event) => setProvider({ ...provider, name: event.target.value })} />
-              </Field>
-              <Field label={t('settings.modelId')}>
-                <Input value={provider.model} onChange={(event) => setProvider({ ...provider, model: event.target.value })} />
-              </Field>
-              <Field label={t('settings.baseUrl')}>
-                <Input value={provider.baseUrl} onChange={(event) => setProvider({ ...provider, baseUrl: event.target.value })} />
-              </Field>
-              <Field label={t('settings.apiKey')}>
-                <Input type="password" value={provider.apiKey} onChange={(event) => setProvider({ ...provider, apiKey: event.target.value })} />
-              </Field>
-              <div className="col-span-2 flex justify-end">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={!provider.name || !provider.baseUrl || !provider.model || createProvider.isPending}
-                  onClick={() =>
-                    createProvider.mutate(
-                      { ...provider },
-                      {
-                        onSuccess: () => {
-                          setProvider({ ...provider, apiKey: '' });
-                          toast.success(t('common.save'));
-                        },
-                        onError: (error: Error) => toast.error(error.message),
-                      },
-                    )
-                  }
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {t('settings.addProvider')}
-                </Button>
-              </div>
-            </div>
           </section>
 
           <section className="rounded-xl border border-line bg-surface p-4">
@@ -265,6 +256,8 @@ export function SettingsPage() {
           </section>
 
           <RuntimeTemplates />
+
+          <ProviderDialog open={providerOpen} provider={editingProvider} onOpenChange={setProviderOpen} />
 
           <section className="rounded-xl border border-line bg-surface p-4">
             <div className="flex items-center gap-2">

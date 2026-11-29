@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `2a693ee1c48c1e7e79d26428712043134688d81c1ddc17177f5d12cac3a07517`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `501f1614096f424649877ad15720df593578c6beeee64dcfcb4bda0f638a48e0`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `2a693ee1c48c1e7e79d26428712043134688d81c1ddc17177f5d12cac3a07517` |
+| SHA256 | `501f1614096f424649877ad15720df593578c6beeee64dcfcb4bda0f638a48e0` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -237,4 +237,13 @@ resources.pak / *.dll / locales / …
 - `POST /api/providers/:id/test`：对任意渠道发一次最小请求探活；集成测试用假模型返回 OK
 - 多渠道：设置页列出多个渠道（截图 `settings-providers.png`）；AgentDialog 的「API 渠道」下拉可选默认/渠道1/渠道2（`agent-provider.png`）
 - 启动优化：CLI 探测由 24 次 `where` 合并为 1 次，探测移到 `listen` 之后；本机启动到可访问从 ~18s 降到 1.7s
+
+
+
+## 21. 删除与多渠道体验修复
+
+- 项目删除入口：项目页头部垃圾桶、危险区、项目卡片垃圾桶；服务端支持 `?force=1`，有运行中任务时普通删除返回 409，强制删除会中止运行并清理（实测：409 → force 200 → 项目消失）
+- 渠道管理改为弹窗：设置页「添加渠道」打开表单，列表每行可「测试 / 编辑 / 删除」；实测新增后渠道数 3→4 且列表即时刷新
+- Agent 编辑弹窗的「模型 Provider」下拉可选默认/具体渠道（`agent-provider.png`）
+- 截图：`docs/screenshots/provider-dialog.png`、`project-header-delete.png`
 

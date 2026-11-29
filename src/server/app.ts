@@ -574,9 +574,10 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.delete('/api/projects/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
+    const force = String((request.query as { force?: string }).force ?? '') === '1';
     if (!repo.getProject(id)) return reply.code(404).send({ error: '项目不存在' });
     try {
-      await orchestrator.deleteProject(id);
+      await orchestrator.deleteProject(id, force);
       return { ok: true };
     } catch (error) {
       return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });

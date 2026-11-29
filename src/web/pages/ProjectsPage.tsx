@@ -86,13 +86,22 @@ export function ProjectsPage() {
                   type="button"
                   aria-label={t('common.delete')}
                   title={t('common.delete')}
-                  className="absolute right-2 top-2 rounded-md p-1.5 text-faint opacity-0 transition-opacity hover:bg-raised hover:text-danger group-hover:opacity-100"
+                  className="absolute right-2 top-2 rounded-md p-1.5 text-faint opacity-60 transition-opacity hover:bg-raised hover:text-danger hover:opacity-100"
                   onClick={(event) => {
                     event.stopPropagation();
                     if (!window.confirm(t('settings.deleteProjectConfirm'))) return;
                     deleteProject.mutate(project.id, {
                       onSuccess: () => toast.success(t('common.delete')),
-                      onError: (error: Error) => toast.error(error.message),
+                      onError: (error: Error) => {
+                        if (error.message.includes('运行') && window.confirm(t('project.forceDelete'))) {
+                          deleteProject.mutate({ id: project.id, force: true }, {
+                            onSuccess: () => toast.success(t('common.delete')),
+                            onError: (retryError: Error) => toast.error(retryError.message),
+                          });
+                          return;
+                        }
+                        toast.error(error.message);
+                      },
                     });
                   }}
                 >

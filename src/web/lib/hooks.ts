@@ -361,6 +361,14 @@ export function useCreateProvider() {
   });
 }
 
+export function useUpdateProvider() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => api.patch(`/api/providers/${id}`, patch),
+    onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
 export function useDeleteProvider() {
   const invalidate = useInvalidate();
   return useMutation({
@@ -422,7 +430,11 @@ export function useSaveRuntime() {
 export function useDeleteProject() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.del(`/api/projects/${id}`),
+    mutationFn: (input: string | { id: string; force?: boolean }) => {
+      const id = typeof input === 'string' ? input : input.id;
+      const force = typeof input === 'string' ? false : Boolean(input.force);
+      return api.del(`/api/projects/${id}${force ? '?force=1' : ''}`);
+    },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['bootstrap'] });
       void client.invalidateQueries({ queryKey: ['tasks'] });
