@@ -1,6 +1,8 @@
 import type { Message, Task, Topic } from '../shared/types';
 import type { Repo } from '../db/repo';
 import type { ApiProvider } from '../engine';
+import type { HostRegistry } from './hosts';
+import { orderRuntimes } from '../shared/runtimes';
 
 function stamp(value: number): string {
   return new Date(value).toLocaleString('zh-CN', { hour12: false });
@@ -117,7 +119,7 @@ function ruleSummary(messages: Message[]): string {
   return lines.join('\n').trim();
 }
 
-async function llmSummary(provider: ApiProvider, messages: Message[]): Promise<string> {
+export async function llmSummary(provider: ApiProvider, messages: Message[]): Promise<string> {
   const transcript = messages
     .filter((message) => message.kind !== 'digest')
     .map((message) => `${roleName(message.role)}：${message.content.slice(0, 600)}`)
@@ -153,6 +155,63 @@ async function llmSummary(provider: ApiProvider, messages: Message[]): Promise<s
   }
 }
 
+export type Summarizer = (messages: Message[]) => Promise<{ content: string; source: string } | null>;
+
+/**
+ * Summarises through a locally verified CLI agent (Claude Code / Codex), the
+ * same way those CLIs compact their own context: prompt goes in, summary out.
+ */
+export async function cliSummarize(repo: Repo, hosts: HostRegistry, messages: Message[]): Promise<{ content: string; source: string } | null> {
+  const machine = repo.listMachines().find((item) => item.kind === 'local');
+  if (!machine) return null;
+  const verified = orderRuntimes(machine.capabilities.verifiedRuntimes ?? []).filter(
+    (id) => id === 'cli:claude' || id === 'cli:codex',
+  );
+  const runtime = verified[0];
+  if (!runtime) return null;
+
+  const prompt = [
+    '你是对话压缩器。把下面的工作台对话压缩成不超过 250 字的中文摘要。',
+    '保留：用户目标、已确定的约束、已达成的结论、未完成的待办。不要编造，不要输出 JSON。',
+    '',
+    messages
+      .filter((message) => message.kind !== 'digest')
+      .map((message) => `${roleName(message.role)}：${message.content.slice(0, 800)}`)
+      .join('\n')
+      .slice(-8000),
+  ].join('\n');
+
+  const argv =
+    runtime === 'cli:claude'
+      ? ['claude', '-p', '--output-format', 'text']
+      : ['codex', 'exec', '--skip-git-repo-check'];
+  const host = await hosts.get(machine.id);
+  const handle = await host.spawn(argv, { cwd: machine.workRoot });
+  let stdout = '';
+  let stderr = '';
+  handle.onData(({ stream, chunk }) => {
+    if (stream === 'stdout') stdout += chunk;
+    else stderr += chunk;
+  });
+  handle.write(prompt);
+  handle.end();
+
+  const timeout = new Promise<{ code: number }>((resolve) => {
+    setTimeout(() => {
+      void handle.kill();
+      resolve({ code: -1 });
+    }, 90_000);
+  });
+  const exit = await Promise.race([handle.wait(), timeout]);
+  if (exit.code !== 0) return null;
+
+  const cleaned = stdout.replace(/\u001b\[[0-9;]*m/g, '').trim();
+  if (!cleaned) return null;
+  const text = runtime === 'cli:codex' ? cleaned.slice(-2000) : cleaned;
+  const label = runtime === 'cli:claude' ? 'Claude Code' : 'Codex';
+  return { content: `## 对话摘要（${label} 压缩）\n\n${text}`, source: runtime };
+}
+
 /**
  * Compacts a topic: hides older messages and leaves one digest message.
  * Recent messages stay untouched so the user keeps the live context.
@@ -160,24 +219,22 @@ async function llmSummary(provider: ApiProvider, messages: Message[]): Promise<s
 export async function compactTopic(
   repo: Repo,
   topicId: string,
-  provider: ApiProvider | null,
+  summarize: Summarizer | null,
   keep = 12,
-): Promise<{ compacted: boolean; hidden: number; kept: number; source: 'model' | 'rules' }> {
+): Promise<{ compacted: boolean; hidden: number; kept: number; source: string }> {
   const all = repo.listMessages({ topicId, limit: 1000 });
   if (all.length <= keep + 2) return { compacted: false, hidden: 0, kept: all.length, source: 'rules' };
   const older = all.slice(0, Math.max(0, all.length - keep));
-  let content: string;
-  let source: 'model' | 'rules' = 'rules';
-  if (provider) {
+  let summary: { content: string; source: string } | null = null;
+  if (summarize) {
     try {
-      content = await llmSummary(provider, older);
-      source = 'model';
+      summary = await summarize(older);
     } catch {
-      content = ruleSummary(older);
+      summary = null;
     }
-  } else {
-    content = ruleSummary(older);
   }
+  const content = summary?.content ?? ruleSummary(older);
+  const source = summary?.source ?? 'rules';
   repo.hideTopicMessages(topicId, older.map((message) => message.id));
   repo.addMessage({
     scope: 'topic',

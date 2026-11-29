@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `b0249f5facd801e2f62599824e571624591a3ba11bb709378ef4c6ca611b6477`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `855b27ddbf5897aece5fab4e3a3abd8f70c665f1912f1c7ffdef91477571b496`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `b0249f5facd801e2f62599824e571624591a3ba11bb709378ef4c6ca611b6477` |
+| SHA256 | `855b27ddbf5897aece5fab4e3a3abd8f70c665f1912f1c7ffdef91477571b496` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -219,4 +219,12 @@ resources.pak / *.dll / locales / …
 - 压缩：`POST /api/topics/:id/compact` 把较早消息 `hidden=1` 并插入 `digest` 消息；测试校验隐藏数、摘要出现、导出 JSON 仍能看到原始消息；UI 里导出的 Markdown 实测下载成功
 - 合并冲突：`merge-conflict.test.ts` 在临时仓库制造同文件冲突，断言 `mergeBranch` 返回 `ok=false`、`conflicts=['a.txt']`、主仓库 `git status` 干净（已 abort）；编排器按项目串行合并，冲突时写入 `conflict` 产物并在文档面板展示
 - 全量测试：6 个文件、39 个用例通过
+
+
+
+## 19. 模型压缩（CLI）
+
+- 摘要优先级：模型 Provider → 本机已验证 CLI（`claude -p --output-format text` / `codex exec --skip-git-repo-check`）→ 规则
+- 实测（无 Provider、Claude Code 已验证）：话题 15 条消息，`keep=4` → `compacted=true, hidden=11, source=cli:claude`，摘要内容确为模型生成（指出重复任务与待办），UI 卡片显示「对话已压缩 · Claude Code 摘要 · 11 → 1」
+- 截图：`docs/screenshots/compact-digest.png`
 

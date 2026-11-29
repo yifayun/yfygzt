@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUp, AtSign, Download, FileText, GitBranch, Loader2, MoreHorizontal, Paperclip, SquarePen, Sparkles, Zap } from 'lucide-react';
+import { Archive, ArrowUp, AtSign, Download, FileText, GitBranch, Loader2, MoreHorizontal, Paperclip, SquarePen, Sparkles, Zap } from 'lucide-react';
 import type { Message, Task } from '../../../shared/types';
 import { useBootstrap, useChiefSend, useCompactTopic, useCreateTopic, useTasks, useTopicMessages } from '../../lib/hooks';
 import { useAppStore } from '../../store/app';
@@ -22,6 +22,28 @@ function NoticePill({ text, tone = 'neutral' }: { text: string; tone?: 'neutral'
       >
         {text}
       </span>
+    </div>
+  );
+}
+
+function DigestCard({ message }: { message: Message }) {
+  const t = useT();
+  const meta = (message.meta ?? {}) as { source?: string; hidden?: number };
+  const source =
+    meta.source === 'model'
+      ? t('export.sourceModel')
+      : meta.source === 'cli:claude'
+        ? t('export.sourceClaude')
+        : meta.source === 'cli:codex'
+          ? t('export.sourceCodex')
+          : t('export.digestRules');
+  return (
+    <div className="rounded-xl border border-line bg-raised/50 px-3 py-2">
+      <div className="flex items-center gap-1.5 text-[10.5px] text-faint">
+        <Archive className="h-3 w-3" />
+        {t('export.digestTitle')} · {source} · {meta.hidden ?? 0} → 1
+      </div>
+      <Markdown content={message.content} className="mt-1 text-[11.5px]" />
     </div>
   );
 }
@@ -230,7 +252,7 @@ export function ChiefChat({ topicId }: { topicId: string | null }) {
                   compact.mutate(topic.id, {
                     onSuccess: (result) =>
                       result.compacted
-                        ? toast.success(`${t('export.compacted')} · ${result.hidden} → 1`)
+                        ? toast.success(`${t('export.compacted')} · ${result.hidden} → 1 · ${result.source}`)
                         : toast.info(t('export.compactNoop')),
                     onError: (error: Error) => toast.error(error.message),
                   })
@@ -297,6 +319,9 @@ export function ChiefChat({ topicId }: { topicId: string | null }) {
         ) : (
           <div className="space-y-3">
             {list.map((message) => {
+              if (message.kind === 'digest') {
+                return <DigestCard key={message.id} message={message} />;
+              }
               if (message.role === 'system') {
                 return <SystemMessage key={message.id} message={message} onOpenTask={goTask} />;
               }

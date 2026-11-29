@@ -20,7 +20,7 @@ import { listMcpTools } from './mcp-client';
 import { getRuntimeOverrides, effectivePresets, saveRuntimeOverride } from './runtime-config';
 import { presetById } from '../shared/runtimes';
 import { seedDemo } from './seed';
-import { compactTopic, taskJson, taskMarkdown, topicJson, topicMarkdown } from './conversation';
+import { cliSummarize, compactTopic, llmSummary, taskJson, taskMarkdown, topicJson, topicMarkdown, type Summarizer } from './conversation';
 
 export interface AppContext {
   dataDir: string;
@@ -740,7 +740,23 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const keep = Math.min(50, Math.max(4, Number(body.keep ?? 12) || 12));
     const chiefAgent = repo.getSettings().chiefAgentId ? repo.getAgent(repo.getSettings().chiefAgentId!) : null;
     const provider = await resolveProvider(repo, ctx.secrets, chiefAgent ?? null).catch(() => null);
-    const result = await compactTopic(repo, id, provider, keep);
+    const summarize: Summarizer = async (messages) => {
+      if (provider) {
+        try {
+          return { content: await llmSummary(provider, messages), source: 'model' };
+        } catch {
+          // fall through to a local CLI
+        }
+      }
+      try {
+        const viaCli = await cliSummarize(repo, ctx.hosts, messages);
+        if (viaCli) return viaCli;
+      } catch {
+        // fall back to the rule summary
+      }
+      return null;
+    };
+    const result = await compactTopic(repo, id, summarize, keep);
     return result;
   });
 
