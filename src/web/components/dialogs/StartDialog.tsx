@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Cpu, RefreshCw, Sparkles, User } from 'lucide-react';
 import type { Route, Task } from '../../../shared/types';
@@ -55,6 +55,7 @@ export function StartDialog({
   const start = useStartTask();
   const [route, setRoute] = useState<Route | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);
+  const overrodeRef = useRef(false);
   const [machineId, setMachineId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -62,10 +63,13 @@ export function StartDialog({
     setAgentId(task.agentId);
     setMachineId(task.machineId);
     setRoute(task.route ?? null);
+    overrodeRef.current = task.route?.decidedBy === 'user';
     routePreview.mutate(
       { id: task.id, machineId: task.machineId },
       {
-        onSuccess: (preview) => setRoute(preview),
+        onSuccess: (preview) => {
+          if (!overrodeRef.current) setRoute(preview);
+        },
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -96,6 +100,7 @@ export function StartDialog({
   };
 
   const overrideRuntime = (value: string) => {
+    overrodeRef.current = true;
     const picked = RUNTIMES.find((item) => item.value === value);
     if (!picked) return;
     setRoute((previous) => {

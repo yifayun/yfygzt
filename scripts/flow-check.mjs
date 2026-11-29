@@ -27,6 +27,9 @@ await page.screenshot({ path: 'tmp/flow-1-new-task.png' });
 await page.getByRole('button', { name: '保存并启动' }).click();
 await page.waitForSelector('text=智能路由', { timeout: 10000 });
 step('start dialog opened');
+// Force the deterministic simulator so the flow test does not depend on a real CLI.
+await page.locator('select').nth(2).selectOption({ label: '内置模拟器' });
+step('runtime forced to simulator');
 await page.screenshot({ path: 'tmp/flow-2-start.png' });
 
 await page.getByRole('button', { name: '先规划' }).click();
