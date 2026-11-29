@@ -247,3 +247,19 @@ resources.pak / *.dll / locales / …
 - Agent 编辑弹窗的「模型 Provider」下拉可选默认/具体渠道（`agent-provider.png`）
 - 截图：`docs/screenshots/provider-dialog.png`、`project-header-delete.png`
 
+
+
+## 22. 安装/启动验证（用户机器实测）
+
+2026-11-29 20:06，用户在本机完成安装（D 盘）：
+
+| 检查项 | 结果 |
+| --- | --- |
+| 安装目录 | `D:\Yifuyun Workspace`，含主程序、`Uninstall Yifuyun Workspace.exe`、`resources\app.asar` |
+| 安装位置选择 | 安装到 D 盘根目录下的应用文件夹（目录页钩子生效） |
+| 卸载入口 | 注册表 `HKCU\...\Uninstall` 有 `Yifuyun Workspace 0.1.0`，卸载串 `"D:\Yifuyun Workspace\Uninstall Yifuyun Workspace.exe" /currentuser` |
+| 快捷方式 | 开始菜单与桌面「易付云工作台」 |
+| 启动 | 进程 91848 等 4 个，窗口标题「易付云工作台」 |
+| 内嵌服务 | `127.0.0.1:52174` 监听，`/api/health` 返回 401（需要令牌，符合预期） |
+
+未完成：卸载实测。用户正在使用该安装，待确认后再执行静默卸载验证（保留数据目录）。
