@@ -20,6 +20,7 @@ import { listMcpTools } from './mcp-client';
 import { getRuntimeOverrides, effectivePresets, saveRuntimeOverride } from './runtime-config';
 import { presetById } from '../shared/runtimes';
 import { seedDemo } from './seed';
+import { readSshSuggestions } from './ssh-suggestions';
 import { cliSummarize, compactTopic, llmSummary, taskJson, taskMarkdown, topicJson, topicMarkdown, type Summarizer } from './conversation';
 
 export interface AppContext {
@@ -438,6 +439,8 @@ export function createApp(ctx: AppContext): FastifyInstance {
   // ----------------------------------------------------------------- machines
 
   app.get('/api/machines', async () => repo.listMachines());
+
+  app.get('/api/ssh/suggestions', async () => readSshSuggestions());
 
   app.post('/api/machines', async (request, reply) => {
     const parsed = machineSchema.safeParse(request.body);

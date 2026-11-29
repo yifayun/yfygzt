@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `501f1614096f424649877ad15720df593578c6beeee64dcfcb4bda0f638a48e0`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `44465c7b4b12ea1cbf34b7a0158436d3d1cbed6b4ea69e2f83c11bdce149c9fb`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `501f1614096f424649877ad15720df593578c6beeee64dcfcb4bda0f638a48e0` |
+| SHA256 | `44465c7b4b12ea1cbf34b7a0158436d3d1cbed6b4ea69e2f83c11bdce149c9fb` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -263,3 +263,12 @@ resources.pak / *.dll / locales / …
 | 内嵌服务 | `127.0.0.1:52174` 监听，`/api/health` 返回 401（需要令牌，符合预期） |
 
 未完成：卸载实测。用户正在使用该安装，待确认后再执行静默卸载验证（保留数据目录）。
+
+
+## 23. SSH 快速填入
+
+- `GET /api/ssh/suggestions` 读取本机 `hosts`（Windows 为 `%SystemRoot%\System32\drivers\etc\hosts`）、`~/.ssh/config`、`~/.ssh/known_hosts`
+- 解析规则：跳过注释、回环地址、hashed known_hosts、通配 Host；`[host]:port` 取端口；`IdentityFile` 展开 `~`
+- 本机实测：hosts 0 条、known_hosts 16 条、ssh config 8 条；机器弹窗选一条后地址/端口自动填入（`ssh-quickfill.png`）
+- 单元测试覆盖 hosts、known_hosts、ssh config 三种格式
+

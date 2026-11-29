@@ -13,6 +13,7 @@
 - 合并串行化 + 冲突检测：两个 Agent 改同一文件时自动中止合并、列出冲突文件并给出 rebase 指引
 - 项目/话题可删除（级联清理任务、运行记录、消息与 worktree，不动你的仓库）
 - 无限 API 渠道（Provider）：每个渠道独立 Key/模型，可单独测试；每个 Agent 绑定自己的渠道与模型
+- 添加机器时可从本机 `hosts`、`~/.ssh/config`、`known_hosts` 一键填入地址/端口/用户/私钥
 
 ![工作台](docs/screenshots/workspace-dark.png)
 

@@ -450,6 +450,23 @@ export function useDeleteTopic() {
   });
 }
 
+export interface SshSuggestions {
+  hostsPath: string;
+  sshConfigPath: string;
+  hosts: { name: string; address: string }[];
+  knownHosts: { host: string; port: number }[];
+  configs: { alias: string; hostname: string | null; user: string | null; port: number | null; identityFile: string | null }[];
+}
+
+export function useSshSuggestions(enabled: boolean) {
+  return useQuery({
+    queryKey: ['ssh-suggestions'],
+    queryFn: () => api.get<SshSuggestions>('/api/ssh/suggestions'),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 export function useTestProvider() {
   return useMutation({
     mutationFn: (id: string) => api.post<{ ok: boolean; model?: string; detail?: string; error?: string }>(`/api/providers/${id}/test`, {}),

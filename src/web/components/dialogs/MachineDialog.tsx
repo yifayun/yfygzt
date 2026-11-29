@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, FolderOpen, ShieldAlert, X } from 'lucide-react';
 import type { Machine } from '../../../shared/types';
-import { useCreateMachine, useProbeMachine, useTrustMachine, useUpdateMachine } from '../../lib/hooks';
+import { useCreateMachine, useProbeMachine, useSshSuggestions, useTrustMachine, useUpdateMachine } from '../../lib/hooks';
 import { useT } from '../../i18n';
 import { bridge } from '../../lib/api';
 import { Button, Dialog, DialogContent, Field, Input, Select, Spinner, cn } from '../ui';
@@ -19,6 +19,7 @@ export function MachineDialog({ open, machine, onOpenChange }: { open: boolean; 
   const update = useUpdateMachine();
   const probe = useProbeMachine();
   const trust = useTrustMachine();
+  const suggestions = useSshSuggestions(open);
   const [form, setForm] = useState({
     name: '',
     kind: 'ssh' as 'ssh' | 'local',
@@ -35,11 +36,13 @@ export function MachineDialog({ open, machine, onOpenChange }: { open: boolean; 
   const [result, setResult] = useState<ProbeState | null>(null);
   const [busy, setBusy] = useState(false);
   const [savedId, setSavedId] = useState<string | null>(null);
+  const [pick, setPick] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setResult(null);
     setSavedId(machine?.id ?? null);
+    setPick('');
     setForm({
       name: machine?.name ?? '',
       kind: machine?.kind ?? 'ssh',
@@ -164,6 +167,65 @@ export function MachineDialog({ open, machine, onOpenChange }: { open: boolean; 
               </Select>
             </Field>
           </div>
+
+          <Field label={t('machine.quickFill')} hint={t('machine.quickFillHint')}>
+            <Select
+              value={pick}
+              onChange={(event) => {
+                const value = event.target.value;
+                setPick(value);
+                if (value.startsWith('hosts:')) {
+                  const entry = (suggestions.data?.hosts ?? []).find((item) => item.name === value.slice(6));
+                  if (entry) setForm((current) => ({ ...current, host: entry.name, name: current.name || entry.name, port: '22' }));
+                } else if (value.startsWith('known:')) {
+                  const [host, port] = value.slice(6).split(':');
+                  if (host) setForm((current) => ({ ...current, host, name: current.name || host, port: port || '22' }));
+                } else if (value.startsWith('config:')) {
+                  const entry = (suggestions.data?.configs ?? []).find((item) => item.alias === value.slice(7));
+                  if (entry) {
+                    setForm((current) => ({
+                      ...current,
+                      host: entry.hostname ?? entry.alias,
+                      name: current.name || entry.alias,
+                      user: entry.user ?? current.user,
+                      port: String(entry.port ?? 22),
+                      authKind: 'key',
+                      keyPath: entry.identityFile ?? current.keyPath,
+                    }));
+                  }
+                }
+              }}
+            >
+              <option value="">{t('machine.quickFillNone')}</option>
+              {(suggestions.data?.hosts?.length ?? 0) > 0 ? (
+                <optgroup label={t('machine.quickFillHosts')}>
+                  {suggestions.data!.hosts.map((item) => (
+                    <option key={`hosts:${item.name}`} value={`hosts:${item.name}`}>
+                      {item.name} · {item.address}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {(suggestions.data?.knownHosts?.length ?? 0) > 0 ? (
+                <optgroup label={t('machine.quickFillKnown')}>
+                  {suggestions.data!.knownHosts.map((item) => (
+                    <option key={`known:${item.host}:${item.port}`} value={`known:${item.host}:${item.port}`}>
+                      {item.host}{item.port !== 22 ? `:${item.port}` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {(suggestions.data?.configs?.length ?? 0) > 0 ? (
+                <optgroup label={t('machine.quickFillSsh')}>
+                  {suggestions.data!.configs.map((item) => (
+                    <option key={`config:${item.alias}`} value={`config:${item.alias}`}>
+                      {item.alias}{item.hostname ? ` · ${item.hostname}` : ''}{item.user ? ` · ${item.user}` : ''}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+            </Select>
+          </Field>
 
           <div className="grid grid-cols-[1fr_84px] gap-3">
             <Field label={t('machine.host')}>
