@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 11:25，SHA256 `399a5f6ca49d2c79218604303ad4b8bf973b97b1c29061883619f1318ee3e5eb`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `399a5f6ca49d2c79218604303ad4b8bf973b97b1c29061883619f1318ee3e5eb`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
 | SHA256 | `399a5f6ca49d2c79218604303ad4b8bf973b97b1c29061883619f1318ee3e5eb` |
-| 构建时间 | 2026-11-29 11:46 |
+| 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
 
@@ -163,4 +163,5 @@ resources.pak / *.dll / locales / …
 | API 执行器 | ✅ 工具循环可用 | 集成测试用本地 OpenAI 兼容假模型驱动 `write_file` 工具，任务进入 review 且 diff 含目标文件；真实 DeepSeek Key 未配置，未做线上调用 |
 
 模型选择：路由按档位映射 Claude 别名（light→haiku、standard→sonnet、heavy→opus），决策模型可在白名单内覆盖，Agent 的模型字段优先级最高。
+
 
