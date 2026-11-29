@@ -38,3 +38,9 @@ Function .onVerifyInstDir
 
   done:
 FunctionEnd
+
+; Refresh the Windows shell icon cache after (re)install so the new application
+; icon replaces the previously cached one on shortcuts and in the taskbar.
+!macro customInstall
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
+!macroend
