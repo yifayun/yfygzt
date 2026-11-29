@@ -1,6 +1,6 @@
 {
   "name": "yifuyun-workspace",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "易付云工作台 — the task-driven workspace for humans and agents",
   "author": "yifayun",
@@ -81,7 +81,13 @@
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": true,
       "include": "build/installer-hooks.nsh"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "build/app-icon.ico",
+        "to": "app-icon.ico"
+      }
+    ]
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

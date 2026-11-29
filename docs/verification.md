@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `55766f5b8f358a81a4c4919a01e9cf97f860b12ee859cdcc9be936a17d3c015b`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `f0a968921a4eb4c77d326289f01ccb783d83d39e5403a67c8ea2fe6468867749`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `55766f5b8f358a81a4c4919a01e9cf97f860b12ee859cdcc9be936a17d3c015b` |
+| SHA256 | `f0a968921a4eb4c77d326289f01ccb783d83d39e5403a67c8ea2fe6468867749` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -307,4 +307,12 @@ resources.pak / *.dll / locales / …
 - 已执行 `ie4uinit.exe -show` 与 `-ClearIconCache`
 - 安装器新增 `customInstall` 钩子：安装完成后调用 `shell32::SHChangeNotify(0x08000000)`，让资源管理器刷新图标缓存
 - 安装包重建，需重新安装才能获得最新引导（22:50 版本 asar 中尚无 `tourCompleted`）
+
+
+
+## 28. 版本号与图标缓存（0.2.0）
+
+- 之前所有构建都沿用 0.1.0，所以升级后版本号不变；本次将版本提升到 **0.2.0**，安装包名变为 `Yifuyun-Workspace-Setup-0.2.0.exe`
+- 安装器把 `build/app-icon.ico` 作为 `resources/app-icon.ico` 打包，并在安装末尾用 `CreateShortCut` 把桌面与开始菜单快捷方式的图标改为该文件（不再依赖 exe 内嵌图标的缓存），随后调用 `SHChangeNotify`
+- 仍在缓存旧图标的机器可运行 `refresh-icons.cmd`（结束并重启资源管理器、删除 iconcache）或重启电脑
 
