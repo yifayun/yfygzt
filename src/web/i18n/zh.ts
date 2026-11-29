@@ -349,6 +349,7 @@ export const zh = {
     theme: '主题',
     dark: '深色',
     light: '浅色',
+    blue: '白蓝',
     system: '跟随系统',
     language: '语言',
     router: '智能路由',

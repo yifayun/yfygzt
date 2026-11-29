@@ -349,6 +349,7 @@ export const en = {
     theme: 'Theme',
     dark: 'Dark',
     light: 'Light',
+    blue: 'White & blue',
     system: 'System',
     language: 'Language',
     router: 'Smart routing',

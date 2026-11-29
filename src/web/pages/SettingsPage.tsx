@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useState as useLocalState } from 'react';
-import { Eye, EyeOff, FolderOpen, KeyRound, Monitor, Moon, Plug, Plus, Sun, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, FolderOpen, KeyRound, Monitor, Moon, Palette, Plug, Plus, Sun, Trash2 } from 'lucide-react';
 import {
   useBootstrap,
   useCreateConnection,
@@ -22,6 +22,7 @@ import { toast } from 'sonner';
 const THEMES: { value: Theme; icon: React.ReactNode }[] = [
   { value: 'dark', icon: <Moon className="h-3.5 w-3.5" /> },
   { value: 'light', icon: <Sun className="h-3.5 w-3.5" /> },
+  { value: 'blue', icon: <Palette className="h-3.5 w-3.5" /> },
   { value: 'system', icon: <Monitor className="h-3.5 w-3.5" /> },
 ];
 

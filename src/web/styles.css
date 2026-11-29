@@ -44,6 +44,28 @@
   color-scheme: dark;
 }
 
+[data-theme='blue'] {
+  --canvas: #eef4fb;
+  --surface: #ffffff;
+  --raised: #f6f9fe;
+  --elevated: #ffffff;
+  --line: #dbe6f4;
+  --line-strong: #c3d4ea;
+  --ink: #0f1b2d;
+  --muted: #5b6b82;
+  --faint: #8794a8;
+  --brand: #2563eb;
+  --brand-ink: #ffffff;
+  --waiting: #b7791f;
+  --danger: #d64545;
+  --success: #12805a;
+  --review: #7c5cd6;
+  --info: #1d4ed8;
+  --font-sans: 'Inter var', Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+  color-scheme: light;
+}
+
 [data-theme='light'] {
   --canvas: #f6f6f4;
   --surface: #ffffff;

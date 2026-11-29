@@ -102,7 +102,7 @@ function Layout() {
       <StartDialogHost />
       <Toaster
         position="bottom-right"
-        theme={theme}
+        theme={theme === 'dark' ? 'dark' : theme === 'system' ? 'system' : 'light'}
         toastOptions={{
           style: {
             background: 'var(--surface)',

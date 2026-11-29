@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `4d3fce6f3db1290f6870a10844b33dbd118685e542ff9fc6364531d84d59015b`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `b8fd74ad202677248e3556ea87ec642401a0924307382393adb14f4139d2c6ad`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `4d3fce6f3db1290f6870a10844b33dbd118685e542ff9fc6364531d84d59015b` |
+| SHA256 | `b8fd74ad202677248e3556ea87ec642401a0924307382393adb14f4139d2c6ad` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -202,4 +202,12 @@ resources.pak / *.dll / locales / …
 - Chief 在无项目时回复引导语，不创建任务
 - 升级安装：`seedDefaults` 只在团队缺失时初始化，既有团队/机器/Agent/设置一律不动；`demo` 不会被自动写入
 - 新增应用内「使用教程」页（`/guide`，Markdown 渲染 `src/web/content/guide.md`）与 [docs/GUIDE.md](../docs/GUIDE.md)
+
+
+
+## 17. 外观主题
+
+- 新增「白蓝」主题（`[data-theme='blue']`）：白色卡片 + 浅蓝画布 + 蓝色主色，与深色/浅色/跟随系统并列
+- 设置页外观区四选一；选择后写入 `/api/settings`，刷新后保持（已验证 blue → reload → blue）
+- 截图：`docs/screenshots/settings-themes.png`、`workspace-blue.png`、`workspace-light.png`
 

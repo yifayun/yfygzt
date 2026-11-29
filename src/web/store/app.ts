@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Language } from '../i18n';
 import { api } from '../lib/api';
 
-export type Theme = 'dark' | 'light' | 'system';
+export type Theme = 'dark' | 'light' | 'blue' | 'system';
 
 export interface BoardFilters {
   waitingOnly: boolean;

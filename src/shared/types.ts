@@ -278,7 +278,7 @@ export interface Notification {
 }
 
 export interface AppSettings {
-  theme: 'dark' | 'light' | 'system';
+  theme: 'dark' | 'light' | 'blue' | 'system';
   language: 'zh-CN' | 'en-US';
   chiefAgentId: string | null;
   routerMode: 'heuristic' | 'llm';
