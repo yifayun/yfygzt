@@ -1,4 +1,6 @@
-# 易付云工作台 · Yifuyun Workspace
+# 易付云工作台
+
+![易付云](docs/logo.png) · Yifuyun Workspace
 
 > 面向人与 Agent 的任务驱动工作台：你定目标、做验收，总管（Chief）拆任务、分派 Agent，每个任务都走「计划 → 确认 → 构建 → 变更审阅 → 完成」的可控闭环。
 

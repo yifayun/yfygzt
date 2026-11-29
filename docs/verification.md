@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `65248952b64eee646e1b8aa7d95bff00a36c2de79b4070811a9f8ec9bdb6b060`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `6b0988e4e7e3f11e1dbc53ce8a9a2b1983b18f6691a54dcb67e11638ec0b5553`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -131,7 +131,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `65248952b64eee646e1b8aa7d95bff00a36c2de79b4070811a9f8ec9bdb6b060` |
+| SHA256 | `6b0988e4e7e3f11e1dbc53ce8a9a2b1983b18f6691a54dcb67e11638ec0b5553` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -280,4 +280,13 @@ resources.pak / *.dll / locales / …
 - 菜单项：新建任务（Ctrl+N）、设置（Ctrl+,）、退出；撤销/重做/剪切/复制/粘贴/全选；重新加载/开发者工具/缩放/全屏；最小化/关闭；使用教程（F1）/关于
 - 渲染进程通过 `yfy:set-menu-language` 同步语言，切换中英文后菜单即时重建
 - 单元测试校验中文与英文菜单标题
+
+
+
+## 25. 品牌图标
+
+- 以用户提供的「易付云」标志为唯一来源：`build/icon-source.png`
+- `scripts/make-icon.py` 裁剪蓝色云标、去掉白底、生成透明 PNG 与 ICO（16/24/32/48/64/128/256）
+- 产物：`build/icon.ico`、`build/icon.png`、`build/icon-256.png`、`src/web/assets/logo-mark.png`、`docs/logo.png`
+- 应用内左上角品牌标记、浏览器 favicon、安装器/主程序/卸载器图标均改用新标志
 
