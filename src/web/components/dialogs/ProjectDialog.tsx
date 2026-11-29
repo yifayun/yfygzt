@@ -22,6 +22,7 @@ export function ProjectDialog({ open, onOpenChange }: { open: boolean; onOpenCha
     baseBranch: '',
     mergeStrategy: 'merge' as 'merge' | 'squash',
     deleteBranchOnDone: true,
+    cliPlacement: 'remote' as 'remote' | 'local',
   });
 
   const machines = data?.machines ?? [];
@@ -38,6 +39,7 @@ export function ProjectDialog({ open, onOpenChange }: { open: boolean; onOpenCha
       baseBranch: '',
       mergeStrategy: 'merge',
       deleteBranchOnDone: true,
+      cliPlacement: 'remote',
     });
   }, [open, machines]);
 
@@ -57,6 +59,7 @@ export function ProjectDialog({ open, onOpenChange }: { open: boolean; onOpenCha
         baseBranch: form.baseBranch || 'main',
         mergeStrategy: form.mergeStrategy,
         deleteBranchOnDone: form.deleteBranchOnDone,
+        cliPlacement: form.cliPlacement,
       },
       {
         onSuccess: (project) => {
@@ -106,6 +109,16 @@ export function ProjectDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="paper-garden" />
             </Field>
           </div>
+
+          <Field
+            label={t('project.cliPlacement')}
+            hint={form.cliPlacement === 'local' ? t('project.cliLocalHint') : t('project.cliRemoteHint')}
+          >
+            <Select value={form.cliPlacement} onChange={(event) => setForm({ ...form, cliPlacement: event.target.value as 'remote' | 'local' })}>
+              <option value="remote">{t('project.cliRemote')}</option>
+              <option value="local">{t('project.cliLocal')}</option>
+            </Select>
+          </Field>
 
           <Field label={t('project.machine')}>
             <Select value={form.machineId} onChange={(event) => setForm({ ...form, machineId: event.target.value })}>

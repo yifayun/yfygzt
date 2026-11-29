@@ -77,6 +77,7 @@ export function StartDialog({
 
   const agents = data?.agents ?? [];
   const machines = data?.machines ?? [];
+  const project = data?.projects.find((item) => item.id === task?.projectId) ?? null;
   const activeMachine = machines.find((machine) => machine.id === (machineId ?? task?.machineId)) ?? machines[0] ?? null;
   const RUNTIMES = runtimeOptions(
     activeMachine?.capabilities.runtimes ?? {},
@@ -154,6 +155,11 @@ export function StartDialog({
         }
       >
         <div className="space-y-4">
+          {project?.cliPlacement === 'local' ? (
+            <div className="rounded-lg border border-brand/30 bg-brand/[0.06] px-3 py-2 text-[11px] leading-5 text-muted">
+              {t('newTask.localCliNote')}
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('newTask.agent')}>
               <Select value={agentId ?? ''} onChange={(event) => setAgentId(event.target.value || null)}>

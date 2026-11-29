@@ -73,6 +73,7 @@ export interface ProjectInput {
   baseBranch?: string;
   mergeStrategy?: Project['mergeStrategy'];
   deleteBranchOnDone?: boolean;
+  cliPlacement?: Project['cliPlacement'];
 }
 
 export interface TaskInput {
@@ -109,12 +110,12 @@ export class Repo {
     const raw = this.getMeta('settings');
     const defaults: AppSettings = {
       theme: 'dark',
-    tourCompleted: false,
+      tourCompleted: false,
       language: 'zh-CN',
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.1.0',
+      version: '0.3.0',
     };
     return { ...defaults, ...parseJson<Partial<AppSettings>>(raw, {}) };
   }
@@ -461,8 +462,8 @@ export class Repo {
   createProject(input: ProjectInput): Project {
     const id = `proj_${nanoid(10)}`;
     this.db.run(
-      `INSERT INTO projects (id, name, slug, icon, machine_id, repo_path, remote_url, base_branch, merge_strategy, delete_branch_on_done, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, name, slug, icon, machine_id, repo_path, remote_url, base_branch, merge_strategy, delete_branch_on_done, cli_placement, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         input.name,
@@ -474,6 +475,7 @@ export class Repo {
         input.baseBranch ?? 'main',
         input.mergeStrategy ?? 'merge',
         input.deleteBranchOnDone === false ? 0 : 1,
+        input.cliPlacement ?? 'remote',
         now(),
       ],
     );
@@ -484,13 +486,14 @@ export class Repo {
     const current = this.getProject(id);
     if (!current) throw new Error('项目不存在');
     this.db.run(
-      'UPDATE projects SET name = ?, icon = ?, base_branch = ?, merge_strategy = ?, delete_branch_on_done = ? WHERE id = ?',
+      'UPDATE projects SET name = ?, icon = ?, base_branch = ?, merge_strategy = ?, delete_branch_on_done = ?, cli_placement = ? WHERE id = ?',
       [
         patch.name ?? current.name,
         patch.icon ?? current.icon,
         patch.baseBranch ?? current.baseBranch,
         patch.mergeStrategy ?? current.mergeStrategy,
         (patch.deleteBranchOnDone ?? current.deleteBranchOnDone) ? 1 : 0,
+        patch.cliPlacement ?? current.cliPlacement,
         id,
       ],
     );
@@ -1036,6 +1039,7 @@ function mapProject(row: Row): Project {
     baseBranch: String(row.base_branch ?? 'main'),
     mergeStrategy: String(row.merge_strategy ?? 'merge') as Project['mergeStrategy'],
     deleteBranchOnDone: Boolean(row.delete_branch_on_done),
+    cliPlacement: String(row.cli_placement ?? 'remote') as Project['cliPlacement'],
     createdAt: Number(row.created_at),
   };
 }

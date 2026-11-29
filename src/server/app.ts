@@ -68,6 +68,7 @@ const projectSchema = z.object({
   baseBranch: z.string().optional(),
   mergeStrategy: z.enum(['merge', 'squash']).optional(),
   deleteBranchOnDone: z.boolean().optional(),
+  cliPlacement: z.enum(['remote', 'local']).optional(),
   remoteUrl: z.string().nullish(),
 });
 
@@ -563,6 +564,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
       baseBranch: data.baseBranch ?? 'main',
       mergeStrategy: data.mergeStrategy ?? 'merge',
       deleteBranchOnDone: data.deleteBranchOnDone ?? true,
+      cliPlacement: data.cliPlacement ?? 'remote',
     });
     return project;
   });

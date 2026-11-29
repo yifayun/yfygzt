@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { nanoid } from 'nanoid';
 import type { Agent, ChangesMeta, Machine, Phase, Project, Route, Run, Task } from '../shared/types';
 import { transition, type TaskAction } from '../shared/state-machine';
@@ -24,6 +25,7 @@ import { llmReview, mockReview, renderReview } from './review';
 import { resolveProvider } from './providers';
 import { buildMcpToolbox } from './mcp-client';
 import { effectivePreset } from './runtime-config';
+import { ensureLocalClone, localClonePath, pushBranch } from './local-clone';
 import { HostError } from '../host/types';
 
 type JobMode = 'plan' | 'build' | 'merge';
@@ -292,6 +294,17 @@ export class Orchestrator {
         // removing a stale worktree must not block the deletion
       }
     }
+    if (project.cliPlacement === 'local') {
+      const localMachine = this.deps.repo.listMachines().find((item) => item.kind === 'local');
+      if (localMachine) {
+        try {
+          const localHost = await this.deps.hosts.get(localMachine.id);
+          await localHost.rmrf(localClonePath(project, this.deps.dataDir)).catch(() => undefined);
+        } catch {
+          // best effort
+        }
+      }
+    }
     this.deps.repo.deleteProject(projectId);
   }
 
@@ -373,7 +386,14 @@ export class Orchestrator {
 
     const mode: 'plan' | 'build' = job.mode === 'plan' ? 'plan' : 'build';
     const branch = this.branchFor(task);
-    const worktree = this.worktreePath(machine, project, task);
+    const useLocalCli = project.cliPlacement === 'local' && route.runtime.startsWith('cli:');
+    const localMachine = useLocalCli ? (repo.listMachines().find((item) => item.kind === 'local') ?? null) : null;
+    if (useLocalCli && !localMachine) {
+      throw new HostError('没有本机执行器', '本机 CL I模式需要一台可用的本机机器');
+    }
+    const worktree = useLocalCli
+      ? path.join(this.deps.dataDir, 'worktrees-local', project.slug || project.id, `task-${task.seq}`)
+      : this.worktreePath(machine, project, task);
     const run = repo.createRun({
       taskId: task.id,
       kind: mode,
@@ -394,16 +414,33 @@ export class Orchestrator {
       this.deps.bus.publish({ type: `run.${type}` as const, runId: run.id, taskId: task.id, payload });
     };
 
+    let baseSha = '';
+    let gitEnv: Record<string, string> = {};
+    let clonePath = project.repoPath;
+    let host: Awaited<ReturnType<HostRegistry['get']>>;
     try {
-      const host = await this.deps.hosts.get(machine.id);
-      if (!(await isRepo(host, project.repoPath))) {
-        throw new EngineError('项目仓库不可用', `在 ${machine.name} 上找不到 git 仓库：${project.repoPath}`);
-      }
-      const baseSha = await currentSha(host, project.repoPath, project.baseBranch);
-      const exists = await host.exists(worktree);
-      if (!exists) {
-        emit('log', { text: `创建 worktree ${worktree}` });
-        await addWorktree(host, project.repoPath, worktree, branch, project.baseBranch);
+      if (useLocalCli) {
+        host = await this.deps.hosts.get(localMachine!.id);
+        const clone = await ensureLocalClone(host, project, machine, this.deps.dataDir);
+        clonePath = clone.clonePath;
+        gitEnv = clone.env;
+        const baseRef = `origin/${project.baseBranch}`;
+        baseSha = await currentSha(host, clonePath, baseRef);
+        if (!(await host.exists(worktree))) {
+          emit('log', { text: `创建本机 worktree ${worktree}` });
+          await addWorktree(host, clonePath, worktree, branch, baseRef);
+        }
+        emit('log', { text: `本机 CLI 模式：操作远端仓库 ${project.repoPath}` });
+      } else {
+        host = await this.deps.hosts.get(machine.id);
+        if (!(await isRepo(host, project.repoPath))) {
+          throw new EngineError('项目仓库不可用', `在 ${machine.name} 上找不到 git 仓库：${project.repoPath}`);
+        }
+        baseSha = await currentSha(host, project.repoPath, project.baseBranch);
+        if (!(await host.exists(worktree))) {
+          emit('log', { text: `创建 worktree ${worktree}` });
+          await addWorktree(host, project.repoPath, worktree, branch, project.baseBranch);
+        }
       }
       repo.updateRun(run.id, { baseSha, branch, worktree });
 
@@ -450,7 +487,10 @@ export class Orchestrator {
 
       const head = await commitAll(host, worktree, `${task.title} (#${task.seq})`);
       const headSha = head ?? baseSha;
-      const meta: ChangesMeta = await diffMeta(host, project.repoPath, baseSha, headSha);
+      if (useLocalCli) {
+        await pushBranch(host, worktree, branch, gitEnv);
+      }
+      const meta: ChangesMeta = await diffMeta(host, useLocalCli ? clonePath : project.repoPath, baseSha, headSha);
       const artifact = repo.addArtifact({
         taskId: task.id,
         runId: run.id,
@@ -570,6 +610,14 @@ export class Orchestrator {
         await removeWorktree(host, project.repoPath, worktree).catch(() => undefined);
         await deleteBranch(host, project.repoPath, branch).catch(() => undefined);
       }
+      if (project.cliPlacement === 'local') {
+        const localMachine = repo.listMachines().find((item) => item.kind === 'local');
+        if (localMachine) {
+          const localHost = await this.deps.hosts.get(localMachine.id);
+          await removeWorktree(localHost, localClonePath(project, this.deps.dataDir), this.localWorktreePath(project, task)).catch(() => undefined);
+          await deleteBranch(localHost, localClonePath(project, this.deps.dataDir), branch).catch(() => undefined);
+        }
+      }
       this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', merged: true } });
     } catch (error) {
       const message = error instanceof HostError ? `${error.message}：${error.detail ?? ''}` : String(error);
@@ -635,6 +683,10 @@ export class Orchestrator {
 
   private branchFor(task: Task): string {
     return `yfw/${task.seq}-${slugify(task.title, 'task')}`;
+  }
+
+  private localWorktreePath(project: Project, task: Task): string {
+    return path.join(this.deps.dataDir, 'worktrees-local', project.slug || project.id, `task-${task.seq}`);
   }
 
   private worktreePath(machine: Machine, project: Project, task: Task): string {

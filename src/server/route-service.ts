@@ -81,15 +81,19 @@ export class RouteService {
 
   async route(task: Task, project: Project, machine: Machine): Promise<Route> {
     const profile = await this.profileProject(project, machine);
+    // In local-CLI mode the CLI runs on this machine, so route against its runtimes.
+    const localMachine =
+      project.cliPlacement === 'local' ? (this.repo.listMachines().find((item) => item.kind === 'local') ?? null) : null;
+    const routeMachine = localMachine ?? machine;
     const runs = this.repo.listRuns(task.id);
     const failures = runs.filter((run) => run.status === 'failed').length;
-    const availability = this.availability(machine);
+    const availability = this.availability(routeMachine);
     const input: RouteInput = {
       title: task.title,
       spec: task.spec,
       tags: task.tags.map((tag) => tag.name),
       project: profile,
-      machine: this.routerMachine(machine),
+      machine: this.routerMachine(routeMachine),
       history: { attempts: runs.length, failures },
       available: availability,
     };

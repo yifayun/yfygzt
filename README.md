@@ -17,6 +17,7 @@
 - 项目/话题可删除（级联清理任务、运行记录、消息与 worktree，不动你的仓库）
 - 无限 API 渠道（Provider）：每个渠道独立 Key/模型，可单独测试；每个 Agent 绑定自己的渠道与模型
 - 添加机器时可从本机 `hosts`、`~/.ssh/config`、`known_hosts` 一键填入地址/端口/用户/私钥
+- 项目级 CLI 执行位置：`服务器 CLI`（远端跑）或 `本机 CLI`（本地跑，自动克隆/同步远端仓库并把分支推回服务器）
 
 ![工作台](docs/screenshots/workspace-dark.png)
 

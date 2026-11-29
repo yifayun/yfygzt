@@ -248,4 +248,7 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE messages ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  ALTER TABLE projects ADD COLUMN cli_placement TEXT NOT NULL DEFAULT 'remote';
+  `,
 ];

@@ -155,6 +155,7 @@ export interface Project {
   baseBranch: string;
   mergeStrategy: 'merge' | 'squash';
   deleteBranchOnDone: boolean;
+  cliPlacement: 'remote' | 'local';
   createdAt: number;
 }
 

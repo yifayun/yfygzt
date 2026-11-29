@@ -26,6 +26,7 @@ export function ProjectPage() {
   const [baseBranch, setBaseBranch] = useState('main');
   const [mergeStrategy, setMergeStrategy] = useState<'merge' | 'squash'>('merge');
   const [deleteBranch, setDeleteBranch] = useState(true);
+  const [cliPlacement, setCliPlacement] = useState<'remote' | 'local'>('remote');
   const deleteProject = useDeleteProject();
 
   useEffect(() => {
@@ -33,6 +34,7 @@ export function ProjectPage() {
     setBaseBranch(project.baseBranch);
     setMergeStrategy(project.mergeStrategy);
     setDeleteBranch(project.deleteBranchOnDone);
+    setCliPlacement(project.cliPlacement ?? 'remote');
   }, [project]);
 
   if (!project) {
@@ -158,7 +160,7 @@ export function ProjectPage() {
                     size="sm"
                     onClick={() =>
                       update.mutate(
-                        { id: project.id, patch: { baseBranch, mergeStrategy, deleteBranchOnDone: deleteBranch } },
+                        { id: project.id, patch: { baseBranch, mergeStrategy, deleteBranchOnDone: deleteBranch, cliPlacement } },
                         { onSuccess: () => toast.success(t('common.save')) },
                       )
                     }
@@ -166,6 +168,13 @@ export function ProjectPage() {
                     {t('common.save')}
                   </Button>
                 </div>
+
+                <Field label={t('project.cliPlacement')} hint={cliPlacement === 'local' ? t('project.cliLocalHint') : t('project.cliRemoteHint')}>
+                  <Select value={cliPlacement} onChange={(event) => setCliPlacement(event.target.value as 'remote' | 'local')}>
+                    <option value="remote">{t('project.cliRemote')}</option>
+                    <option value="local">{t('project.cliLocal')}</option>
+                  </Select>
+                </Field>
 
                 <div className="mt-4 rounded-lg border border-danger/25 bg-danger/[0.04] p-3">
                   <div className="text-[11.5px] text-danger">{t('project.deleteConfirm')}</div>
