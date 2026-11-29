@@ -99,6 +99,15 @@ interface Host {
 
 打分权重：需求 0.24、代码面 0.24、跨模块 0.20、风险 0.14、历史 0.10、环境 0.08；阈值 35 / 70 分档。路由结果与信号条会随任务持久化，任务页可回看「为什么这样选」。
 
+## MCP 服务
+
+应用在同一进程里注册了一个无状态 MCP 端点（`POST /mcp`，Bearer 令牌，JSON-RPC 2.0）：
+
+- `initialize` / `ping` / `tools/list` / `tools/call`
+- 工具直接复用仓储与编排器：`board_list`、`task_get`、`task_create`、`task_start`、`task_confirm`、`task_complete`
+- 令牌由 `mcp.token` 元数据持久化，可在「设置 → MCP 接入」重置；端点只接受携带该令牌的请求
+- 客户端通过 Streamable HTTP 消费，服务端对每个请求返回 JSON（无需 SSE 会话）
+
 ## 安全
 
 - 服务仅监听 `127.0.0.1`，窗口加载带一次性令牌；API 校验令牌

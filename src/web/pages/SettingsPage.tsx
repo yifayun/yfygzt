@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { FolderOpen, KeyRound, Monitor, Moon, Plus, Sun, Trash2 } from 'lucide-react';
-import { useBootstrap, useCreateProvider, useDeleteProvider, useSaveSettings } from '../lib/hooks';
+import { useState as useLocalState } from 'react';
+import { Eye, EyeOff, FolderOpen, KeyRound, Monitor, Moon, Plug, Plus, Sun, Trash2 } from 'lucide-react';
+import { useBootstrap, useCreateProvider, useDeleteProvider, useMcpConfig, useRotateMcp, useSaveSettings } from '../lib/hooks';
 import { useAppStore, type Theme } from '../store/app';
 import { useT } from '../i18n';
 import { bridge } from '../lib/api';
-import { Badge, Button, Field, Input, Select, cn } from '../components/ui';
+import { Badge, Button, CopyButton, Field, Input, Select, cn } from '../components/ui';
 import { toast } from 'sonner';
 
 const THEMES: { value: Theme; icon: React.ReactNode }[] = [
@@ -20,6 +21,9 @@ export function SettingsPage() {
   const saveSettings = useSaveSettings();
   const createProvider = useCreateProvider();
   const deleteProvider = useDeleteProvider();
+  const mcp = useMcpConfig();
+  const rotateMcp = useRotateMcp();
+  const [showMcpToken, setShowMcpToken] = useLocalState(false);
   const [provider, setProvider] = useState({ name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: '' });
 
   const providers = data?.providers ?? [];
@@ -172,6 +176,55 @@ export function SettingsPage() {
                   <Plus className="h-3.5 w-3.5" />
                   {t('settings.addProvider')}
                 </Button>
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <div className="flex items-center gap-2">
+              <Plug className="h-3.5 w-3.5 text-brand" />
+              <h2 className="text-[12px] font-semibold text-ink">{t('settings.mcp')}</h2>
+              <Badge tone="success">HTTP</Badge>
+              <span className="ml-auto text-[10px] text-faint">MCP {mcp.data?.protocolVersion ?? ''}</span>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-5 text-faint">{t('settings.mcpHint')}</p>
+            <div className="mt-2.5 space-y-2 text-[11.5px]">
+              <div className="flex items-center gap-2">
+                <span className="w-[72px] shrink-0 text-faint">{t('settings.mcpUrl')}</span>
+                <code className="min-w-0 flex-1 truncate rounded border border-line bg-canvas px-2 py-1 font-mono text-[10.5px] text-ink">
+                  {mcp.data?.url ?? '—'}
+                </code>
+                <CopyButton value={mcp.data?.url ?? ''} label={t('settings.mcpCopy')} />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-[72px] shrink-0 text-faint">{t('settings.mcpToken')}</span>
+                <code className="min-w-0 flex-1 truncate rounded border border-line bg-canvas px-2 py-1 font-mono text-[10.5px] text-ink">
+                  {showMcpToken ? (mcp.data?.token ?? '') : '••••••••••••••••'}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => setShowMcpToken(!showMcpToken)}
+                  className="rounded p-1 text-faint hover:bg-raised hover:text-ink"
+                  title={showMcpToken ? t('settings.mcpHide') : t('settings.mcpReveal')}
+                >
+                  {showMcpToken ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                </button>
+                <CopyButton value={mcp.data?.token ?? ''} label={t('settings.mcpCopy')} />
+                <Button variant="ghost" size="xs" onClick={() => rotateMcp.mutate()} disabled={rotateMcp.isPending}>
+                  {t('settings.mcpRotate')}
+                </Button>
+              </div>
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[10.5px] text-faint">
+                  <span>{t('settings.mcpExample')}</span>
+                  <CopyButton value={JSON.stringify(mcp.data?.example ?? {}, null, 2)} label={t('settings.mcpCopy')} />
+                </div>
+                <pre className="max-h-[180px] overflow-auto rounded-lg border border-line bg-canvas p-2.5 font-mono text-[10px] leading-4 text-muted scroll-thin">
+{JSON.stringify(mcp.data?.example ?? {}, null, 2).replace(mcp.data?.token ?? '___none___', '<token>')}
+                </pre>
+              </div>
+              <div className="text-[10px] text-faint">
+                {t('settings.mcpTools')}: {(mcp.data?.tools ?? []).join(' · ')}
               </div>
             </div>
           </section>

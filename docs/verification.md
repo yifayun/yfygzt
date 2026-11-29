@@ -77,7 +77,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 ## 5. 已知限制
 
 - AI 复审（独立 Reviewer Agent）目前只体现在路由标记与 UI 占位，尚未自动触发
-- MCP 服务端、技能库、定时重跑在路线图中
+- 技能库、定时重跑在路线图中
 - 安装包未签名；如需分发建议配置代码签名证书
 - 服务仅监听本机回环地址，不支持多用户/远程协作
 
@@ -87,3 +87,11 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 - `POST /api/tasks/:id/review` 在待确认/待验收闸门前生成一份独立评审（规则评审默认，配置 Provider 后可用模型评审）
 - 评审结果作为 `verification` 产物版本化保存，任务页「复审」面板可切换版本查看结论与发现
 - 冒烟：在示例任务 #3 上执行两次复审，v1 发现 1 条问题（REVISE）、v2 无阻断问题（PASS），UI 正确展示版本选择与结论标签
+
+
+## 7. MCP 服务
+
+- `GET /api/mcp` 返回端点、令牌与工具列表；`POST /mcp` 用 Bearer 令牌鉴权
+- `initialize` 握手返回 `yifuyun-workspace` / `2025-06-18`
+- `tools/list` 返回 6 个工具；`tools/call board_list` 返回看板 JSON
+- `tools/call task_create` 创建任务后，`board_list` 能立即看到该任务（total 6 → 7，随后清理掉冒烟任务）

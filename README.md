@@ -7,6 +7,7 @@
 - 三层执行器：内置模拟器 / 真实 CLI（Claude Code、Codex）/ OpenAI 兼容 API
 - 智能路由：按任务复杂度与机器能力选择执行器、思考档位，并给出可解释的理由
 - 独立 AI 复审：在计划/变更闸门前由另一个 Agent 先挑问题，结论与发现可版本回看
+- 内置 MCP 服务：Claude Code、Cursor 等外部客户端可以直接读写看板、启动任务
 - 中英双语、明暗双主题、四列看板、计划与 diff 双文档面板
 
 ![工作台](docs/screenshots/workspace-dark.png)
@@ -94,6 +95,35 @@
 
 ![启动任务](docs/screenshots/workspace-light.png)
 
+
+## MCP 接入
+
+应用内置一个 MCP 服务（Streamable HTTP，协议版本 2025-06-18），外部 Coding Agent 可以直接读写看板：
+
+| 工具 | 作用 |
+| --- | --- |
+| `board_list` | 列出看板任务（编号、阶段、项目、Agent） |
+| `task_get` | 读取任务详情、最新计划与变更文件 |
+| `task_create` | 在待办里创建任务 |
+| `task_start` | 启动任务（先规划 / 直接执行） |
+| `task_confirm` | 确认计划，开始构建 |
+| `task_complete` | 完成并（可选）合并 |
+
+端点与令牌在「设置 → MCP 接入」里查看/复制，客户端配置形如：
+
+```json
+{
+  "mcpServers": {
+    "yifuyun": {
+      "type": "http",
+      "url": "http://127.0.0.1:8787/mcp",
+      "headers": { "Authorization": "Bearer <token>" }
+    }
+  }
+}
+```
+
+
 ## 执行器
 
 | 执行器 | 是否需要 Key | 行为 |
@@ -145,7 +175,6 @@ docs/        架构与设计文档、截图
 
 ## 路线图
 
-- [ ] MCP 服务端（让外部 Coding Agent 直接读写看板）
 - [ ] 技能库（SKILL.md Playbook）与定时重跑
 - [ ] 团队/多用户与权限
 - [ ] 代码签名安装包与自动更新

@@ -352,6 +352,30 @@ export function useDeleteProvider() {
   });
 }
 
+export interface McpConfig {
+  enabled: boolean;
+  url: string;
+  token: string;
+  protocolVersion: string;
+  example: unknown;
+  tools: string[];
+}
+
+export function useMcpConfig() {
+  return useQuery({
+    queryKey: ['mcp'],
+    queryFn: () => api.get<McpConfig>('/api/mcp'),
+  });
+}
+
+export function useRotateMcp() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: () => api.post<{ token: string }>('/api/mcp/rotate', {}),
+    onSuccess: () => invalidate(['mcp']),
+  });
+}
+
 export function useSaveSettings() {
   const invalidate = useInvalidate();
   return useMutation({

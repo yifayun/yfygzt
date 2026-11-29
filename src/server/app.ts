@@ -14,6 +14,7 @@ import type { HostRegistry } from './hosts';
 import type { Orchestrator } from './orchestrator';
 import type { SecretCodec } from './crypto';
 import { runChief } from './chief';
+import { TOOLS, mcpToken, registerMcp, rotateMcpToken } from './mcp';
 
 export interface AppContext {
   dataDir: string;
@@ -731,6 +732,28 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const topics = repo.listTopics().filter((topic) => topic.title.toLowerCase().includes(q));
     return { tasks, projects, agents, topics };
   });
+
+  // --------------------------------------------------------------------- mcp
+
+  app.get('/api/mcp', async (request) => {
+    const token = mcpToken(repo);
+    const host = request.headers.host ?? '127.0.0.1:8787';
+    const url = `http://${host}/mcp`;
+    const example = {
+      mcpServers: {
+        yifuyun: {
+          type: 'http',
+          url,
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      },
+    };
+    return { enabled: true, url, token, protocolVersion: '2025-06-18', example, tools: TOOLS.map((tool) => tool.name) };
+  });
+
+  app.post('/api/mcp/rotate', async () => ({ token: rotateMcpToken(repo) }));
+
+  registerMcp(app, { repo, orchestrator, bus });
 
   // ------------------------------------------------------------------ static
 
