@@ -141,7 +141,7 @@ export async function mergeBranch(
   baseBranch: string,
   branch: string,
   strategy: 'merge' | 'squash',
-): Promise<{ ok: boolean; detail: string; sha?: string }> {
+): Promise<{ ok: boolean; detail: string; sha?: string; conflicts?: string[] }> {
   const dirty = await git(host, repoPath, ['status', '--porcelain']);
   if (dirty.code !== 0) return { ok: false, detail: dirty.stderr };
   if (dirty.stdout.trim()) {
@@ -152,8 +152,18 @@ export async function mergeBranch(
   const args = strategy === 'squash' ? ['merge', '--squash', branch] : ['merge', '--no-ff', branch, '-m', `Merge branch '${branch}'`];
   const merge = await git(host, repoPath, args, { timeoutMs: 180_000 });
   if (merge.code !== 0) {
+    const unmerged = await git(host, repoPath, ['diff', '--name-only', '--diff-filter=U']).catch(() => null);
+    const conflicts = (unmerged?.stdout ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
     await git(host, repoPath, ['merge', '--abort']).catch(() => undefined);
-    return { ok: false, detail: (merge.stderr || merge.stdout).trim().slice(0, 800) };
+    const detail = (merge.stderr || merge.stdout).trim().slice(0, 800);
+    return {
+      ok: false,
+      detail: conflicts.length ? `合并冲突：${conflicts.join('、')}` : detail,
+      conflicts,
+    };
   }
   if (strategy === 'squash') {
     const commit = await git(host, repoPath, ['-c', 'user.name=YFY Agent', '-c', 'user.email=agent@yfy.local', 'commit', '-m', `Squash merge ${branch}`], { timeoutMs: 60_000 });

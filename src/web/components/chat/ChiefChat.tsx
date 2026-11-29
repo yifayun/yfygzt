@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUp, AtSign, FileText, GitBranch, Loader2, Paperclip, SquarePen, Sparkles, Zap } from 'lucide-react';
+import { ArrowUp, AtSign, Download, FileText, GitBranch, Loader2, MoreHorizontal, Paperclip, SquarePen, Sparkles, Zap } from 'lucide-react';
 import type { Message, Task } from '../../../shared/types';
-import { useBootstrap, useChiefSend, useCreateTopic, useTasks, useTopicMessages } from '../../lib/hooks';
+import { useBootstrap, useChiefSend, useCompactTopic, useCreateTopic, useTasks, useTopicMessages } from '../../lib/hooks';
 import { useAppStore } from '../../store/app';
 import { useT } from '../../i18n';
 import { formatRelative } from '../../lib/format';
-import { Avatar, Badge, Button, IconButton, Tip, cn } from '../ui';
+import { Avatar, Badge, Button, Dropdown, DropdownContent, DropdownItem, DropdownSeparator, DropdownTrigger, IconButton, Tip, cn } from '../ui';
 import { Markdown } from '../Markdown';
 import { toast } from 'sonner';
+import { downloadFile } from '../../lib/download';
 
 function NoticePill({ text, tone = 'neutral' }: { text: string; tone?: 'neutral' | 'danger' }) {
   return (
@@ -177,6 +178,7 @@ export function ChiefChat({ topicId }: { topicId: string | null }) {
   const { data: bootstrap } = useBootstrap();
   const { data: tasks } = useTasks();
   const createTopic = useCreateTopic();
+  const compact = useCompactTopic();
   const [briefOpen, setBriefOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const topic = bootstrap?.topics.find((item) => item.id === topicId) ?? bootstrap?.topics[0];
@@ -207,6 +209,37 @@ export function ChiefChat({ topicId }: { topicId: string | null }) {
           </button>
         ) : null}
         <div className="ml-auto flex items-center gap-1">
+          <Dropdown>
+            <DropdownTrigger asChild>
+              <IconButton aria-label={t('export.title')} disabled={!topic}>
+                <MoreHorizontal className="h-3.5 w-3.5" />
+              </IconButton>
+            </DropdownTrigger>
+            <DropdownContent align="end">
+              <DropdownItem disabled={!topic} onSelect={() => topic && void downloadFile(`/api/topics/${topic.id}/export?format=md`).catch((error: Error) => toast.error(error.message))}>
+                {t('export.markdown')}
+              </DropdownItem>
+              <DropdownItem disabled={!topic} onSelect={() => topic && void downloadFile(`/api/topics/${topic.id}/export?format=json`).catch((error: Error) => toast.error(error.message))}>
+                {t('export.json')}
+              </DropdownItem>
+              <DropdownSeparator />
+              <DropdownItem
+                disabled={!topic || compact.isPending}
+                onSelect={() =>
+                  topic &&
+                  compact.mutate(topic.id, {
+                    onSuccess: (result) =>
+                      result.compacted
+                        ? toast.success(`${t('export.compacted')} · ${result.hidden} → 1`)
+                        : toast.info(t('export.compactNoop')),
+                    onError: (error: Error) => toast.error(error.message),
+                  })
+                }
+              >
+                {t('export.compact')}
+              </DropdownItem>
+            </DropdownContent>
+          </Dropdown>
           <Tip label={t('nav.newTopic')} side="top">
             <IconButton
               onClick={() =>

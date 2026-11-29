@@ -55,6 +55,8 @@ export class Orchestrator {
   private used = new Map<string, number>();
   private routeService: RouteService;
   private closed = false;
+  /** Merges are serialized per project: two agents never merge into the base branch at once. */
+  private mergeChains = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.routeService = new RouteService(deps.repo, deps.hosts, deps.secrets);
@@ -499,10 +501,33 @@ export class Orchestrator {
     this.deps.bus.publish({ type: 'run.start', runId: run.id, taskId: task.id, payload: { run } });
     try {
       const host = await this.deps.hosts.get(machine.id);
-      const result = await mergeBranch(host, project.repoPath, project.baseBranch, branch, project.mergeStrategy);
+      const result = await this.withProjectLock(`merge:${project.id}`, () =>
+        mergeBranch(host, project.repoPath, project.baseBranch, branch, project.mergeStrategy),
+      );
       if (!result.ok) {
         repo.updateRun(run.id, { status: 'failed', endedAt: Date.now(), error: result.detail });
         const current = repo.getTask(task.id)!;
+        if (result.conflicts?.length) {
+          const content = [
+            '# 合并冲突',
+            '',
+            `任务分支 \`${branch}\` 与基线 \`${project.baseBranch}\` 改了同一批文件，自动合并失败。`,
+            '',
+            '## 冲突文件',
+            '',
+            ...result.conflicts.map((file) => `- ${file}`),
+            '',
+            '## 处理方式',
+            '',
+            `1. 在工作区解决：\`${this.worktreePath(machine, project, task)}\``,
+            '2. 在该目录执行 `git rebase ' + project.baseBranch + '`，解决冲突后 `git add -A && git rebase --continue`',
+            '3. 回到任务页点「完成并合并」重试',
+            '',
+            '> 两个 Agent 各自在独立 worktree 工作，构建阶段不会互相踩；冲突只发生在合并回基线时。合并已按项目串行执行，后合并的任务需要先对齐基线。',
+          ].join('\n');
+          repo.addArtifact({ taskId: task.id, runId: run.id, kind: 'conflict', title: 'Conflict', content, meta: { files: result.conflicts, branch, baseBranch: project.baseBranch } });
+          this.addSystemMessage(task.id, 'error', 'merge.conflict', { files: result.conflicts, branch });
+        }
         const updated = repo.updateTask(task.id, { phase: 'review', gate: 'changes', gateSince: current.gateSince ?? Date.now(), lastError: result.detail });
         this.addSystemMessage(task.id, 'error', 'merge.failed', { message: result.detail });
         this.notify('failed', updated.title, 'merge.failed', task.id);
@@ -530,6 +555,23 @@ export class Orchestrator {
       this.notify('failed', updated.title, 'merge.failed', task.id);
       this.publishTask(updated);
       this.deps.bus.publish({ type: 'run.error', runId: run.id, taskId: task.id, payload: { message } });
+    }
+  }
+
+  private async withProjectLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const previous = this.mergeChains.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => gate);
+    this.mergeChains.set(key, tail);
+    await previous.catch(() => undefined);
+    try {
+      return await task();
+    } finally {
+      release();
+      if (this.mergeChains.get(key) === tail) this.mergeChains.delete(key);
     }
   }
 

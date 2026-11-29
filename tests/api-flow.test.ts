@@ -378,6 +378,31 @@ describe('API integration', () => {
     expect(reset.presets.find((preset) => preset.id === 'cli:dsh')?.overridden).toBe(false);
   }, 60_000);
 
+  it('exports topics and tasks and compacts old messages', async () => {
+    const topic = await api<{ id: string; title: string }>('POST', '/api/topics', { title: '导出与压缩测试' });
+    for (let index = 0; index < 4; index += 1) {
+      await api('POST', '/api/chief/messages', { topicId: topic.id, text: `第 ${index} 条测试消息，用来验证压缩` });
+    }
+    const markdown = await fetch(`${base}/api/topics/${topic.id}/export?format=md`).then((response) => response.text());
+    expect(markdown).toContain(topic.title);
+    expect(markdown).toContain('## 对话');
+
+    const compacted = await api<{ compacted: boolean; hidden: number }>('POST', `/api/topics/${topic.id}/compact`, { keep: 4 });
+    expect(compacted.compacted).toBe(true);
+    expect(compacted.hidden).toBeGreaterThan(0);
+
+    const messages = await api<{ role: string; kind: string; hidden?: boolean }[]>('GET', `/api/topics/${topic.id}/messages`);
+    expect(messages.some((message) => message.kind === 'digest')).toBe(true);
+    expect(messages.every((message) => !message.hidden)).toBe(true);
+
+    const raw = await api<{ messages: { hidden?: boolean }[] }>('GET', `/api/topics/${topic.id}/export?format=json`);
+    expect(raw.messages.some((message) => message.hidden)).toBe(true);
+
+    const tasks = await api<{ id: string; seq: number }[]>('GET', '/api/tasks');
+    const taskMarkdown = await fetch(`${base}/api/tasks/${tasks[0]!.id}/export?format=md`).then((response) => response.text());
+    expect(taskMarkdown).toContain(`# #${tasks[0]!.seq}`);
+  }, 60_000);
+
   it('serves the MCP endpoint with a bearer token', async () => {
     const config = await api<{ token: string; tools: string[] }>('GET', '/api/mcp');
     expect(config.tools).toContain('board_list');

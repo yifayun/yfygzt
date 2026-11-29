@@ -9,6 +9,8 @@
 - 独立 AI 复审：在计划/变更闸门前由另一个 Agent 先挑问题，结论与发现可版本回看
 - 内置 MCP 服务：Claude Code、Cursor 等外部客户端可以直接读写看板、启动任务
 - 中英双语、四套外观（深色 / 浅色 / 白蓝 / 跟随系统）、四列看板、计划与 diff 双文档面板
+- 对话导出（话题/任务，Markdown 或 JSON，含计划、diff、复审）与「压缩对话」（较早消息折叠成摘要）
+- 合并串行化 + 冲突检测：两个 Agent 改同一文件时自动中止合并、列出冲突文件并给出 rebase 指引
 
 ![工作台](docs/screenshots/workspace-dark.png)
 

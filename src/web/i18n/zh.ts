@@ -79,6 +79,18 @@ export const zh = {
   guide: {
     title: '使用教程',
   },
+  export: {
+    title: '导出',
+    markdown: '导出 Markdown',
+    json: '导出 JSON',
+    compact: '压缩对话',
+    compacted: '已压缩',
+    compactNoop: '消息还不多，暂时不需要压缩',
+    compactNote: '较早的消息折叠成摘要，最近的消息保留',
+    conflictTitle: '合并冲突',
+    conflictHint: '在 worktree 里执行 git rebase 解决后，回到任务页点「完成并合并」重试',
+    openWorktree: '打开工作区',
+  },
   workspace: {
     board: '看板',
     chat: '总管',

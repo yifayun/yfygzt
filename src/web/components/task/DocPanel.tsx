@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Expand, FileDiff, FileText, Filter, Search, ShieldCheck, X } from 'lucide-react';
+import { Download, Expand, FileDiff, FileText, Filter, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { Artifact, ChangeFile, ChangesMeta, Task } from '../../../shared/types';
 import type { TaskDetail } from '../../lib/hooks';
 import { useDiff } from '../../lib/hooks';
@@ -8,6 +8,7 @@ import { useAppStore } from '../../store/app';
 import { Badge, Button, EmptyState, IconButton, Input, Spinner, Tabs, TabsList, TabsTrigger, cn } from '../ui';
 import { Markdown } from '../Markdown';
 import { formatRelative } from '../../lib/format';
+import { bridge } from '../../lib/api';
 
 type DocTab = 'plan' | 'changes' | 'review';
 
@@ -176,6 +177,10 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
     setChangesVersion(null);
   }, [task.id]);
 
+  const conflict = detail.conflicts?.[0] ?? null;
+  const conflictFiles = ((conflict?.meta as { files?: string[] } | null)?.files ?? []).filter(Boolean);
+  const worktree = detail.runs.find((run) => run.kind === 'build' && run.worktree)?.worktree ?? null;
+
   const files = (meta?.files ?? []).filter((file) => {
     if (query && !file.path.toLowerCase().includes(query.toLowerCase())) return false;
     return true;
@@ -256,6 +261,28 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
           </IconButton>
         </div>
       </div>
+
+      {conflict ? (
+        <div className="mx-2 mt-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-[11px]">
+          <div className="flex items-center gap-1.5 font-medium text-danger">
+            <ShieldAlert className="h-3.5 w-3.5" />
+            {t('export.conflictTitle')}
+          </div>
+          <ul className="mt-1 list-disc pl-4 text-ink">
+            {conflictFiles.map((file) => (
+              <li key={file} className="font-mono text-[10.5px]">
+                {file}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1 leading-5 text-faint">{t('export.conflictHint')}</div>
+          {worktree && bridge ? (
+            <Button variant="secondary" size="xs" className="mt-1.5" onClick={() => void bridge!.openPath(worktree)}>
+              {t('export.openWorktree')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {tab === 'plan' ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 scroll-thin">

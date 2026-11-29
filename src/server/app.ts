@@ -20,6 +20,7 @@ import { listMcpTools } from './mcp-client';
 import { getRuntimeOverrides, effectivePresets, saveRuntimeOverride } from './runtime-config';
 import { presetById } from '../shared/runtimes';
 import { seedDemo } from './seed';
+import { compactTopic, taskJson, taskMarkdown, topicJson, topicMarkdown } from './conversation';
 
 export interface AppContext {
   dataDir: string;
@@ -703,6 +704,46 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return { ok: true };
   });
 
+  // ---------------------------------------------------- export / compaction
+
+  app.get('/api/topics/:id/export', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const topic = repo.getTopic(id);
+    if (!topic) return reply.code(404).send({ error: '话题不存在' });
+    const format = String((request.query as { format?: string }).format ?? 'md') === 'json' ? 'json' : 'md';
+    const body = format === 'json' ? JSON.stringify(topicJson(repo, topic), null, 2) : topicMarkdown(repo, topic);
+    const name = `topic-${topic.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 40) || topic.id}.${format}`;
+    return reply
+      .type(format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8')
+      .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`)
+      .send(body);
+  });
+
+  app.get('/api/tasks/:id/export', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const task = repo.getTask(id);
+    if (!task) return reply.code(404).send({ error: '任务不存在' });
+    const format = String((request.query as { format?: string }).format ?? 'md') === 'json' ? 'json' : 'md';
+    const body = format === 'json' ? JSON.stringify(taskJson(repo, task), null, 2) : taskMarkdown(repo, task);
+    const name = `task-${task.seq}-${task.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '-').slice(0, 40)}.${format}`;
+    return reply
+      .type(format === 'json' ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8')
+      .header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(name)}`)
+      .send(body);
+  });
+
+  app.post('/api/topics/:id/compact', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const topic = repo.getTopic(id);
+    if (!topic) return reply.code(404).send({ error: '话题不存在' });
+    const body = (request.body ?? {}) as { keep?: number };
+    const keep = Math.min(50, Math.max(4, Number(body.keep ?? 12) || 12));
+    const chiefAgent = repo.getSettings().chiefAgentId ? repo.getAgent(repo.getSettings().chiefAgentId!) : null;
+    const provider = await resolveProvider(repo, ctx.secrets, chiefAgent ?? null).catch(() => null);
+    const result = await compactTopic(repo, id, provider, keep);
+    return result;
+  });
+
   // ------------------------------------------------------- mcp connections
 
   app.get('/api/connections', async () => repo.listConnections());
@@ -894,6 +935,7 @@ function taskDetail(repo: Repo, id: string) {
     plans: repo.listArtifacts(id, 'plan'),
     changes: repo.listArtifacts(id, 'changes'),
     verifications: repo.listArtifacts(id, 'verification'),
+    conflicts: repo.listArtifacts(id, 'conflict'),
   };
 }
 

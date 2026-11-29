@@ -752,7 +752,7 @@ export class Repo {
     const id = `msg_${nanoid(10)}`;
     const createdAt = now();
     this.db.run(
-      'INSERT INTO messages (id, scope, topic_id, task_id, run_id, role, kind, content, meta, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO messages (id, scope, topic_id, task_id, run_id, role, kind, content, meta, created_at, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)',
       [
         id,
         input.scope,
@@ -766,10 +766,10 @@ export class Repo {
         createdAt,
       ],
     );
-    return { id, scope: input.scope, topicId: input.topicId ?? null, taskId: input.taskId ?? null, runId: input.runId ?? null, role: input.role, kind: input.kind ?? 'text', content: input.content, meta: input.meta ?? null, createdAt };
+    return { id, scope: input.scope, topicId: input.topicId ?? null, taskId: input.taskId ?? null, runId: input.runId ?? null, role: input.role, kind: input.kind ?? 'text', content: input.content, meta: input.meta ?? null, hidden: false, createdAt };
   }
 
-  listMessages(query: { topicId?: string; taskId?: string; limit?: number }): Message[] {
+  listMessages(query: { topicId?: string; taskId?: string; limit?: number; includeHidden?: boolean }): Message[] {
     const clauses: string[] = [];
     const params: SqlValue[] = [];
     if (query.topicId) {
@@ -780,6 +780,7 @@ export class Repo {
       clauses.push('task_id = ?');
       params.push(query.taskId);
     }
+    if (!query.includeHidden) clauses.push('hidden = 0');
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const limit = query.limit ?? 500;
     const rows = this.db.all<Row>(`SELECT * FROM messages ${where} ORDER BY created_at DESC LIMIT ?`, [...params, limit]);
@@ -793,8 +794,13 @@ export class Repo {
       kind: String(row.kind) as Message['kind'],
       content: String(row.content),
       meta: parseJson<Record<string, unknown> | null>(row.meta, null),
+      hidden: Boolean(row.hidden),
       createdAt: Number(row.created_at),
     }));
+  }
+
+  hideTopicMessages(topicId: string, ids: string[]): void {
+    for (const id of ids) this.db.run('UPDATE messages SET hidden = 1 WHERE id = ?', [id]);
   }
 
   // ---------- topics ----------

@@ -31,6 +31,7 @@ export interface TaskDetail {
   plans: Artifact[];
   changes: Artifact[];
   verifications: Artifact[];
+  conflicts: Artifact[];
 }
 
 const POLL = 4000;
@@ -60,6 +61,21 @@ export function useTask(id: string | undefined) {
       const data = query.state.data as TaskDetail | undefined;
       if (!data) return POLL;
       return ['queued', 'planning', 'building'].includes(data.task.phase) ? 1200 : POLL;
+    },
+  });
+}
+
+export function useCompactTopic() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (topicId: string) =>
+      api.post<{ compacted: boolean; hidden: number; kept: number; source: 'model' | 'rules' }>(
+        `/api/topics/${topicId}/compact`,
+        {},
+      ),
+    onSuccess: (_result, topicId) => {
+      void client.invalidateQueries({ queryKey: ['topic', topicId] });
+      void client.invalidateQueries({ queryKey: ['bootstrap'] });
     },
   });
 }

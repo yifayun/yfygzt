@@ -39,6 +39,7 @@ import { Markdown } from '../components/Markdown';
 import { DocPanel } from '../components/task/DocPanel';
 import { StartDialog } from '../components/dialogs/StartDialog';
 import { toast } from 'sonner';
+import { downloadFile } from '../lib/download';
 
 function SystemMessage({ content, meta, onOpenPlan }: { content: string; meta: Record<string, unknown> | null; onOpenPlan: () => void }) {
   const t = useT();
@@ -334,6 +335,21 @@ export function TaskPage() {
               {!running && task.phase !== 'closed' ? (
                 <DropdownItem onSelect={() => taskAction.mutate({ id: task.id, action: 'close' })}>{t('task.close')}</DropdownItem>
               ) : null}
+              <DropdownSeparator />
+              <DropdownItem
+                onSelect={() =>
+                  void downloadFile(`/api/tasks/${task.id}/export?format=md`).catch((error: Error) => toast.error(error.message))
+                }
+              >
+                {t('export.markdown')}
+              </DropdownItem>
+              <DropdownItem
+                onSelect={() =>
+                  void downloadFile(`/api/tasks/${task.id}/export?format=json`).catch((error: Error) => toast.error(error.message))
+                }
+              >
+                {t('export.json')}
+              </DropdownItem>
               <DropdownSeparator />
               <DropdownItem
                 danger

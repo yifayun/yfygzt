@@ -79,6 +79,18 @@ export const en = {
   guide: {
     title: 'Guide',
   },
+  export: {
+    title: 'Export',
+    markdown: 'Export Markdown',
+    json: 'Export JSON',
+    compact: 'Compact conversation',
+    compacted: 'Compacted',
+    compactNoop: 'Not enough messages to compact yet',
+    compactNote: 'Older messages folded into a digest; recent ones kept',
+    conflictTitle: 'Merge conflict',
+    conflictHint: 'Resolve it in the worktree (git rebase), then retry 完成并合并',
+    openWorktree: 'Open worktree',
+  },
   workspace: {
     board: 'Board',
     chat: 'Chief',

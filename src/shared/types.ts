@@ -42,9 +42,10 @@ export type MessageKind =
   | 'notice'
   | 'plan-chip'
   | 'error'
-  | 'summary';
+  | 'summary'
+  | 'digest';
 
-export type ArtifactKind = 'plan' | 'changes' | 'verification';
+export type ArtifactKind = 'plan' | 'changes' | 'verification' | 'conflict';
 
 export interface RouteSignal {
   key: string;
@@ -246,6 +247,7 @@ export interface Message {
   kind: MessageKind;
   content: string;
   meta: Record<string, unknown> | null;
+  hidden?: boolean;
   createdAt: number;
 }
 
