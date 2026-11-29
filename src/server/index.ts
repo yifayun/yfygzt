@@ -47,12 +47,6 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     });
   }
 
-  for (const machine of repo.listMachines()) {
-    if (machine.kind === 'local') {
-      await hosts.probe(machine.id).catch(() => undefined);
-    }
-  }
-
   const app = createApp({
     dataDir,
     db,
@@ -71,6 +65,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   await app.listen({ port, host });
   const address = app.server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
+
+  // Probe after listening: machine detection must not delay the window.
+  void (async () => {
+    for (const machine of repo.listMachines()) {
+      if (machine.kind === 'local') await hosts.probe(machine.id).catch(() => undefined);
+    }
+  })();
 
   let closed = false;
   const close = async () => {

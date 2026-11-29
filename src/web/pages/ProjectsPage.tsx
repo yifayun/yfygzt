@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FolderGit2, Plus } from 'lucide-react';
-import { useBootstrap, useTasks } from '../lib/hooks';
+import { FolderGit2, Plus, Trash2 } from 'lucide-react';
+import { useBootstrap, useDeleteProject, useTasks } from '../lib/hooks';
 import { useT } from '../i18n';
 import { Badge, Button, EmptyState } from '../components/ui';
 import { ProjectDialog } from '../components/dialogs/ProjectDialog';
 import { PHASE_META } from '../lib/format';
 import { cn } from '../components/ui';
+import { toast } from 'sonner';
 
 export function ProjectsPage() {
   const t = useT();
@@ -15,6 +16,7 @@ export function ProjectsPage() {
   const { data } = useBootstrap();
   const { data: tasks } = useTasks();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const deleteProject = useDeleteProject();
 
   useEffect(() => {
     if (params.get('new') === '1') setDialogOpen(true);
@@ -56,11 +58,11 @@ export function ProjectsPage() {
               const active = own.filter((task) => !['done', 'closed'].includes(task.phase));
               const machine = machines.find((item) => item.id === project.machineId);
               return (
+                <div key={project.id} className="group relative">
                 <button
-                  key={project.id}
                   type="button"
                   onClick={() => navigate(`/p/${project.id}`)}
-                  className="flex flex-col gap-2.5 rounded-xl border border-line bg-surface p-3.5 text-left transition-colors hover:border-line-strong"
+                  className="flex w-full flex-col gap-2.5 rounded-xl border border-line bg-surface p-3.5 text-left transition-colors hover:border-line-strong"
                 >
                   <div className="flex items-start gap-2.5">
                     <span className="text-[18px]">{project.icon}</span>
@@ -80,6 +82,23 @@ export function ProjectsPage() {
                     </span>
                   </div>
                 </button>
+                <button
+                  type="button"
+                  aria-label={t('common.delete')}
+                  title={t('common.delete')}
+                  className="absolute right-2 top-2 rounded-md p-1.5 text-faint opacity-0 transition-opacity hover:bg-raised hover:text-danger group-hover:opacity-100"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (!window.confirm(t('settings.deleteProjectConfirm'))) return;
+                    deleteProject.mutate(project.id, {
+                      onSuccess: () => toast.success(t('common.delete')),
+                      onError: (error: Error) => toast.error(error.message),
+                    });
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+                </div>
               );
             })}
           </div>

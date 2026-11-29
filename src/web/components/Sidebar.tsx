@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, FolderGit2, MessageSquare, PanelLeftClose, Plus, Radio } from 'lucide-react';
-import { useBootstrap, useCreateTopic, useTasks } from '../lib/hooks';
+import { ChevronDown, ChevronRight, FolderGit2, MessageSquare, PanelLeftClose, Plus, Radio, Trash2 } from 'lucide-react';
+import { useBootstrap, useCreateTopic, useDeleteTopic, useTasks } from '../lib/hooks';
 import { useAppStore } from '../store/app';
 import { useT } from '../i18n';
+import { toast } from 'sonner';
 import { cn, IconButton, Spinner } from './ui';
 
 export function Sidebar() {
@@ -14,6 +15,7 @@ export function Sidebar() {
   const { data: tasks } = useTasks();
   const { sidebarCollapsed, toggleSidebar, currentTopicId, setTopic } = useAppStore();
   const createTopic = useCreateTopic();
+  const deleteTopic = useDeleteTopic();
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [topicsOpen, setTopicsOpen] = useState(true);
 
@@ -126,7 +128,7 @@ export function Sidebar() {
                 const active = location.pathname === '/' && currentTopicId === topic.id;
                 const waiting = topic.brief?.waiting ?? 0;
                 return (
-                  <li key={topic.id}>
+                  <li key={topic.id} className="group relative">
                     <button
                       type="button"
                       onClick={() => {
@@ -134,13 +136,34 @@ export function Sidebar() {
                         navigate('/');
                       }}
                       className={cn(
-                        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors',
+                        'flex w-full items-center gap-2 rounded-md px-2 py-1.5 pr-7 text-left text-[12.5px] transition-colors',
                         active ? 'bg-raised text-ink' : 'text-muted hover:bg-raised/60 hover:text-ink',
                       )}
                     >
                       <MessageSquare className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-brand' : 'text-faint')} />
                       <span className="min-w-0 flex-1 truncate">{topic.title}</span>
                       {waiting ? <span className="h-1.5 w-1.5 rounded-full bg-waiting" /> : null}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('settings.deleteTopic')}
+                      title={t('settings.deleteTopic')}
+                      className="absolute right-1 top-1/2 hidden -translate-y-1/2 rounded p-1 text-faint hover:bg-raised hover:text-danger group-hover:block"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (!window.confirm(t('settings.deleteTopicConfirm'))) return;
+                        deleteTopic.mutate(topic.id, {
+                          onSuccess: () => {
+                            if (currentTopicId === topic.id) {
+                              const next = topics.find((item) => item.id !== topic.id) ?? null;
+                              setTopic(next?.id ?? null);
+                            }
+                          },
+                          onError: (error: Error) => toast.error(error.message),
+                        });
+                      }}
+                    >
+                      <Trash2 className="h-3 w-3" />
                     </button>
                   </li>
                 );

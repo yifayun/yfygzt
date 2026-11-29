@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Archive, ArrowUp, AtSign, Download, FileText, GitBranch, Loader2, MoreHorizontal, Paperclip, SquarePen, Sparkles, Zap } from 'lucide-react';
 import type { Message, Task } from '../../../shared/types';
-import { useBootstrap, useChiefSend, useCompactTopic, useCreateTopic, useTasks, useTopicMessages } from '../../lib/hooks';
+import { useBootstrap, useChiefSend, useCompactTopic, useCreateTopic, useDeleteTopic, useTasks, useTopicMessages } from '../../lib/hooks';
 import { useAppStore } from '../../store/app';
 import { useT } from '../../i18n';
 import { formatRelative } from '../../lib/format';
@@ -201,6 +201,7 @@ export function ChiefChat({ topicId }: { topicId: string | null }) {
   const { data: tasks } = useTasks();
   const createTopic = useCreateTopic();
   const compact = useCompactTopic();
+  const deleteTopic = useDeleteTopic();
   const [briefOpen, setBriefOpen] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const topic = bootstrap?.topics.find((item) => item.id === topicId) ?? bootstrap?.topics[0];
@@ -259,6 +260,25 @@ export function ChiefChat({ topicId }: { topicId: string | null }) {
                 }
               >
                 {t('export.compact')}
+              </DropdownItem>
+              <DropdownSeparator />
+              <DropdownItem
+                danger
+                disabled={!topic}
+                onSelect={() => {
+                  if (!topic) return;
+                  if (!window.confirm(t('settings.deleteTopicConfirm'))) return;
+                  deleteTopic.mutate(topic.id, {
+                    onSuccess: () => {
+                      const next = (bootstrap?.topics ?? []).find((item) => item.id !== topic.id) ?? null;
+                      useAppStore.getState().setTopic(next?.id ?? null);
+                      toast.success(t('settings.deleteTopic'));
+                    },
+                    onError: (error: Error) => toast.error(error.message),
+                  });
+                }}
+              >
+                {t('settings.deleteTopic')}
               </DropdownItem>
             </DropdownContent>
           </Dropdown>

@@ -276,10 +276,22 @@ async function detectCliRuntimes(host: Host, repo: Repo): Promise<Record<string,
   const presets = effectivePresets(repo);
   if (host.kind === 'local') {
     const isWindows = process.platform === 'win32';
+    if (isWindows) {
+      // One `where` call instead of one per binary keeps startup fast.
+      const result = await host.execShell(`where ${presets.map((preset) => preset.binary).join(' ')}`).catch(() => null);
+      const found: Record<string, string> = {};
+      for (const line of (result?.stdout ?? '').split(/\r?\n/)) {
+        const path = line.trim();
+        if (!path) continue;
+        const base = path.slice(Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1).replace(/\.(exe|cmd|bat)$/i, '');
+        const preset = presets.find((item) => item.binary.toLowerCase() === base.toLowerCase());
+        if (preset && !found[preset.id]) found[preset.id] = path;
+      }
+      return found;
+    }
     const results = await Promise.all(
       presets.map(async (preset) => {
-        const command = isWindows ? `where ${preset.binary}` : `command -v ${preset.binary}`;
-        const result = await host.execShell(command).catch(() => null);
+        const result = await host.execShell(`command -v ${preset.binary}`).catch(() => null);
         if (!result || result.code !== 0) return null;
         const first = result.stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
         return first ? ([preset.id, first] as [string, string]) : null;

@@ -11,6 +11,7 @@ import {
   useRotateMcp,
   useSaveSettings,
   useTestConnection,
+  useTestProvider,
 } from '../lib/hooks';
 import { useAppStore, type Theme } from '../store/app';
 import { useT } from '../i18n';
@@ -33,6 +34,7 @@ export function SettingsPage() {
   const saveSettings = useSaveSettings();
   const createProvider = useCreateProvider();
   const deleteProvider = useDeleteProvider();
+  const testProvider = useTestProvider();
   const mcp = useMcpConfig();
   const rotateMcp = useRotateMcp();
   const [showMcpToken, setShowMcpToken] = useLocalState(false);
@@ -144,6 +146,7 @@ export function SettingsPage() {
               <h2 className="text-[12px] font-semibold text-ink">{t('settings.providers')}</h2>
               <Badge tone={providers.length ? 'success' : 'neutral'}>{providers.length}</Badge>
             </div>
+            <p className="mt-1.5 text-[11px] leading-5 text-faint">{t('settings.providersHint')}</p>
             {providers.length ? (
               <div className="mt-2 divide-y divide-line/60">
                 {providers.map((item) => (
@@ -152,6 +155,20 @@ export function SettingsPage() {
                     <span className="font-mono text-[10px] text-faint">{item.model}</span>
                     <span className="truncate text-[10px] text-faint">{item.baseUrl}</span>
                     <Badge tone={item.hasKey ? 'success' : 'danger'}>{item.hasKey ? 'key' : 'no key'}</Badge>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={!item.hasKey || testProvider.isPending}
+                      onClick={() =>
+                        testProvider.mutate(item.id, {
+                          onSuccess: (result) =>
+                            result.ok ? toast.success(`${t('settings.providerTestOk')} · ${result.model ?? ''}`) : toast.error(result.error ?? 'failed'),
+                          onError: (error: Error) => toast.error(error.message),
+                        })
+                      }
+                    >
+                      {t('settings.testProvider')}
+                    </Button>
                     <IconDelete onClick={() => deleteProvider.mutate(item.id)} />
                   </div>
                 ))}

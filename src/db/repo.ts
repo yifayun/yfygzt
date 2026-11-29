@@ -497,9 +497,21 @@ export class Repo {
   }
 
   deleteProject(id: string): void {
-    this.db.run('DELETE FROM projects WHERE id = ?', [id]);
+    const taskIds = this.db.all<{ id: string }>('SELECT id FROM tasks WHERE project_id = ?', [id]).map((row) => row.id);
+    for (const taskId of taskIds) {
+      this.db.run('DELETE FROM artifacts WHERE task_id = ?', [taskId]);
+      this.db.run('DELETE FROM runs WHERE task_id = ?', [taskId]);
+      this.db.run('DELETE FROM messages WHERE task_id = ?', [taskId]);
+      this.db.run('DELETE FROM notifications WHERE task_id = ?', [taskId]);
+    }
     this.db.run('DELETE FROM tasks WHERE project_id = ?', [id]);
     this.db.run('DELETE FROM tags WHERE project_id = ?', [id]);
+    this.db.run('DELETE FROM projects WHERE id = ?', [id]);
+  }
+
+  deleteTopic(id: string): void {
+    this.db.run('DELETE FROM messages WHERE topic_id = ?', [id]);
+    this.db.run('DELETE FROM topics WHERE id = ?', [id]);
   }
 
   // ---------- tags ----------

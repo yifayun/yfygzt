@@ -270,6 +270,27 @@ export class Orchestrator {
     return this.active.has(taskId);
   }
 
+  /** Removes worktrees, branches and every record that belongs to a project. */
+  async deleteProject(projectId: string): Promise<void> {
+    const project = this.deps.repo.getProject(projectId);
+    if (!project) return;
+    const tasks = this.deps.repo.listTasks({}).filter((task) => task.projectId === projectId);
+    const busy = tasks.find((task) => ['queued', 'planning', 'building'].includes(task.phase));
+    if (busy) throw new HostError(`任务 #${busy.seq} 还在运行，先停止它再删除项目`);
+    for (const task of tasks) {
+      const machine = this.deps.repo.getMachine(task.machineId ?? project.machineId);
+      if (!machine || machine.kind !== 'local' && !machine.host) continue;
+      try {
+        const host = await this.deps.hosts.get(machine.id);
+        await removeWorktree(host, project.repoPath, this.worktreePath(machine, project, task)).catch(() => undefined);
+        await deleteBranch(host, project.repoPath, this.branchFor(task)).catch(() => undefined);
+      } catch {
+        // removing a stale worktree must not block the deletion
+      }
+    }
+    this.deps.repo.deleteProject(projectId);
+  }
+
   async dispose(): Promise<void> {
     this.closed = true;
     for (const active of this.active.values()) active.controller.abort();

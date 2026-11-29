@@ -11,6 +11,8 @@
 - 中英双语、四套外观（深色 / 浅色 / 白蓝 / 跟随系统）、四列看板、计划与 diff 双文档面板
 - 对话导出（话题/任务，Markdown 或 JSON，含计划、diff、复审）与「压缩对话」（Provider → Claude Code/Codex → 规则摘要，逐级降级）
 - 合并串行化 + 冲突检测：两个 Agent 改同一文件时自动中止合并、列出冲突文件并给出 rebase 指引
+- 项目/话题可删除（级联清理任务、运行记录、消息与 worktree，不动你的仓库）
+- 无限 API 渠道（Provider）：每个渠道独立 Key/模型，可单独测试；每个 Agent 绑定自己的渠道与模型
 
 ![工作台](docs/screenshots/workspace-dark.png)
 

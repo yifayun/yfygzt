@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Agent } from '../../../shared/types';
-import { useCreateAgent, useUpdateAgent } from '../../lib/hooks';
+import { useBootstrap, useCreateAgent, useUpdateAgent } from '../../lib/hooks';
 import { useT } from '../../i18n';
 import { Button, Dialog, DialogContent, Field, Input, Select, Switch, Textarea } from '../ui';
 import { toast } from 'sonner';
@@ -20,12 +20,15 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
   const t = useT();
   const create = useCreateAgent();
   const update = useUpdateAgent();
+  const { data: bootstrap } = useBootstrap();
+  const providers = bootstrap?.providers ?? [];
   const [form, setForm] = useState({
     name: '',
     role: '',
     avatar: '🤖',
     color: '#34D3B4',
     runtime: 'mock',
+    providerId: '',
     model: '',
     thinking: 'medium',
     push: false,
@@ -41,6 +44,7 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
       avatar: agent?.avatar ?? '🤖',
       color: agent?.color ?? '#34D3B4',
       runtime: agent?.runtime ?? 'mock',
+      providerId: agent?.providerId ?? '',
       model: agent?.model ?? '',
       thinking: agent?.thinking ?? 'medium',
       push: agent?.permissions.push ?? false,
@@ -57,6 +61,7 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
       avatar: form.avatar,
       color: form.color,
       runtime: form.runtime,
+      providerId: form.providerId || null,
       model: form.model.trim() || null,
       thinking: form.thinking,
       permissions: { push: form.push, merge: form.merge, remoteShell: form.remoteShell },
@@ -110,6 +115,16 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
                 {RUNTIMES.map((runtime) => (
                   <option key={runtime.value} value={runtime.value}>
                     {runtime.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label={t('team.provider')} hint={t('team.providerHint')}>
+              <Select value={form.providerId} onChange={(event) => setForm({ ...form, providerId: event.target.value })}>
+                <option value="">{t('team.providerDefault')}</option>
+                {providers.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} · {item.model}
                   </option>
                 ))}
               </Select>

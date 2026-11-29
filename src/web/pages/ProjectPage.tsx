@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, FolderGit2, Plus, Settings2 } from 'lucide-react';
-import { useBootstrap, useRepoInfo, useTasks, useUpdateProject } from '../lib/hooks';
+import { useBootstrap, useDeleteProject, useRepoInfo, useTasks, useUpdateProject } from '../lib/hooks';
 import { useT } from '../i18n';
 import { useAppStore } from '../store/app';
 import { Badge, Button, EmptyState, Field, Input, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger, cn } from '../components/ui';
@@ -26,6 +26,7 @@ export function ProjectPage() {
   const [baseBranch, setBaseBranch] = useState('main');
   const [mergeStrategy, setMergeStrategy] = useState<'merge' | 'squash'>('merge');
   const [deleteBranch, setDeleteBranch] = useState(true);
+  const deleteProject = useDeleteProject();
 
   useEffect(() => {
     if (!project) return;
@@ -150,9 +151,13 @@ export function ProjectPage() {
                     size="sm"
                     className="mt-2"
                     onClick={async () => {
-                      if (!window.confirm(t('project.deleteConfirm'))) return;
-                      await api.del(`/api/projects/${project.id}`);
-                      navigate('/projects');
+                      if (!window.confirm(t('settings.deleteProjectConfirm'))) return;
+                      try {
+                        await deleteProject.mutateAsync(project.id);
+                        navigate('/projects');
+                      } catch (error) {
+                        window.alert(error instanceof Error ? error.message : String(error));
+                      }
                     }}
                   >
                     {t('common.delete')}

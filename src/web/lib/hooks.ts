@@ -419,6 +419,31 @@ export function useSaveRuntime() {
   });
 }
 
+export function useDeleteProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/projects/${id}`),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['bootstrap'] });
+      void client.invalidateQueries({ queryKey: ['tasks'] });
+    },
+  });
+}
+
+export function useDeleteTopic() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/topics/${id}`),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['bootstrap'] }),
+  });
+}
+
+export function useTestProvider() {
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ ok: boolean; model?: string; detail?: string; error?: string }>(`/api/providers/${id}/test`, {}),
+  });
+}
+
 export function useLoadDemo() {
   const invalidate = useInvalidate();
   return useMutation({

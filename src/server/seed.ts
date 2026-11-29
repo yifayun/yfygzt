@@ -253,7 +253,6 @@ export async function seedDefaults(options: SeedOptions): Promise<boolean> {
       concurrency: 3,
     });
   }
-  await hosts.probe(machine.id).catch(() => undefined);
 
   if (repo.listAgents().length === 0) {
     for (const agent of DEFAULT_AGENTS) repo.createAgent(agent);

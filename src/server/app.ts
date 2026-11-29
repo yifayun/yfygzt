@@ -572,10 +572,15 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return repo.updateProject(id, body);
   });
 
-  app.delete('/api/projects/:id', async (request) => {
+  app.delete('/api/projects/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    repo.deleteProject(id);
-    return { ok: true };
+    if (!repo.getProject(id)) return reply.code(404).send({ error: '项目不存在' });
+    try {
+      await orchestrator.deleteProject(id);
+      return { ok: true };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   app.get('/api/repo/info', async (request, reply) => {
@@ -630,6 +635,34 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return repo.listProviders();
   });
 
+  app.post('/api/providers/:id/test', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const provider = repo.listProviders().find((item) => item.id === id);
+    if (!provider) return reply.code(404).send({ error: 'Provider 不存在' });
+    const cipher = repo.getProviderSecret(id);
+    if (!cipher) return reply.code(409).send({ error: '这个渠道还没有配置 Key' });
+    try {
+      const apiKey = await ctx.secrets.decrypt(cipher);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15_000);
+      const response = await fetch(`${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: provider.model,
+          max_tokens: 16,
+          messages: [{ role: 'user', content: 'Reply with the single word: OK' }],
+        }),
+      }).finally(() => clearTimeout(timer));
+      const text = await response.text();
+      if (!response.ok) return reply.code(409).send({ ok: false, error: `HTTP ${response.status}：${text.slice(0, 300)}` });
+      return { ok: true, model: provider.model, detail: text.slice(0, 200) };
+    } catch (error) {
+      return reply.code(409).send({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   app.delete('/api/providers/:id', async (request) => {
     const { id } = request.params as { id: string };
     repo.deleteProvider(id);
@@ -647,6 +680,13 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const body = (request.body ?? {}) as { projectId?: string; name?: string; color?: string };
     if (!body.projectId || !body.name) return reply.code(400).send({ error: '缺少项目或名称' });
     return repo.createTag(body.projectId, body.name, body.color);
+  });
+
+  app.delete('/api/topics/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!repo.getTopic(id)) return reply.code(404).send({ error: '话题不存在' });
+    repo.deleteTopic(id);
+    return { ok: true };
   });
 
   app.delete('/api/tags/:id', async (request) => {

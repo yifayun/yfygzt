@@ -378,6 +378,45 @@ describe('API integration', () => {
     expect(reset.presets.find((preset) => preset.id === 'cli:dsh')?.overridden).toBe(false);
   }, 60_000);
 
+  it('deletes topics and projects and tests API channels', async () => {
+    const topic = await api<{ id: string }>('POST', '/api/topics', { title: '待删除话题' });
+    await api('POST', '/api/chief/messages', { topicId: topic.id, text: '这条消息会随话题一起删除' });
+    await api('DELETE', `/api/topics/${topic.id}`);
+    const topics = await api<{ id: string }[]>('GET', '/api/topics');
+    expect(topics.some((item) => item.id === topic.id)).toBe(false);
+
+    const bootstrap = await api<{ machines: { id: string; kind: string }[]; projects: { repoPath: string }[] }>('GET', '/api/bootstrap');
+    const local = bootstrap.machines.find((machine) => machine.kind === 'local')!;
+    const project = await api<{ id: string }>('POST', '/api/projects', {
+      name: '待删除项目',
+      machineId: local.id,
+      repoPath: bootstrap.projects[0]!.repoPath,
+      baseBranch: 'main',
+      mergeStrategy: 'merge',
+    });
+    const task = await api<{ id: string }>('POST', '/api/tasks', { projectId: project.id, title: '项目里的任务', spec: '删除项目时应一起清理' });
+    await api('DELETE', `/api/projects/${project.id}`);
+    const projects = await api<{ id: string }[]>('GET', '/api/projects');
+    expect(projects.some((item) => item.id === project.id)).toBe(false);
+    const tasks = await api<{ id: string }[]>('GET', '/api/tasks');
+    expect(tasks.some((item) => item.id === task.id)).toBe(false);
+
+    const model = await startMockModel({ choices: [{ message: { content: 'OK' } }] });
+    try {
+      const provider = await api<{ id: string }>('POST', '/api/providers', {
+        name: '渠道测试',
+        baseUrl: `http://127.0.0.1:${model.port}/v1`,
+        model: 'mock-model',
+        apiKey: 'test-key',
+      });
+      const tested = await api<{ ok: boolean; model?: string }>('POST', `/api/providers/${provider.id}/test`, {});
+      expect(tested.ok).toBe(true);
+      await api('DELETE', `/api/providers/${provider.id}`);
+    } finally {
+      model.modelServer.close();
+    }
+  }, 90_000);
+
   it('exports topics and tasks and compacts old messages', async () => {
     const topic = await api<{ id: string; title: string }>('POST', '/api/topics', { title: '导出与压缩测试' });
     for (let index = 0; index < 4; index += 1) {
