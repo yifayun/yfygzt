@@ -53,6 +53,14 @@
 2. 安装完成后桌面与开始菜单会出现「易付云工作台」
 3. 首次启动会在 `%APPDATA%\Yifuyun Workspace` 生成本地数据目录（SQLite、worktree）
 
+### 安装时报 NSIS “Error writing temporary file”
+
+这通常是安装器解包插件时的临时目录或安全软件问题（本机 360 主动防御会拦截未签名安装器的临时文件写入），不是安装包损坏。按顺序尝试：
+
+1. 运行 `release/install-with-custom-temp.cmd`：它把 `TEMP`/`TMP` 指到 `D:\yfy-temp` 再启动安装器，可绕开中文用户名 Temp 路径与部分 NSIS 插件兼容问题
+2. 右键安装包 → **以管理员身份运行**；或在 360 里放行安装包后再装
+3. 免安装：解压 `release/Yifuyun-Workspace-<版本>-portable.zip`，直接运行 `Yifuyun Workspace.exe`（不需要安装器与 Temp）
+
 > 安装包未做代码签名，Windows SmartScreen 或第三方安全软件可能提示「未知发布者」。选择「更多信息 → 仍要运行」即可；若安全软件直接拦截，请在安全软件中放行该安装包。
 >
 > 应用只监听 `127.0.0.1` 上的随机端口，数据全部保存在本机，不会上传。
