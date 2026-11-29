@@ -23,6 +23,7 @@ import {
 import { llmReview, mockReview, renderReview } from './review';
 import { resolveProvider } from './providers';
 import { buildMcpToolbox } from './mcp-client';
+import { effectivePreset } from './runtime-config';
 import { HostError } from '../host/types';
 
 type JobMode = 'plan' | 'build' | 'merge';
@@ -382,7 +383,8 @@ export class Orchestrator {
       const planText = mode === 'build' ? (repo.latestArtifact(task.id, 'plan')?.content ?? null) : null;
       const provider = route.runtime === 'api:openai' ? await this.providerFor(agent) : null;
       const toolbox = route.runtime === 'api:openai' ? await buildMcpToolbox(repo, this.deps.secrets) : null;
-      const runner = createRunner(route, provider, toolbox);
+      const preset = route.runtime.startsWith('cli:') ? effectivePreset(repo, route.runtime) : null;
+      const runner = createRunner(route, provider, toolbox, preset);
 
       emit('log', { text: `${runner.id} 开始执行 · ${machine.name}${agent ? ` · ${agent.name}` : ''}` });
       const result = await runner.run({
@@ -397,6 +399,7 @@ export class Orchestrator {
         branch,
         mode,
         route,
+        preset,
         planText,
         feedback: job.feedback ?? null,
         signal: controller.signal,

@@ -362,6 +362,21 @@ describe('API integration', () => {
     }
   }, 90_000);
 
+  it('exposes editable runtime templates and persists overrides', async () => {
+    const list = await api<{ presets: { id: string; args: string[]; overridden: boolean }[] }>('GET', '/api/runtimes');
+    expect(list.presets.length).toBeGreaterThanOrEqual(24);
+    const dsh = list.presets.find((preset) => preset.id === 'cli:dsh');
+    expect(dsh?.args).toEqual(['--profile', 'headless', '-']);
+
+    await api('PUT', '/api/runtimes/cli:dsh', { args: '--profile headless -' });
+    const after = await api<{ presets: { id: string; overridden: boolean }[] }>('GET', '/api/runtimes');
+    expect(after.presets.find((preset) => preset.id === 'cli:dsh')?.overridden).toBe(true);
+
+    await api('PUT', '/api/runtimes/cli:dsh', { reset: true });
+    const reset = await api<{ presets: { id: string; overridden: boolean }[] }>('GET', '/api/runtimes');
+    expect(reset.presets.find((preset) => preset.id === 'cli:dsh')?.overridden).toBe(false);
+  }, 60_000);
+
   it('serves the MCP endpoint with a bearer token', async () => {
     const config = await api<{ token: string; tools: string[] }>('GET', '/api/mcp');
     expect(config.tools).toContain('board_list');

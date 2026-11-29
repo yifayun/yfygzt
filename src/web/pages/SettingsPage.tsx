@@ -16,6 +16,7 @@ import { useAppStore, type Theme } from '../store/app';
 import { useT } from '../i18n';
 import { bridge } from '../lib/api';
 import { Badge, Button, CopyButton, Field, Input, Select, cn } from '../components/ui';
+import { RuntimeTemplates } from '../components/RuntimeTemplates';
 import { toast } from 'sonner';
 
 const THEMES: { value: Theme; icon: React.ReactNode }[] = [
@@ -244,6 +245,8 @@ export function SettingsPage() {
               </div>
             </div>
           </section>
+
+          <RuntimeTemplates />
 
           <section className="rounded-xl border border-line bg-surface p-4">
             <div className="flex items-center gap-2">

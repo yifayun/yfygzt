@@ -11,8 +11,8 @@ export class CliRunner implements Runner {
   readonly id: string;
   private readonly preset: RuntimePreset;
 
-  constructor(runtime: string) {
-    const preset = presetById(runtime);
+  constructor(runtime: string, presetOverride?: RuntimePreset | null) {
+    const preset = presetOverride ?? presetById(runtime);
     if (!preset) throw new EngineError(`未知的 CLI 执行器：${runtime}`);
     this.preset = preset;
     this.id = runtime;

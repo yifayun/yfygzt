@@ -5,7 +5,8 @@ import type { Host } from '../host/types';
 import { HostError } from '../host/types';
 import { LocalHost } from '../host/local';
 import { SshHost, TrustRequiredError } from '../host/ssh';
-import { RUNTIME_PRESETS, buildRuntimeArgv, orderRuntimes, presetById, runtimeName } from '../shared/runtimes';
+import { buildRuntimeArgv, presetById, runtimeName } from '../shared/runtimes';
+import { effectivePreset, effectivePresets } from './runtime-config';
 import type { SecretCodec } from './crypto';
 import type { EventBus } from './events';
 
@@ -113,7 +114,7 @@ export class HostRegistry {
     });
 
     try {
-      const detected = await detectCliRuntimes(host);
+      const detected = await detectCliRuntimes(host, this.repo);
       capabilities = {
         ...capabilities,
         runtimes: detected,
@@ -175,7 +176,7 @@ export class HostRegistry {
   async verifyCli(machineId: string, runtime: string): Promise<{ ok: boolean; detail: string }> {
     const machine = this.repo.getMachine(machineId);
     if (!machine) throw new HostError('机器不存在');
-    const preset = presetById(runtime);
+    const preset = effectivePreset(this.repo, runtime);
     if (!preset) throw new HostError(`未知的 CLI 执行器：${runtime}`);
     const host = await this.get(machineId);
     const prompt = 'Reply with the single word: OK';
@@ -271,11 +272,12 @@ export class HostRegistry {
 }
 
 /** Finds every supported CLI agent on the machine (one shell call per binary). */
-async function detectCliRuntimes(host: Host): Promise<Record<string, string>> {
+async function detectCliRuntimes(host: Host, repo: Repo): Promise<Record<string, string>> {
+  const presets = effectivePresets(repo);
   if (host.kind === 'local') {
     const isWindows = process.platform === 'win32';
     const results = await Promise.all(
-      RUNTIME_PRESETS.map(async (preset) => {
+      presets.map(async (preset) => {
         const command = isWindows ? `where ${preset.binary}` : `command -v ${preset.binary}`;
         const result = await host.execShell(command).catch(() => null);
         if (!result || result.code !== 0) return null;
@@ -285,7 +287,7 @@ async function detectCliRuntimes(host: Host): Promise<Record<string, string>> {
     );
     return Object.fromEntries(results.filter((item): item is [string, string] => Boolean(item)));
   }
-  const script = RUNTIME_PRESETS.map(
+  const script = presets.map(
     (preset) => `p=$(command -v ${preset.binary} 2>/dev/null) && echo "${preset.id}=$p"`,
   ).join('; ');
   const result = await host.execShell(script).catch(() => null);

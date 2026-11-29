@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 13:39，SHA256 `a5e19b38fdc7136c9b49e78bb7eb271b859049159b59136127cdaa544ae439c1`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 13:39，SHA256 `3f50ff10ba5057264694629f71a01abae0c78e3f28b760eba1e4ad379f011455`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -130,7 +130,7 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `a5e19b38fdc7136c9b49e78bb7eb271b859049159b59136127cdaa544ae439c1` |
+| SHA256 | `3f50ff10ba5057264694629f71a01abae0c78e3f28b760eba1e4ad379f011455` |
 | 构建时间 | 2026-11-29 13:39 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
@@ -169,8 +169,10 @@ resources.pak / *.dll / locales / …
 
 ## 13. 运行时注册表（2026-11-29）
 
-- 本机探测结果：`cli:claude`、`cli:codex`、`cli:qoder`、`cli:dsh` 四个 CLI 被自动发现，机器卡片显示检测数量与「验证」按钮
+- 本机探测结果：`cli:claude`、`cli:codex`、`cli:dsh` 三个 CLI 被自动发现（Qoder 目录里只有 IDE 启动器，原先的误报已修正为检测 `qoder-cli`）
 - `cli:claude` 验证通过（`ok=true`），写入 `verifiedRuntimes`；路由只在验证过的运行时中选择
+- `cli:dsh` 验证返回 `MISSING_CREDENTIAL`（调用格式正确，启动环境缺 `DEEPSEEK_API_KEY`）
+- `GET /api/runtimes` 返回 24 个预设；`PUT /api/runtimes/:id` 可覆盖参数/可执行文件，`{reset:true}` 恢复默认，均有集成测试覆盖
 - 单元测试覆盖：24 个预设齐全、stdin/参数两种投递、模型参数拼接、按优先级排序、模型名按运行时校验
 
 ## 14. 出站 MCP 连接
@@ -178,4 +180,5 @@ resources.pak / *.dll / locales / …
 - 创建连接指向应用自身的 `/mcp`（携带调用令牌）→ 测试返回 6 个工具
 - API 执行器 + 假模型端到端：模型调用 `mcp__self__task_create`，看板真实新增一个任务（`#9`），任务随后正常进入待确认
 - 同一场景已固化为集成测试（`tests/api-flow.test.ts`），测试结束自动清理连接、任务与 Provider
+
 

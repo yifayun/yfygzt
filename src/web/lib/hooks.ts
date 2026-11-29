@@ -377,6 +377,32 @@ export function useRotateMcp() {
   });
 }
 
+export interface RuntimePresetInfo {
+  id: string;
+  name: string;
+  binary: string;
+  args: string[];
+  promptMode: 'stdin' | 'arg';
+  experimental: boolean;
+  hint: string | null;
+  overridden: boolean;
+}
+
+export function useRuntimes() {
+  return useQuery({
+    queryKey: ['runtimes'],
+    queryFn: () => api.get<{ presets: RuntimePresetInfo[] }>('/api/runtimes'),
+  });
+}
+
+export function useSaveRuntime() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => api.put(`/api/runtimes/${id}`, patch),
+    onSuccess: () => invalidate(['runtimes'], ['bootstrap']),
+  });
+}
+
 export function useCreateConnection() {
   const invalidate = useInvalidate();
   return useMutation({

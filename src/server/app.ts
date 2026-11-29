@@ -17,6 +17,7 @@ import { runChief } from './chief';
 import { TOOLS, mcpToken, registerMcp, rotateMcpToken } from './mcp';
 import { resolveProvider } from './providers';
 import { listMcpTools } from './mcp-client';
+import { getRuntimeOverrides, effectivePresets, saveRuntimeOverride } from './runtime-config';
 import { presetById } from '../shared/runtimes';
 
 export interface AppContext {
@@ -649,6 +650,47 @@ export function createApp(ctx: AppContext): FastifyInstance {
   app.delete('/api/tags/:id', async (request) => {
     const { id } = request.params as { id: string };
     repo.deleteTag(id);
+    return { ok: true };
+  });
+
+  // --------------------------------------------------------------- runtimes
+
+  app.get('/api/runtimes', async () => {
+    const overrides = getRuntimeOverrides(repo);
+    return {
+      presets: effectivePresets(repo).map((preset) => ({
+        id: preset.id,
+        name: preset.name,
+        binary: preset.binary,
+        args: preset.args,
+        promptMode: preset.promptMode,
+        experimental: Boolean(preset.experimental),
+        hint: preset.hint ?? null,
+        overridden: Boolean(overrides[preset.id]),
+      })),
+    };
+  });
+
+  app.put('/api/runtimes/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!presetById(id)) return reply.code(400).send({ error: '未知的 CLI 执行器' });
+    const body = (request.body ?? {}) as { args?: string[] | string; binary?: string; promptMode?: 'stdin' | 'arg'; reset?: boolean };
+    if (body.reset) {
+      saveRuntimeOverride(repo, id, null);
+      return { ok: true };
+    }
+    const args = Array.isArray(body.args)
+      ? body.args
+      : typeof body.args === 'string'
+        ? body.args.trim().length
+          ? body.args.trim().split(/\s+/)
+          : []
+        : undefined;
+    saveRuntimeOverride(repo, id, {
+      args,
+      binary: body.binary?.trim() || undefined,
+      promptMode: body.promptMode,
+    });
     return { ok: true };
   });
 

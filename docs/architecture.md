@@ -92,7 +92,7 @@ interface Host {
 
 `src/shared/runtimes.ts` 用数据描述每个 CLI：可执行文件名、提示词投递方式（stdin / `{prompt}` 参数）、参数模板、模型参数、输出解析器、优先级、是否实验性。`CliRunner` 只依赖这份数据，新增 CLI 不需要改引擎。
 
-机器探测会并发检查所有预设的可执行文件，把 `runtime id → 路径` 存入 `capabilities.runtimes`；「验证」按钮用 stdin 发一句 `Reply with the single word: OK`，通过的运行时会进入 `verifiedRuntimes`，路由只会在验证过的运行时里选择。
+机器探测会并发检查所有预设的可执行文件，把 `runtime id → 路径` 存入 `capabilities.runtimes`；「验证」按钮用 stdin 发一句 `Reply with the single word: OK`，通过的运行时会进入 `verifiedRuntimes`，路由只会在验证过的运行时里选择。`runtime.overrides` 元数据允许在设置页覆盖某个预设的可执行文件与参数；探测、验证与执行都使用合并后的有效预设，因此 CLI 参数不一致时无需改代码。
 
 ## 智能路由
 

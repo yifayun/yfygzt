@@ -76,7 +76,10 @@ export const RUNTIME_PRESETS: RuntimePreset[] = [
   cli('cline', 'Cline', 'cline', 21, { experimental: true }),
   cli('omp', 'omp', 'omp', 22, { experimental: true }),
   cli('hermes', 'Hermes Agent', 'hermes', 23, { experimental: true }),
-  cli('qoder', 'Qoder CLI', 'qoder', 24, { experimental: true }),
+  cli('qoder', 'Qoder CLI', 'qoder-cli', 24, {
+    experimental: true,
+    hint: 'Qoder CLI 需单独安装；IDE 自带的 qoder 启动器不算',
+  }),
   cli('openclaw', 'OpenClaw', 'openclaw', 25, { experimental: true }),
   cli('amp', 'Amp', 'amp', 26, { args: ['-x', '{prompt}'], experimental: true }),
   cli('kiro', 'Kiro CLI', 'kiro', 27, { experimental: true }),
@@ -84,7 +87,17 @@ export const RUNTIME_PRESETS: RuntimePreset[] = [
   cli('zcode', 'ZCode', 'zcode', 29, { experimental: true }),
   cli('fx', 'fx', 'fx', 30, { experimental: true }),
   cli('muse', 'Muse Code', 'muse', 31, { experimental: true }),
-  cli('dsh', 'DeepSeek Harness', 'dsh', 32, { args: ['headless', '{prompt}'], experimental: true }),
+  {
+    id: 'cli:dsh',
+    name: 'DeepSeek Harness',
+    binary: 'dsh',
+    promptMode: 'stdin',
+    args: ['--profile', 'headless', '-'],
+    parser: 'plain',
+    priority: 32,
+    experimental: true,
+    hint: 'dsh --profile headless -（提示词走 stdin，需要 DEEPSEEK_API_KEY）',
+  },
   cli('deepseek', 'DeepSeek CLI', 'deepseek', 33, { experimental: true }),
 ];
 

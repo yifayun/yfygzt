@@ -139,9 +139,11 @@
 
 Built-in (pi)、Claude Code、Codex、Grok Build、Cursor、Antigravity、Devin、GitHub Copilot、Gemini CLI、omp、OpenCode、Qwen Code、Droid、Cline、DeepSeek Harness、Hermes Agent、Qoder CLI、OpenClaw、Amp、Kiro CLI、Auggie、ZCode、fx、Muse Code、DeepSeek CLI。
 
+- 本机实测只检测到 3 个：Claude Code、Codex、DeepSeek Harness（`qoder` 目录里只有 IDE 启动器，已从 CLI 检测中排除）
 - 已验证：Claude Code 真实跑通（规划 42s、构建 30s、真实 diff）
 - Codex：已安装，但本机配置的上游代理返回 502，应用内验证会原样显示该错误
-- 其余预设按统一的 `-p {prompt}` / stdin 约定接入，标为实验性；参数不一致时调整预设即可，无需改引擎
+- DeepSeek Harness：调用格式正确（`dsh --profile headless -`，提示词走 stdin），但当前启动环境没有 `DEEPSEEK_API_KEY`，验证会报 `MISSING_CREDENTIAL`
+- 其余预设按统一的 `-p {prompt}` / stdin 约定接入，标为实验性；实际安装后如果参数不一致，可在「设置 → CLI 模板」里改可执行文件与参数（保存后重新验证），不需要改代码
 
 ## 执行器
 

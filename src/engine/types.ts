@@ -1,4 +1,5 @@
 import type { Agent, Machine, Project, Route, Run, Task } from '../shared/types';
+import type { RuntimePreset } from '../shared/runtimes';
 import type { Host } from '../host/types';
 
 export type EngineEventType = 'thinking' | 'text' | 'tool' | 'log' | 'usage';
@@ -15,6 +16,7 @@ export interface RunContext {
   branch: string;
   mode: 'plan' | 'build';
   route: Route;
+  preset?: RuntimePreset | null;
   planText: string | null;
   feedback: string | null;
   signal: AbortSignal;
