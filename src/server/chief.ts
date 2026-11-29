@@ -1,6 +1,7 @@
 import type { Agent, Project, Task } from '../shared/types';
 import { slugify, truncate } from '../shared/utils';
 import type { Repo } from '../db/repo';
+import type { ApiProvider } from '../engine';
 import type { Orchestrator } from './orchestrator';
 
 export interface ChiefOutcome {
@@ -27,6 +28,7 @@ export async function runChief(options: {
   agents: Agent[];
   text: string;
   taskIndex: Task[];
+  provider?: ApiProvider | null;
 }): Promise<ChiefOutcome> {
   const { repo, orchestrator, agents, text, taskIndex } = options;
   const project = options.project ?? repo.listProjects()[0] ?? null;
@@ -55,6 +57,35 @@ export async function runChief(options: {
     }
   }
 
+  if (options.provider) {
+    try {
+      const planned = await planWithModel(options.provider, agents, project, text);
+      if (planned.length) {
+        const created: Task[] = [];
+        for (const item of planned.slice(0, 4)) {
+          const agent = pickNamedAgent(agents, item.agent);
+          const task = repo.createTask({
+            projectId: project.id,
+            title: truncate(item.title, 48),
+            spec: item.spec || buildSpec(item.title, text),
+            agentId: agent?.id ?? null,
+            createdBy: 'chief',
+            origin: 'chief',
+            tagIds: [],
+          });
+          created.push(task);
+        }
+        const list = created.map((task, index) => `${index + 1}. **${task.title}**（#${task.seq}）— ${agentName(agents, task.agentId)}`).join('\n');
+        return {
+          reply: `我按目标拆成 ${created.length} 个任务（决策模型）：\n\n${list}\n\n要我现在就开跑就回「启动 #${created[0]?.seq ?? ''}」。`,
+          created,
+        };
+      }
+    } catch {
+      // fall back to the scripted splitter
+    }
+  }
+
   const items = extractItems(text).slice(0, 4);
   if (!items.length) {
     return { reply: '给我一个目标就行，比如「把博客的订阅、搜索和评论做完，先出原型」。', created: [] };
@@ -78,6 +109,62 @@ export async function runChief(options: {
   const list = created.map((task, index) => `${index + 1}. **${task.title}**（#${task.seq}）— ${agentName(agents, task.agentId)}`).join('\n');
   const reply = `好，我拆成 ${created.length} 个任务放进待办：\n\n${list}\n\n要我现在就开跑就回「启动 #${created[0]?.seq ?? ''}」，或者直接从看板拖到「进行中」。`;
   return { reply, created };
+}
+
+interface PlannedTask {
+  title: string;
+  spec: string;
+  agent: string;
+}
+
+async function planWithModel(provider: ApiProvider, agents: Agent[], project: Project, goal: string): Promise<PlannedTask[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(`${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${provider.apiKey}` },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: provider.model,
+        temperature: 0.2,
+        max_tokens: 900,
+        messages: [
+          {
+            role: 'system',
+            content: `你是「易付云工作台」的 Chief（总管）。把用户目标拆成 1-4 个可并行的任务，并分派给已有 Agent。
+只输出 JSON：{"tasks":[{"title":"不超过20字","spec":"含背景、约束与验收的简短说明","agent":"<Agent 名称>"}]}
+规则：独立交付物才拆分；有先后依赖的合成一个；不要编造 Agent。`,
+          },
+          {
+            role: 'user',
+            content: `项目：${project.name}\n可用 Agent：\n${agents.map((agent) => `- ${agent.name}：${agent.role || '通用'}`).join('\n')}\n\n目标：\n${goal}`,
+          },
+        ],
+      }),
+    });
+    if (!response.ok) throw new Error(`chief model ${response.status}`);
+    const payload = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+    const content = payload.choices?.[0]?.message?.content ?? '';
+    const match = content.match(/\{[\s\S]*\}/);
+    if (!match) throw new Error('chief model did not return JSON');
+    const parsed = JSON.parse(match[0]) as { tasks?: { title?: string; spec?: string; agent?: string }[] };
+    return (parsed.tasks ?? [])
+      .filter((item) => typeof item.title === 'string' && item.title.trim().length > 0)
+      .map((item) => ({ title: String(item.title).trim(), spec: String(item.spec ?? ''), agent: String(item.agent ?? '') }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function pickNamedAgent(agents: Agent[], name: string): Agent | null {
+  if (!name) return agents.find((agent) => agent.name !== '总管') ?? null;
+  return (
+    agents.find((agent) => agent.name === name) ??
+    agents.find((agent) => name.includes(agent.name) || agent.name.includes(name)) ??
+    agents.find((agent) => agent.name !== '总管') ??
+    null
+  );
 }
 
 function agentName(agents: Agent[], id: string | null): string {

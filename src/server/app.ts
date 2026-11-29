@@ -15,6 +15,7 @@ import type { Orchestrator } from './orchestrator';
 import type { SecretCodec } from './crypto';
 import { runChief } from './chief';
 import { TOOLS, mcpToken, registerMcp, rotateMcpToken } from './mcp';
+import { resolveProvider } from './providers';
 
 export interface AppContext {
   dataDir: string;
@@ -684,6 +685,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
     repo.touchTopic(topic.id);
     const chiefAgentId = repo.getSettings().chiefAgentId;
     const chiefAgent = chiefAgentId ? repo.getAgent(chiefAgentId) : null;
+    const provider = await resolveProvider(repo, ctx.secrets, chiefAgent ?? null);
     const outcome = await runChief({
       repo,
       orchestrator,
@@ -691,9 +693,9 @@ export function createApp(ctx: AppContext): FastifyInstance {
       agents: repo.listAgents(),
       text,
       taskIndex: repo.listTasks({}),
+      provider,
     });
     const replyMessage = repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'chief', kind: 'text', content: outcome.reply });
-    void chiefAgent;
     for (const task of outcome.created) {
       repo.addMessage({
         scope: 'topic',

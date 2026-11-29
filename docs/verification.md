@@ -79,7 +79,7 @@ release/win-unpacked/Yifuyun Workspace.exe  （免安装解包产物）
 2. 确认包含 `dist/web`（前端）、`dist/server`（服务）、`dist/desktop`（Electron 主进程）与 `node_modules/sql.js/dist/sql-wasm.wasm`
 3. 用系统 Node 运行包内服务：`node tmp/asar-extract/dist/server/index.js --port=8899`
 4. 结果：`/api/bootstrap` 正常返回（团队、项目、看板计数），Playwright 打开首页渲染完整 UI，无页面错误；静态资源与 SQLite wasm 均从包内加载成功
-5. 最终安装包（2026-11-29 11:25，SHA256 `1dd7f3009682a497f9ac02584db81e4f2fea8975aa1c3105ecb86cba519b7641`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
+5. 最终安装包（2026-11-29 11:25，SHA256 `d97d6d6ab8dd8fae9ffc784fe0b8a225cd2b41756001ec4e05cc9cd95e8e9355`）重复该验证：服务正常启动、示例任务的复审产物存在（verdict=pass）、MCP 工具 6 个
 
 结论：安装包内容完整、可直接运行；唯一未完成的是「在安全软件放行后执行安装 → 启动 → 卸载」这一人工步骤。
 
@@ -130,8 +130,8 @@ resources.pak / *.dll / locales / …
 | --- | --- |
 | 安装包 | `release/Yifuyun-Workspace-Setup-0.1.0.exe` |
 | 大小 | 122.9 MB |
-| SHA256 | `1dd7f3009682a497f9ac02584db81e4f2fea8975aa1c3105ecb86cba519b7641` |
-| 构建时间 | 2026-11-29 11:40 |
+| SHA256 | `d97d6d6ab8dd8fae9ffc784fe0b8a225cd2b41756001ec4e05cc9cd95e8e9355` |
+| 构建时间 | 2026-11-29 11:46 |
 | 免安装产物 | `release/win-unpacked/`（可直接运行，用于排查） |
 
 
@@ -141,3 +141,11 @@ resources.pak / *.dll / locales / …
 - 模型返回合法路由（heavy / mock / high）→ `route.decidedBy=llm`、`reasonCode=llm-decided`、档位与思考强度生效
 - 模型返回不可用执行器（cli:codex，本机未验证）→ `decidedBy=heuristic`、`reasonCode=llm-failed`，路由回退规则结果
 - 测试结束自动删除临时 Provider 并恢复 `routerMode=heuristic`
+
+
+## 11. Chief 模型拆解
+
+- 本地假模型返回两个任务（含一个不存在的 Agent 名称）后，`POST /api/chief/messages` 创建 2 个任务：
+  - 标题来自模型，`createdBy=chief`
+  - 不存在的 Agent 名称回退到可用成员，不会丢失分派
+- 未配置 Provider 时走规则拆分器，行为不变

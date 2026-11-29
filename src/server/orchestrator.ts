@@ -21,6 +21,7 @@ import {
   removeWorktree,
 } from '../host/git';
 import { llmReview, mockReview, renderReview } from './review';
+import { resolveProvider } from './providers';
 import { HostError } from '../host/types';
 
 type JobMode = 'plan' | 'build' | 'merge';
@@ -571,13 +572,7 @@ export class Orchestrator {
   }
 
   private async providerFor(agent: Agent | null): Promise<ApiProvider | null> {
-    const providers = this.deps.repo.listProviders().filter((provider) => provider.hasKey);
-    if (!providers.length) return null;
-    const chosen = (agent?.providerId ? providers.find((provider) => provider.id === agent.providerId) : null) ?? providers[0]!;
-    const cipher = this.deps.repo.getProviderSecret(chosen.id);
-    if (!cipher) return null;
-    const apiKey = await this.deps.secrets.decrypt(cipher);
-    return { baseUrl: chosen.baseUrl, model: agent?.model ?? chosen.model, apiKey };
+    return resolveProvider(this.deps.repo, this.deps.secrets, agent);
   }
 
   private addSystemMessage(taskId: string, kind: 'notice' | 'error' | 'plan-chip', code: string, meta?: Record<string, unknown>): void {

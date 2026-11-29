@@ -22,6 +22,18 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   return (await response.json()) as T;
 }
 
+async function startMockModel(payload: Record<string, unknown>): Promise<{ modelServer: http.Server; port: number }> {
+  const modelServer = http.createServer((request, response) => {
+    request.on('data', () => undefined);
+    request.on('end', () => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }], usage: { total_tokens: 12 } }));
+    });
+  });
+  await new Promise<void>((resolve) => modelServer.listen(0, '127.0.0.1', () => resolve()));
+  return { modelServer, port: (modelServer.address() as AddressInfo).port };
+}
+
 async function waitForPhase(taskId: string, phases: string[], timeoutMs = 45_000): Promise<{ task: { phase: string; lastError?: string } }> {
   const started = Date.now();
   let last: { task: { phase: string; lastError?: string } } | null = null;
@@ -104,21 +116,6 @@ describe('API integration', () => {
   }, 120_000);
 
   it('routes through the decision model when one is configured', async () => {
-    const startMockModel = async (decision: Record<string, unknown>) => {
-      const modelServer = http.createServer((request, response) => {
-        let body = '';
-        request.on('data', (chunk: Buffer) => {
-          body += chunk.toString();
-        });
-        request.on('end', () => {
-          response.writeHead(200, { 'content-type': 'application/json' });
-          response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(decision) } }], usage: { total_tokens: 12 } }));
-        });
-      });
-      await new Promise<void>((resolve) => modelServer.listen(0, '127.0.0.1', () => resolve()));
-      return { modelServer, port: (modelServer.address() as AddressInfo).port };
-    };
-
     const valid = await startMockModel({ tier: 'heavy', runtime: 'mock', thinking: 'high', splitPlanBuild: true, aiReview: true, reason: '模型认为需要深度执行' });
     try {
       await api('POST', '/api/providers', {
@@ -170,6 +167,40 @@ describe('API integration', () => {
       await api('PATCH', '/api/settings', { routerMode: 'heuristic' });
       const providers = await api<{ id: string; name: string }[]>('GET', '/api/providers');
       for (const provider of providers.filter((item) => item.name === 'Mock model')) {
+        await api('DELETE', `/api/providers/${provider.id}`);
+      }
+    }
+  }, 90_000);
+
+  it('lets the model plan Chief topics and assign agents', async () => {
+    const model = await startMockModel({
+      tasks: [
+        { title: '模型拆分任务 A', spec: '模型给出的规格 A', agent: '前端工程师' },
+        { title: '模型拆分任务 B', spec: '', agent: '不存在的 Agent' },
+      ],
+    });
+    try {
+      await api('POST', '/api/providers', {
+        name: 'Chief mock',
+        baseUrl: `http://127.0.0.1:${model.port}/v1`,
+        model: 'mock-model',
+        apiKey: 'test-key',
+      });
+      const topics = await api<{ id: string }[]>('GET', '/api/topics');
+      const reply = await api<{ created: { title: string; agentId: string | null; createdBy: string }[]; messages: unknown[] }>(
+        'POST',
+        '/api/chief/messages',
+        { topicId: topics[0]!.id, text: '把站点做成支持评论与搜索的博客' },
+      );
+      expect(reply.created.length).toBe(2);
+      expect(reply.created[0]!.title).toBe('模型拆分任务 A');
+      expect(reply.created[0]!.createdBy).toBe('chief');
+      expect(reply.created[1]!.title).toBe('模型拆分任务 B');
+      expect(reply.created[1]!.agentId).toBeTruthy();
+    } finally {
+      model.modelServer.close();
+      const providers = await api<{ id: string; name: string }[]>('GET', '/api/providers');
+      for (const provider of providers.filter((item) => item.name === 'Chief mock')) {
         await api('DELETE', `/api/providers/${provider.id}`);
       }
     }

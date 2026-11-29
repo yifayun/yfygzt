@@ -101,6 +101,12 @@ interface Host {
 
 设置 `routerMode: llm` 且存在可用 Provider 时，会把任务摘要、项目规模、机器能力与规则建议交给模型做一次分类（输出 JSON）；`applyLlmDecision` 只接受白名单内的执行器与合法档位，超时/非法结果回退规则并标记 `llm-failed`。路由结果与信号条会随任务持久化，任务页可回看「为什么这样选」。
 
+## Chief 与复审
+
+`POST /api/chief/messages` 是编排对话的入口：命中「启动/确认/合并 #N」之类指令时直接驱动编排器；否则把目标拆成任务。配置了 Provider 时先让模型按 Agent 名单拆解（8s 超时，失败回退规则拆分器），两种路径产出的任务卡片一致。
+
+独立复审（`POST /api/tasks/:id/review`）在同一闸门内跑一个评审人：有 Provider 且评审人 runtime 为 `api:openai` 时用模型评审，否则用确定性规则评审；结果写成 `verification` 产物（带 verdict、来源、评审人），任务页可切版本回看。
+
 ## MCP 服务
 
 应用在同一进程里注册了一个无状态 MCP 端点（`POST /mcp`，Bearer 令牌，JSON-RPC 2.0）：
