@@ -5,6 +5,7 @@ import type {
   Artifact,
   ChangeFile,
   ChangesMeta,
+  Connection,
   Machine,
   MachineCapabilities,
   Message,
@@ -301,6 +302,57 @@ export class Repo {
   deleteProvider(id: string): void {
     this.db.run('DELETE FROM providers WHERE id = ?', [id]);
     this.db.run('UPDATE agents SET provider_id = NULL WHERE provider_id = ?', [id]);
+  }
+
+  // ---------- connections (outbound MCP) ----------
+
+  listConnections(): Connection[] {
+    return this.db.all<Row>('SELECT * FROM connections ORDER BY created_at').map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      url: String(row.url),
+      enabled: Boolean(row.enabled),
+      hasToken: Boolean(row.token_cipher),
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  getConnection(id: string): Connection | null {
+    return this.listConnections().find((connection) => connection.id === id) ?? null;
+  }
+
+  getConnectionSecret(id: string): string | null {
+    const row = this.db.get<{ token_cipher: string | null }>('SELECT token_cipher FROM connections WHERE id = ?', [id]);
+    return row?.token_cipher ?? null;
+  }
+
+  createConnection(input: { name: string; url: string; tokenCipher: string | null }): Connection {
+    const id = `conn_${nanoid(10)}`;
+    this.db.run('INSERT INTO connections (id, name, url, token_cipher, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)', [
+      id,
+      input.name,
+      input.url,
+      input.tokenCipher,
+      now(),
+    ]);
+    return this.getConnection(id)!;
+  }
+
+  updateConnection(id: string, patch: { name?: string; url?: string; tokenCipher?: string | null; enabled?: boolean }): Connection {
+    const current = this.getConnection(id);
+    if (!current) throw new Error('连接不存在');
+    this.db.run('UPDATE connections SET name = ?, url = ?, token_cipher = ?, enabled = ? WHERE id = ?', [
+      patch.name ?? current.name,
+      patch.url ?? current.url,
+      patch.tokenCipher === undefined ? this.getConnectionSecret(id) : patch.tokenCipher,
+      (patch.enabled ?? current.enabled) ? 1 : 0,
+      id,
+    ]);
+    return this.getConnection(id)!;
+  }
+
+  deleteConnection(id: string): void {
+    this.db.run('DELETE FROM connections WHERE id = ?', [id]);
   }
 
   // ---------- machines ----------

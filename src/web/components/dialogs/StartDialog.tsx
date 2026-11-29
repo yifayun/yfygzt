@@ -10,12 +10,33 @@ import { reasonText, runtimeLabel, signalLabel } from '../../lib/labels';
 import { Avatar, Badge, Button, Dialog, DialogContent, Field, Select, Spinner, cn } from '../ui';
 import { toast } from 'sonner';
 
-const RUNTIMES = [
-  { value: 'mock', executor: 'mock' as const, runtime: 'mock' as const, label: '内置模拟器' },
-  { value: 'cli:claude', executor: 'cli' as const, runtime: 'cli:claude' as const, label: 'Claude Code' },
-  { value: 'cli:codex', executor: 'cli' as const, runtime: 'cli:codex' as const, label: 'Codex' },
-  { value: 'api:openai', executor: 'api' as const, runtime: 'api:openai' as const, label: 'API 模型' },
-];
+import { orderRuntimes, presetById, runtimeName } from '../../../shared/runtimes';
+
+interface RuntimeOption {
+  value: string;
+  executor: 'mock' | 'cli' | 'api';
+  runtime: string;
+  label: string;
+  experimental?: boolean;
+}
+
+function runtimeOptions(detected: Record<string, string>, verified: string[], providerCount: number): RuntimeOption[] {
+  const options: RuntimeOption[] = [
+    { value: 'mock', executor: 'mock', runtime: 'mock', label: runtimeName('mock') },
+  ];
+  for (const id of orderRuntimes(Object.keys(detected))) {
+    const preset = presetById(id);
+    options.push({
+      value: id,
+      executor: 'cli',
+      runtime: id,
+      label: `${runtimeName(id)}${verified.includes(id) ? '' : '（未验证）'}`,
+      experimental: preset?.experimental,
+    });
+  }
+  if (providerCount > 0) options.push({ value: 'api:openai', executor: 'api', runtime: 'api:openai', label: runtimeName('api:openai') });
+  return options;
+}
 
 export function StartDialog({
   task,
@@ -52,6 +73,12 @@ export function StartDialog({
 
   const agents = data?.agents ?? [];
   const machines = data?.machines ?? [];
+  const activeMachine = machines.find((machine) => machine.id === (machineId ?? task?.machineId)) ?? machines[0] ?? null;
+  const RUNTIMES = runtimeOptions(
+    activeMachine?.capabilities.runtimes ?? {},
+    activeMachine?.capabilities.verifiedRuntimes ?? [],
+    (data?.providers ?? []).filter((provider) => provider.hasKey).length,
+  );
   const current = route ?? task?.route ?? null;
   const chosenRuntime = useMemo(() => RUNTIMES.find((item) => item.value === current?.runtime) ?? RUNTIMES[0]!, [current?.runtime]);
 

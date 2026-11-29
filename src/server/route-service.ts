@@ -7,6 +7,7 @@ import {
   type RouterAvailability,
   type RouterMachine,
 } from '../shared/router';
+import { orderRuntimes } from '../shared/runtimes';
 import { truncate } from '../shared/utils';
 import type { Repo } from '../db/repo';
 import type { SecretCodec } from './crypto';
@@ -50,15 +51,17 @@ export class RouteService {
   }
 
   availability(machine: Machine): RouterAvailability {
-    const claude = Boolean(machine.capabilities.claudeVerified);
-    const codex = Boolean(machine.capabilities.codexVerified);
+    const detected = Object.keys(machine.capabilities.runtimes ?? {});
+    const verified = machine.capabilities.verifiedRuntimes ?? [];
+    const cliRuntimes = orderRuntimes(verified.filter((id) => detected.includes(id)));
     const providers = this.repo.listProviders().filter((provider) => provider.hasKey);
     return {
       mock: true,
-      claude,
-      codex,
+      claude: cliRuntimes.includes('cli:claude'),
+      codex: cliRuntimes.includes('cli:codex'),
       api: providers.length > 0,
       providerCount: providers.length,
+      cliRuntimes,
     };
   }
 
@@ -71,6 +74,7 @@ export class RouteService {
       codex: Boolean(machine.capabilities.codexVerified),
       detectedClaude: Boolean(machine.capabilities.claude),
       detectedCodex: Boolean(machine.capabilities.codex),
+      cliRuntimes: orderRuntimes(Object.keys(machine.capabilities.runtimes ?? {})),
       concurrency: machine.concurrency,
     };
   }

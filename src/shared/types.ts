@@ -15,7 +15,8 @@ export type Gate = 'plan' | 'changes';
 
 export type ExecutorKind = 'mock' | 'cli' | 'api';
 
-export type RuntimeId = 'mock' | 'cli:claude' | 'cli:codex' | 'api:openai';
+/** `mock` | `api:openai` | `cli:<preset>` — see shared/runtimes.ts. */
+export type RuntimeId = string;
 
 export type ThinkingLevel = 'low' | 'medium' | 'high';
 
@@ -76,6 +77,10 @@ export interface MachineCapabilities {
   codex?: string;
   claudeVerified?: boolean;
   codexVerified?: boolean;
+  /** Detected CLI runtimes: runtime id → executable path. */
+  runtimes?: Record<string, string>;
+  /** Runtimes that answered the verification prompt. */
+  verifiedRuntimes?: string[];
   diskFreeGb?: number;
   workRootWritable?: boolean;
   gitVersion?: string;
@@ -125,6 +130,16 @@ export interface Provider {
   baseUrl: string;
   model: string;
   hasKey: boolean;
+  createdAt: number;
+}
+
+/** Outbound MCP server an agent can call tools on. */
+export interface Connection {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  hasToken: boolean;
   createdAt: number;
 }
 
@@ -284,6 +299,7 @@ export interface Bootstrap {
   machines: Machine[];
   projects: Project[];
   providers: Provider[];
+  connections: Connection[];
   topics: Topic[];
   tags: Tag[];
   settings: AppSettings;

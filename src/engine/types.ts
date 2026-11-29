@@ -33,6 +33,12 @@ export interface Runner {
   run(context: RunContext): Promise<EngineResult>;
 }
 
+/** Optional external tool source (MCP connections) for the API executor. */
+export interface Toolbox {
+  tools: { type: 'function'; function: { name: string; description: string; parameters: Record<string, unknown> } }[];
+  call: (name: string, args: Record<string, unknown>) => Promise<string>;
+}
+
 export class EngineError extends Error {
   constructor(
     message: string,

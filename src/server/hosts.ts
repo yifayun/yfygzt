@@ -5,6 +5,7 @@ import type { Host } from '../host/types';
 import { HostError } from '../host/types';
 import { LocalHost } from '../host/local';
 import { SshHost, TrustRequiredError } from '../host/ssh';
+import { RUNTIME_PRESETS, buildRuntimeArgv, orderRuntimes, presetById, runtimeName } from '../shared/runtimes';
 import type { SecretCodec } from './crypto';
 import type { EventBus } from './events';
 
@@ -112,6 +113,18 @@ export class HostRegistry {
     });
 
     try {
+      const detected = await detectCliRuntimes(host);
+      capabilities = {
+        ...capabilities,
+        runtimes: detected,
+        claude: detected['cli:claude'],
+        codex: detected['cli:codex'],
+      };
+    } catch {
+      capabilities.runtimes = {};
+    }
+
+    try {
       const dir = machine.workRoot;
       await host.mkdirp(dir);
       const probeFile = host.join(dir, '.yfy-probe');
@@ -130,22 +143,23 @@ export class HostRegistry {
       steps.push({ key: 'write', ok: false, detail: `工作目录不可写：${String(error)}` });
     }
 
+    const runtimeIds = Object.keys(capabilities.runtimes ?? {});
     steps.push({
       key: 'cli',
-      ok: Boolean(capabilities.claude || capabilities.codex),
-      detail: capabilities.claude
-        ? `Claude Code 可用`
-        : capabilities.codex
-          ? `Codex 可用`
-          : '未检测到 CLI Agent（仍可用 API 或模拟执行器）',
+      ok: runtimeIds.length > 0,
+      detail: runtimeIds.length
+        ? `检测到 ${runtimeIds.length} 个 CLI：${runtimeIds.map((id) => runtimeName(id)).join('、')}`
+        : '未检测到 CLI Agent（仍可用 API 或模拟执行器）',
     });
 
     const ok = steps.every((step) => step.ok || step.key === 'cli');
     const detail = ok ? '连接正常' : '部分检查未通过';
+    const verifiedRuntimes = machine.capabilities.verifiedRuntimes ?? [];
     const merged: MachineCapabilities = {
       ...capabilities,
-      claudeVerified: machine.capabilities.claudeVerified,
-      codexVerified: machine.capabilities.codexVerified,
+      verifiedRuntimes,
+      claudeVerified: verifiedRuntimes.includes('cli:claude'),
+      codexVerified: verifiedRuntimes.includes('cli:codex'),
     };
     const updated = this.repo.updateMachine(machineId, {
       capabilities: merged,
@@ -158,14 +172,14 @@ export class HostRegistry {
   }
 
   /** Verifies a CLI agent by asking it a one-word question. */
-  async verifyCli(machineId: string, runtime: 'claude' | 'codex'): Promise<{ ok: boolean; detail: string }> {
+  async verifyCli(machineId: string, runtime: string): Promise<{ ok: boolean; detail: string }> {
     const machine = this.repo.getMachine(machineId);
     if (!machine) throw new HostError('机器不存在');
+    const preset = presetById(runtime);
+    if (!preset) throw new HostError(`未知的 CLI 执行器：${runtime}`);
     const host = await this.get(machineId);
-    // Prompts go through stdin: positional prompts are split by the Windows
-    // .cmd shims and rejected by CLI argument parsers.
-    const argv = runtime === 'claude' ? ['claude', '-p', '--output-format', 'text'] : ['codex', 'exec', '--skip-git-repo-check'];
     const prompt = 'Reply with the single word: OK';
+    const argv = buildRuntimeArgv(preset, prompt, null);
     const result = await (async () => {
       try {
         const handle = await host.spawn(argv, {});
@@ -175,7 +189,7 @@ export class HostRegistry {
           if (stream === 'stdout') stdout += chunk;
           else stderr += chunk;
         });
-        handle.write(prompt);
+        if (preset.promptMode === 'stdin') handle.write(prompt);
         handle.end();
         const timeout = new Promise<{ code: number }>((resolve) => {
           setTimeout(() => {
@@ -191,24 +205,29 @@ export class HostRegistry {
       }
     })();
     const ok = result.code === 0 && /ok/i.test(result.stdout);
+    const verified = new Set(machine.capabilities.verifiedRuntimes ?? []);
+    if (ok) verified.add(runtime);
+    else verified.delete(runtime);
+    const verifiedRuntimes = [...verified];
     const capabilities: MachineCapabilities = {
       ...machine.capabilities,
-      ...(runtime === 'claude' ? { claudeVerified: ok } : { codexVerified: ok }),
+      verifiedRuntimes,
+      claudeVerified: verifiedRuntimes.includes('cli:claude'),
+      codexVerified: verifiedRuntimes.includes('cli:codex'),
     };
+    const label = runtimeName(runtime);
     this.repo.updateMachine(machineId, {
       capabilities,
       status: ok ? 'online' : machine.status,
-      statusDetail: ok ? `${runtime} 已验证` : `${runtime} 验证失败`,
+      statusDetail: ok ? `${label} 已验证` : `${label} 验证失败`,
     });
     this.bus.publish({
       type: 'machine.status',
-      payload: { machineId, status: ok ? 'online' : machine.status, detail: ok ? `${runtime} 已验证` : `${runtime} 验证失败`, capabilities },
+      payload: { machineId, status: ok ? 'online' : machine.status, detail: ok ? `${label} 已验证` : `${label} 验证失败`, capabilities },
     });
     return {
       ok,
-      detail: ok
-        ? `${runtime} 可用`
-        : (result.stderr || result.stdout || '验证失败').trim().slice(0, 500),
+      detail: ok ? `${label} 可用` : (result.stderr || result.stdout || '验证失败').trim().slice(0, 500),
     };
   }
 
@@ -249,4 +268,32 @@ export class HostRegistry {
     }
     this.hosts.clear();
   }
+}
+
+/** Finds every supported CLI agent on the machine (one shell call per binary). */
+async function detectCliRuntimes(host: Host): Promise<Record<string, string>> {
+  if (host.kind === 'local') {
+    const isWindows = process.platform === 'win32';
+    const results = await Promise.all(
+      RUNTIME_PRESETS.map(async (preset) => {
+        const command = isWindows ? `where ${preset.binary}` : `command -v ${preset.binary}`;
+        const result = await host.execShell(command).catch(() => null);
+        if (!result || result.code !== 0) return null;
+        const first = result.stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+        return first ? ([preset.id, first] as [string, string]) : null;
+      }),
+    );
+    return Object.fromEntries(results.filter((item): item is [string, string] => Boolean(item)));
+  }
+  const script = RUNTIME_PRESETS.map(
+    (preset) => `p=$(command -v ${preset.binary} 2>/dev/null) && echo "${preset.id}=$p"`,
+  ).join('; ');
+  const result = await host.execShell(script).catch(() => null);
+  const detected: Record<string, string> = {};
+  if (!result) return detected;
+  for (const line of result.stdout.split(/\r?\n/)) {
+    const index = line.indexOf('=');
+    if (index > 0) detected[line.slice(0, index)] = line.slice(index + 1);
+  }
+  return detected;
 }

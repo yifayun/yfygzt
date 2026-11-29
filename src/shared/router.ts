@@ -1,4 +1,5 @@
 import type { Route, RouteSignal, RuntimeId, Tier, ThinkingLevel } from './types';
+import { isValidModelForRuntime } from './runtimes';
 
 export interface RouterAvailability {
   mock: boolean;
@@ -6,6 +7,8 @@ export interface RouterAvailability {
   codex: boolean;
   api: boolean;
   providerCount: number;
+  /** Detected CLI runtime ids, ordered by preference. */
+  cliRuntimes?: string[];
 }
 
 export interface RouterMachine {
@@ -16,6 +19,8 @@ export interface RouterMachine {
   codex: boolean;
   detectedClaude?: boolean;
   detectedCodex?: boolean;
+  /** CLI runtimes detected on this machine (verified or not). */
+  cliRuntimes?: string[];
   concurrency: number;
 }
 
@@ -194,10 +199,20 @@ export function decideRoute(input: RouteInput): RouteDecision {
 function decideRouteBase(input: RouteInput): RouteDecision {
   const { score, tier, signals } = scoreTask(input);
   const machine = input.machine;
-  const localClaude = input.available.claude && (machine ? machine.claude : true);
-  const localCodex = input.available.codex && (machine ? machine.codex : true);
+  const machineCli =
+    machine?.cliRuntimes ??
+    [
+      ...(machine?.claude || machine?.detectedClaude ? ['cli:claude'] : []),
+      ...(machine?.codex || machine?.detectedCodex ? ['cli:codex'] : []),
+    ];
+  const usableCli =
+    input.available.cliRuntimes ??
+    [
+      ...(machine ? (machine.claude && input.available.claude ? ['cli:claude'] : []) : input.available.claude ? ['cli:claude'] : []),
+      ...(machine ? (machine.codex && input.available.codex ? ['cli:codex'] : []) : input.available.codex ? ['cli:codex'] : []),
+    ];
   const apiReady = input.available.api && input.available.providerCount > 0;
-  const remoteWithoutCli = machine?.kind === 'ssh' && !machine.claude && !machine.codex;
+  const remoteWithoutCli = machine?.kind === 'ssh' && machineCli.length === 0;
 
   const base = {
     tier,
@@ -208,7 +223,7 @@ function decideRouteBase(input: RouteInput): RouteDecision {
     model: null as string | null,
   };
 
-  if (!input.available.mock && !localClaude && !localCodex && !apiReady) {
+  if (!input.available.mock && usableCli.length === 0 && !apiReady) {
     return {
       ...base,
       executor: 'mock',
@@ -220,8 +235,8 @@ function decideRouteBase(input: RouteInput): RouteDecision {
     };
   }
 
-  const detectedUnverified = Boolean(machine && (machine.detectedClaude || machine.detectedCodex));
-  if (detectedUnverified && !localClaude && !localCodex && !apiReady) {
+  const detectedUnverified = machineCli.length > 0 && usableCli.length === 0;
+  if (detectedUnverified && !apiReady) {
     return {
       ...base,
       executor: 'mock',
@@ -233,8 +248,8 @@ function decideRouteBase(input: RouteInput): RouteDecision {
     };
   }
 
-  const preferCli = localClaude || localCodex;
-  const cliRuntime = localClaude ? 'cli:claude' : 'cli:codex';
+  const preferCli = usableCli.length > 0;
+  const cliRuntime = usableCli[0] ?? 'cli:claude';
 
   if (remoteWithoutCli) {
     if (apiReady) {
@@ -375,13 +390,7 @@ export interface LlmDecision {
   reason?: string;
 }
 
-function validModel(runtime: RuntimeId, model: string | undefined): string | null {
-  if (!model) return null;
-  const value = model.trim();
-  if (runtime === 'cli:claude') return /^(haiku|sonnet|opus)(-[\w.]+)?$/i.test(value) ? value.toLowerCase() : null;
-  if (runtime === 'cli:codex') return /^[A-Za-z0-9][A-Za-z0-9._-]{1,40}$/.test(value) ? value : null;
-  return null;
-}
+
 
 const TIERS: Tier[] = ['light', 'standard', 'heavy'];
 const THINKING: ThinkingLevel[] = ['low', 'medium', 'high'];
@@ -398,7 +407,8 @@ export function applyLlmDecision(base: Route, decision: LlmDecision, allowedRunt
   }
   const tier = TIERS.includes(decision.tier as Tier) ? (decision.tier as Tier) : base.tier;
   const thinking = THINKING.includes(decision.thinking as ThinkingLevel) ? (decision.thinking as ThinkingLevel) : base.thinking;
-  const model = validModel(runtime, decision.model) ?? base.model;
+  const decisionModel = decision.model?.trim();
+  const model = decisionModel && isValidModelForRuntime(runtime, decisionModel) ? decisionModel : base.model;
   return {
     ...base,
     tier,

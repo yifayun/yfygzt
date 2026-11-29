@@ -250,6 +250,84 @@ describe('API integration', () => {
     }
   }, 120_000);
 
+  it('lets the API executor call tools on an outbound MCP connection', async () => {
+    const mcpConfig = await api<{ token: string; url: string }>('GET', '/api/mcp');
+    const connection = await api<{ id: string }>('POST', '/api/connections', {
+      name: 'Self',
+      url: mcpConfig.url,
+      token: mcpConfig.token,
+    });
+
+    let calls = 0;
+    const model = http.createServer((request, response) => {
+      request.on('data', () => undefined);
+      request.on('end', () => {
+        calls += 1;
+        const message =
+          calls === 1
+            ? {
+                content: '',
+                tool_calls: [
+                  {
+                    id: 'call_mcp',
+                    type: 'function',
+                    function: {
+                      name: 'mcp__self__task_create',
+                      arguments: JSON.stringify({ title: '由 MCP 工具创建的任务', spec: '来自出站 MCP 连接' }),
+                    },
+                  },
+                ],
+              }
+            : { content: '# 计划\n\n通过 MCP 创建了任务。' };
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ choices: [{ message }], usage: { total_tokens: 15 } }));
+      });
+    });
+    await new Promise<void>((resolve) => model.listen(0, '127.0.0.1', () => resolve()));
+    const port = (model.address() as AddressInfo).port;
+    try {
+      const provider = await api<{ id: string }>('POST', '/api/providers', {
+        name: 'MCP E2E',
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        model: 'mock',
+        apiKey: 'test-key',
+      });
+      const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+      const task = await api<{ id: string }>('POST', '/api/tasks', {
+        projectId: bootstrap.projects[0]!.id,
+        title: 'API 执行器通过 MCP 建任务',
+        spec: '验证出站 MCP 工具调用。',
+      });
+      const route = {
+        tier: 'light',
+        executor: 'api',
+        runtime: 'api:openai',
+        model: 'mock',
+        thinking: 'low',
+        splitPlanBuild: false,
+        aiReview: false,
+        reason: 'MCP E2E',
+        reasonCode: 'user-override',
+        signals: [],
+        score: 10,
+        decidedBy: 'user',
+      };
+      await api('POST', `/api/tasks/${task.id}/start`, { mode: 'plan', route });
+      const result = await waitForPhase(task.id, ['confirm'], 60_000);
+      expect(result.task.phase).toBe('confirm');
+      const tasks = await api<{ id: string; title: string }[]>('GET', '/api/tasks');
+      const created = tasks.find((item) => item.title === '由 MCP 工具创建的任务');
+      expect(created).toBeTruthy();
+      expect(calls).toBeGreaterThanOrEqual(2);
+      if (created) await api('DELETE', `/api/tasks/${created.id}`);
+      await api('DELETE', `/api/tasks/${task.id}`);
+      await api('DELETE', `/api/providers/${provider.id}`);
+    } finally {
+      model.close();
+      await api('DELETE', `/api/connections/${connection.id}`);
+    }
+  }, 120_000);
+
   it('lets the model plan Chief topics and assign agents', async () => {
     const model = await startMockModel({
       tasks: [

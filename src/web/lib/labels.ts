@@ -1,18 +1,8 @@
-import type { RuntimeId } from '../../shared/types';
+import { runtimeName } from '../../shared/runtimes';
 import type { RouteReasonCode } from '../../shared/router';
 
-export function runtimeLabel(runtime: RuntimeId | string | null | undefined): string {
-  switch (runtime) {
-    case 'cli:claude':
-      return 'Claude Code';
-    case 'cli:codex':
-      return 'Codex';
-    case 'api:openai':
-      return 'API 模型';
-    case 'mock':
-    default:
-      return '内置模拟器';
-  }
+export function runtimeLabel(runtime: string | null | undefined): string {
+  return runtimeName(runtime ?? 'mock');
 }
 
 export function reasonText(code: RouteReasonCode | string | undefined, language: string): string {

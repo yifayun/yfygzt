@@ -5,6 +5,7 @@ import { useBootstrap, useDeleteMachine, useProbeMachine, useVerifyCli } from '.
 import { useT } from '../i18n';
 import { Badge, Button, EmptyState, IconButton, Spinner, Tip, cn } from '../components/ui';
 import { MachineDialog } from '../components/dialogs/MachineDialog';
+import { runtimeName } from '../../shared/runtimes';
 import { toast } from 'sonner';
 
 const STATUS_TONE: Record<Machine['status'], { dot: string; tone: 'success' | 'danger' | 'waiting' | 'neutral' }> = {
@@ -116,12 +117,24 @@ export function MachinesPage() {
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
                     <Chip ok={Boolean(caps.git)} label={`git ${caps.gitVersion?.replace('git version ', '') ?? ''}`} />
                     <Chip ok={Boolean(caps.node)} label={`node ${caps.node ?? ''}`} />
-                    <Chip ok={Boolean(caps.claude)} label="Claude Code" verified={caps.claudeVerified} onVerify={() => verify.mutate({ id: machine.id, runtime: 'claude' }, {
-                      onSuccess: (result) => (result.ok ? toast.success(result.detail) : toast.error(result.detail)),
-                    })} />
-                    <Chip ok={Boolean(caps.codex)} label="Codex" verified={caps.codexVerified} onVerify={() => verify.mutate({ id: machine.id, runtime: 'codex' }, {
-                      onSuccess: (result) => (result.ok ? toast.success(result.detail) : toast.error(result.detail)),
-                    })} />
+                    {Object.keys(caps.runtimes ?? {}).slice(0, 6).map((runtimeId) => (
+                      <Chip
+                        key={runtimeId}
+                        ok
+                        label={runtimeName(runtimeId)}
+                        verified={(caps.verifiedRuntimes ?? []).includes(runtimeId)}
+                        onVerify={() =>
+                          verify.mutate(
+                            { id: machine.id, runtime: runtimeId },
+                            { onSuccess: (result) => (result.ok ? toast.success(result.detail) : toast.error(result.detail)) },
+                          )
+                        }
+                      />
+                    ))}
+                    {Object.keys(caps.runtimes ?? {}).length > 6 ? (
+                      <span className="rounded border border-line px-1.5 py-[1px] text-faint">+{Object.keys(caps.runtimes ?? {}).length - 6}</span>
+                    ) : null}
+                    {!Object.keys(caps.runtimes ?? {}).length ? <span className="text-faint">未检测到 CLI</span> : null}
                     {caps.diskFreeGb ? (
                       <span className="inline-flex items-center gap-1 rounded border border-line px-1.5 py-[1px] text-faint">
                         <HardDrive className="h-2.5 w-2.5" />

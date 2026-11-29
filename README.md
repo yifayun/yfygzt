@@ -4,7 +4,7 @@
 
 - 桌面应用（Windows，可选安装目录）与浏览器两种形态，同一个内嵌服务
 - 工作区既可以在本机，也可以**通过 SSH 连到服务器**（仓库、worktree、执行全部在远端）
-- 三层执行器：内置模拟器 / 真实 CLI（Claude Code、Codex）/ OpenAI 兼容 API
+- 执行器注册表：内置模拟器 / OpenAI 兼容 API / 24 个 CLI 预设（Claude Code、Codex、Gemini、Qwen、Cursor、Copilot、OpenCode、Grok、Devin、Droid、Cline、Amp、Kiro、Auggie、ZCode、fx、Muse、DSH 等），自动探测 + 手动验证
 - 智能路由：按任务复杂度与机器能力选择执行器、思考档位，并给出可解释的理由
 - 独立 AI 复审：在计划/变更闸门前由另一个 Agent 先挑问题，结论与发现可版本回看
 - 内置 MCP 服务：Claude Code、Cursor 等外部客户端可以直接读写看板、启动任务
@@ -97,7 +97,9 @@
 ![启动任务](docs/screenshots/workspace-light.png)
 
 
-## MCP 接入
+## MCP
+
+### 服务端（入站）
 
 应用内置一个 MCP 服务（Streamable HTTP，协议版本 2025-06-18），外部 Coding Agent 可以直接读写看板：
 
@@ -125,12 +127,28 @@
 ```
 
 
+### 连接（出站）
+
+内置 / API 执行器也可以反过来调用外部 MCP 服务的工具：在「设置 → MCP 连接（出站）」添加名称、地址与令牌，测试通过后，该服务暴露的工具会以 `mcp__<连接名>__<工具名>` 注入模型工具列表，调用结果回传给模型。
+
+已用应用自身的 `/mcp` 端点做过端到端验证：假模型调用 `mcp__self__task_create` 后，看板真的多出一个任务。
+
+## 支持的 CLI
+
+执行器注册表内置以下预设（自动探测可执行文件，找不到即视为不可用）：
+
+Built-in (pi)、Claude Code、Codex、Grok Build、Cursor、Antigravity、Devin、GitHub Copilot、Gemini CLI、omp、OpenCode、Qwen Code、Droid、Cline、DeepSeek Harness、Hermes Agent、Qoder CLI、OpenClaw、Amp、Kiro CLI、Auggie、ZCode、fx、Muse Code、DeepSeek CLI。
+
+- 已验证：Claude Code 真实跑通（规划 42s、构建 30s、真实 diff）
+- Codex：已安装，但本机配置的上游代理返回 502，应用内验证会原样显示该错误
+- 其余预设按统一的 `-p {prompt}` / stdin 约定接入，标为实验性；参数不一致时调整预设即可，无需改引擎
+
 ## 执行器
 
 | 执行器 | 是否需要 Key | 行为 |
 | --- | --- | --- |
 | 内置模拟器 | 不需要 | 按任务脚本真实写文件，因此 diff / 分支 / 合并都是真的；用于无 Key 环境验证完整闭环 |
-| Claude Code / Codex | 需要本机或远端已登录 | 在 worktree 中启动 CLI，流式解析 NDJSON 事件；支持中止、超时、错误透传 |
+| 任意 CLI（注册表） | 需要本机或远端已安装并登录 | 按预设模板启动，统一解析 JSONL 或纯文本；支持中止、超时、错误透传；模板可调整 |
 | 模型选择 | — | Claude Code 按档位自动选 `haiku` / `sonnet` / `opus`；Agent 可覆盖模型；决策模型可在白名单内指定；Codex 使用其自身配置模型，也可由 Agent 指定；API 使用 Provider 的模型 |
 | OpenAI 兼容 API | 需要 Provider | 自身实现工具循环（读写文件、执行命令），Key 只存本机并用系统密钥（DPAPI）加密 |
 

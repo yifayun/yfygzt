@@ -8,6 +8,7 @@ import type {
   ChangesMeta,
   Machine,
   Message,
+  Connection,
   Notification,
   Project,
   Provider,
@@ -244,7 +245,7 @@ export function useTrustMachine() {
 export function useVerifyCli() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: ({ id, runtime }: { id: string; runtime: 'claude' | 'codex' }) =>
+    mutationFn: ({ id, runtime }: { id: string; runtime: string }) =>
       api.post<{ ok: boolean; detail: string }>(`/api/machines/${id}/verify`, { runtime }),
     onSuccess: () => invalidate(['bootstrap']),
   });
@@ -373,6 +374,29 @@ export function useRotateMcp() {
   return useMutation({
     mutationFn: () => api.post<{ token: string }>('/api/mcp/rotate', {}),
     onSuccess: () => invalidate(['mcp']),
+  });
+}
+
+export function useCreateConnection() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { name: string; url: string; token?: string }) => api.post<Connection>('/api/connections', body),
+    onSuccess: () => invalidate(['bootstrap'], ['connections']),
+  });
+}
+
+export function useDeleteConnection() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/connections/${id}`),
+    onSuccess: () => invalidate(['bootstrap'], ['connections']),
+  });
+}
+
+export function useTestConnection() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      api.post<{ ok: boolean; tools: { name: string; description: string }[] }>(`/api/connections/${id}/test`, {}),
   });
 }
 

@@ -1,57 +1,55 @@
 import { truncate } from '../shared/utils';
+import { buildRuntimeArgv, presetById, runtimeName, type RuntimePreset } from '../shared/runtimes';
 import type { EngineResult, RunContext, Runner } from './types';
 import { EngineError } from './types';
 
-interface CliConfig {
-  binary: 'claude' | 'codex';
-  buildArgs: string[];
-}
-
-const CLI_CONFIGS: Record<'cli:claude' | 'cli:codex', CliConfig> = {
-  'cli:claude': {
-    binary: 'claude',
-    buildArgs: ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits'],
-  },
-  'cli:codex': {
-    binary: 'codex',
-    buildArgs: ['exec', '--json', '--skip-git-repo-check', '-s', 'workspace-write'],
-  },
-};
-
-/** Drives a real coding CLI (Claude Code / Codex) inside the task worktree. */
+/**
+ * Drives any supported coding CLI inside the task worktree. Command lines come
+ * from the shared runtime presets, so adding a CLI is a data change.
+ */
 export class CliRunner implements Runner {
   readonly id: string;
+  private readonly preset: RuntimePreset;
 
-  constructor(private readonly runtime: 'cli:claude' | 'cli:codex') {
+  constructor(runtime: string) {
+    const preset = presetById(runtime);
+    if (!preset) throw new EngineError(`未知的 CLI 执行器：${runtime}`);
+    this.preset = preset;
     this.id = runtime;
   }
 
   async run(context: RunContext): Promise<EngineResult> {
-    const config = CLI_CONFIGS[this.runtime];
+    const preset = this.preset;
     const prompt = buildPrompt(context);
     const model = context.route.model ?? context.agent?.model ?? null;
-    const argv =
-      this.runtime === 'cli:claude'
-        ? ['claude', '-p', ...(model ? ['--model', model] : []), ...config.buildArgs.slice(1)]
-        : ['codex', 'exec', ...(model ? ['-m', model] : []), ...config.buildArgs.slice(1)];
-    context.emit('thinking', { text: `在 ${context.machine.name} 上启动 ${config.binary}…` });
+    const argv = buildRuntimeArgv(preset, prompt, model);
+    context.emit('thinking', { text: `在 ${context.machine.name} 上启动 ${runtimeName(preset.id)}…` });
 
     const handle = await context.host.spawn(argv, { cwd: context.worktree });
-    // Prompts go through stdin: they are long, multilingual and would be
-    // mangled by Windows command-line quoting.
-    handle.write(prompt);
-    handle.end();
+    if (preset.promptMode === 'stdin') {
+      // Prompts go through stdin: they are long, multilingual and would be
+      // mangled by Windows command-line quoting.
+      handle.write(prompt);
+      handle.end();
+    }
+
     let buffer = '';
+    let stdoutAll = '';
     let assistantText = '';
     let finalText = '';
     let tokens = 0;
     let steps = 0;
     const errors: string[] = [];
+    const isJsonLines = preset.parser === 'claude-json' || preset.parser === 'codex-json';
 
     handle.onData(({ stream, chunk }) => {
       if (stream === 'stderr') {
         const clean = stripAnsi(chunk).trim();
         if (clean) errors.push(clean);
+        return;
+      }
+      if (!isJsonLines) {
+        stdoutAll += chunk;
         return;
       }
       buffer += chunk;
@@ -61,7 +59,7 @@ export class CliRunner implements Runner {
         buffer = buffer.slice(index + 1);
         index = buffer.indexOf('\n');
         if (!line) continue;
-        const parsed = parseLine(line, context, (text) => {
+        const parsed = parseLine(preset, line, context, (text) => {
           assistantText += text;
           context.emit('text', { text });
         }, (delta) => {
@@ -82,28 +80,59 @@ export class CliRunner implements Runner {
     context.signal.removeEventListener('abort', onAbort);
 
     if (buffer.trim()) {
-      const parsed = parseLine(buffer.trim(), context, (text) => {
+      const parsed = parseLine(preset, buffer.trim(), context, (text) => {
         assistantText += text;
         context.emit('text', { text });
       }, () => undefined, () => undefined);
       if (parsed.finalText) finalText = parsed.finalText;
     }
 
+    if (!isJsonLines) {
+      const text = extractFinalText(preset, stdoutAll);
+      if (text) {
+        assistantText += text;
+        context.emit('text', { text: truncate(text, 2000) });
+      }
+    }
+
     if (context.signal.aborted) {
       throw new EngineError('已停止运行');
     }
     if (exit.code !== 0) {
-      const detail = errors.slice(-6).join('\n') || `退出码 ${exit.code}`;
-      throw new EngineError(`${config.binary} 退出异常`, detail);
+      const detail = errors.slice(-8).join('\n') || `退出码 ${exit.code}`;
+      throw new EngineError(`${preset.name} 退出异常`, detail);
     }
 
-    const text = (finalText || assistantText).trim();
+    const text = (finalText || assistantText || extractFinalText(preset, stdoutAll)).trim();
     if (context.mode === 'plan') {
-      if (!text) throw new EngineError('CLI 没有返回计划内容');
+      if (!text) throw new EngineError(`${preset.name} 没有返回计划内容`);
       return { plan: text, summary: '规划完成', tokens, steps: Math.max(steps, 1) };
     }
     return { plan: null, summary: text ? truncate(text, 400) : '构建完成', tokens, steps: Math.max(steps, 1) };
   }
+}
+
+/** Pulls the assistant text out of a non-streaming CLI payload. */
+function extractFinalText(preset: RuntimePreset, stdout: string): string {
+  const cleaned = stripAnsi(stdout).trim();
+  if (!cleaned) return '';
+  if (preset.parser === 'gemini-json') {
+    try {
+      const payload = JSON.parse(cleaned) as { response?: string; text?: string; message?: string };
+      return payload.response ?? payload.text ?? payload.message ?? cleaned;
+    } catch {
+      const matches = cleaned.match(/\{[\s\S]*\}/);
+      if (matches) {
+        try {
+          const payload = JSON.parse(matches[0]) as { response?: string; text?: string };
+          return payload.response ?? payload.text ?? cleaned;
+        } catch {
+          return cleaned;
+        }
+      }
+    }
+  }
+  return cleaned;
 }
 
 function buildPrompt(context: RunContext): string {
@@ -139,6 +168,7 @@ ${feedback ? `用户的最新反馈（必须优先处理）：\n${feedback}\n` :
 }
 
 function parseLine(
+  preset: RuntimePreset,
   line: string,
   context: RunContext,
   onText: (text: string) => void,
@@ -147,7 +177,13 @@ function parseLine(
 ): { finalText?: string; usage?: number } {
   try {
     const event = JSON.parse(line) as Record<string, unknown>;
-    return handleClaudeEvent(event, context, onText, onTokens, onStep) ?? handleCodexEvent(event, context, onText, onTokens, onStep);
+    if (preset.parser === 'claude-json') {
+      return handleClaudeEvent(event, context, onText, onTokens, onStep);
+    }
+    if (preset.parser === 'codex-json') {
+      return handleCodexEvent(event, context, onText, onTokens, onStep);
+    }
+    return {};
   } catch {
     const plain = stripAnsi(line).trim();
     if (plain && !plain.startsWith('{')) context.emit('log', { text: plain });
@@ -180,7 +216,12 @@ function handleClaudeEvent(
     for (const block of message?.content ?? []) {
       const item = block as Record<string, unknown>;
       if (item.type === 'tool_result') {
-        const text = typeof item.content === 'string' ? item.content : Array.isArray(item.content) ? item.content.map((part) => (part as { text?: string }).text ?? '').join(' ') : '';
+        const text =
+          typeof item.content === 'string'
+            ? item.content
+            : Array.isArray(item.content)
+              ? item.content.map((part) => (part as { text?: string }).text ?? '').join(' ')
+              : '';
         if (text) context.emit('log', { text: truncate(text, 300) });
       }
     }

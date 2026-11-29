@@ -14,7 +14,9 @@ export function RuntimePage() {
   const all = tasks ?? [];
   const running = all.filter((task) => ['queued', 'planning', 'building'].includes(task.phase));
 
-  const cliReady = machines.some((machine) => machine.capabilities.claudeVerified || machine.capabilities.codexVerified);
+  const detectedCli = [...new Set(machines.flatMap((machine) => Object.keys(machine.capabilities.runtimes ?? {})))];
+  const verifiedCli = [...new Set(machines.flatMap((machine) => machine.capabilities.verifiedRuntimes ?? []))];
+  const cliReady = verifiedCli.length > 0;
 
   return (
     <div className="flex h-full flex-col">
@@ -45,7 +47,13 @@ export function RuntimePage() {
               />
               <ExecutorRow
                 name="Claude Code / Codex"
-                desc={cliReady ? '已在本机验证 CLI 可用，路由会自动优先使用。' : '检测到 CLI 但还没验证登录；到「机器」页点「验证」后启用。'}
+                desc={
+                  cliReady
+                    ? `已验证 ${verifiedCli.length} 个 CLI，路由会自动优先使用。`
+                    : detectedCli.length
+                      ? `检测到 ${detectedCli.length} 个 CLI，但还没验证登录；到「机器」页点「验证」后启用。`
+                      : '没有检测到 CLI Agent；可在机器上安装 Claude Code / Codex 等后重新探测。'
+                }
                 ready={cliReady}
                 onOpen={() => navigate('/machines')}
               />

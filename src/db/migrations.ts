@@ -235,4 +235,14 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_artifacts_task ON artifacts(task_id, kind, version);
   CREATE INDEX IF NOT EXISTS idx_notifications_created ON notifications(created_at);
   `,
+  `
+  CREATE TABLE IF NOT EXISTS connections (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    token_cipher TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];

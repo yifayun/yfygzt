@@ -5,11 +5,12 @@ import { useT } from '../../i18n';
 import { Button, Dialog, DialogContent, Field, Input, Select, Switch, Textarea } from '../ui';
 import { toast } from 'sonner';
 
+import { RUNTIME_PRESETS, runtimeName } from '../../../shared/runtimes';
+
 const RUNTIMES = [
-  { value: 'mock', label: '内置模拟器' },
-  { value: 'cli:claude', label: 'Claude Code' },
-  { value: 'cli:codex', label: 'Codex' },
-  { value: 'api:openai', label: 'API 模型' },
+  { value: 'mock', label: runtimeName('mock') },
+  ...RUNTIME_PRESETS.map((preset) => ({ value: preset.id, label: `${preset.name}${preset.experimental ? '（实验）' : ''}` })),
+  { value: 'api:openai', label: runtimeName('api:openai') },
 ];
 
 const EMOJIS = ['🤖', '🧭', '🎨', '🧱', '🔍', '🧪', '⚙️', '📦', '✍️', '🛰️'];

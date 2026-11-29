@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import { useState as useLocalState } from 'react';
 import { Eye, EyeOff, FolderOpen, KeyRound, Monitor, Moon, Plug, Plus, Sun, Trash2 } from 'lucide-react';
-import { useBootstrap, useCreateProvider, useDeleteProvider, useMcpConfig, useRotateMcp, useSaveSettings } from '../lib/hooks';
+import {
+  useBootstrap,
+  useCreateConnection,
+  useCreateProvider,
+  useDeleteConnection,
+  useDeleteProvider,
+  useMcpConfig,
+  useRotateMcp,
+  useSaveSettings,
+  useTestConnection,
+} from '../lib/hooks';
 import { useAppStore, type Theme } from '../store/app';
 import { useT } from '../i18n';
 import { bridge } from '../lib/api';
@@ -24,9 +34,15 @@ export function SettingsPage() {
   const mcp = useMcpConfig();
   const rotateMcp = useRotateMcp();
   const [showMcpToken, setShowMcpToken] = useLocalState(false);
+  const createConnection = useCreateConnection();
+  const deleteConnection = useDeleteConnection();
+  const testConnection = useTestConnection();
+  const [connForm, setConnForm] = useLocalState({ name: '', url: '', token: '' });
+  const [connTools, setConnTools] = useLocalState<Record<string, string[]>>({});
   const [provider, setProvider] = useState({ name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: '' });
 
   const providers = data?.providers ?? [];
+  const connections = data?.connections ?? [];
   const machine = data?.machines.find((item) => item.kind === 'local');
   const routerMode = data?.settings.routerMode ?? 'heuristic';
 
@@ -225,6 +241,87 @@ export function SettingsPage() {
               </div>
               <div className="text-[10px] text-faint">
                 {t('settings.mcpTools')}: {(mcp.data?.tools ?? []).join(' · ')}
+              </div>
+            </div>
+          </section>
+
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <div className="flex items-center gap-2">
+              <Plug className="h-3.5 w-3.5 text-brand" />
+              <h2 className="text-[12px] font-semibold text-ink">{t('settings.connections')}</h2>
+              <Badge tone="neutral">{connections.length}</Badge>
+            </div>
+            <p className="mt-1.5 text-[11px] leading-5 text-faint">{t('settings.connectionsHint')}</p>
+
+            <div className="mt-2 divide-y divide-line/60">
+              {connections.map((connection) => {
+                const tools = connTools[connection.id];
+                return (
+                  <div key={connection.id} className="py-2 text-[11.5px]">
+                    <div className="flex items-center gap-2">
+                      <span className={cn('h-1.5 w-1.5 rounded-full', connection.enabled ? 'bg-success' : 'bg-faint')} />
+                      <span className="text-ink">{connection.name}</span>
+                      <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-faint">{connection.url}</span>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={testConnection.isPending}
+                        onClick={() => {
+                          testConnection.mutate(connection.id, {
+                            onSuccess: (result) => {
+                              setConnTools((state) => ({ ...state, [connection.id]: (result.tools ?? []).map((tool) => tool.name) }));
+                              toast.success(`${result.tools?.length ?? 0} tools`);
+                            },
+                            onError: (error: Error) => toast.error(error.message),
+                          });
+                        }}
+                      >
+                        {t('settings.testConnection')}
+                      </Button>
+                      <IconDelete onClick={() => deleteConnection.mutate(connection.id)} />
+                    </div>
+                    {tools ? (
+                      <div className="mt-1 pl-3.5 text-[10px] text-faint">
+                        {tools.length ? `${t('settings.connectionTools')}: ${tools.join(' · ')}` : '(empty)'}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+              {!connections.length ? <p className="py-2 text-[11px] text-faint">{t('settings.noConnections')}</p> : null}
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-2 border-t border-line/60 pt-3">
+              <Field label={t('settings.connectionName')}>
+                <Input value={connForm.name} onChange={(event) => setConnForm({ ...connForm, name: event.target.value })} placeholder="linear" />
+              </Field>
+              <Field label={t('settings.connectionUrl')}>
+                <Input value={connForm.url} onChange={(event) => setConnForm({ ...connForm, url: event.target.value })} placeholder="https://…/mcp" />
+              </Field>
+              <Field label={t('settings.connectionToken')}>
+                <Input type="password" value={connForm.token} onChange={(event) => setConnForm({ ...connForm, token: event.target.value })} />
+              </Field>
+              <div className="col-span-3 flex justify-end">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!connForm.name.trim() || !connForm.url.trim() || createConnection.isPending}
+                  onClick={() =>
+                    createConnection.mutate(
+                      { name: connForm.name.trim(), url: connForm.url.trim(), token: connForm.token || undefined },
+                      {
+                        onSuccess: () => {
+                          setConnForm({ name: '', url: '', token: '' });
+                          toast.success(t('common.save'));
+                        },
+                        onError: (error: Error) => toast.error(error.message),
+                      },
+                    )
+                  }
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t('settings.addConnection')}
+                </Button>
               </div>
             </div>
           </section>

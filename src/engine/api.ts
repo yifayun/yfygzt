@@ -1,7 +1,7 @@
 import { truncate } from '../shared/utils';
 import { listFiles, git } from '../host/git';
 import type { Host } from '../host/types';
-import type { EngineResult, RunContext, Runner } from './types';
+import type { EngineResult, RunContext, Runner, Toolbox } from './types';
 import { EngineError } from './types';
 
 export interface ApiProvider {
@@ -32,10 +32,13 @@ const MAX_STEPS = 14;
 export class ApiRunner implements Runner {
   readonly id = 'api:openai';
 
-  constructor(private readonly provider: ApiProvider) {}
+  constructor(
+    private readonly provider: ApiProvider,
+    private readonly toolbox: Toolbox | null = null,
+  ) {}
 
   async run(context: RunContext): Promise<EngineResult> {
-    const tools = buildTools(context.mode, Boolean(context.agent?.permissions.remoteShell));
+    const tools = buildTools(context.mode, Boolean(context.agent?.permissions.remoteShell), this.toolbox);
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt(context) },
       { role: 'user', content: userPrompt(context) },
@@ -49,7 +52,7 @@ export class ApiRunner implements Runner {
     for (let step = 0; step < MAX_STEPS; step += 1) {
       if (context.signal.aborted) throw new EngineError('已停止运行');
       context.emit('thinking', { text: step === 0 ? '正在分析任务与仓库…' : '正在继续处理…' });
-      const response = await this.chat(messages, toolsFrozen(context.mode, Boolean(context.agent?.permissions.remoteShell)));
+      const response = await this.chat(messages, toolsFrozen(context.mode, Boolean(context.agent?.permissions.remoteShell), this.toolbox));
       tokens += response.usage;
       const message = response.message;
       const text = typeof message.content === 'string' ? message.content : '';
@@ -67,7 +70,7 @@ export class ApiRunner implements Runner {
       messages.push({ role: 'assistant', content: message.content ?? '', tool_calls: message.tool_calls });
       for (const call of message.tool_calls) {
         steps += 1;
-        const result = await executeTool(context, call);
+        const result = await executeTool(context, call, this.toolbox);
         context.emit('tool', { tool: call.function.name, detail: result.detail, status: result.ok ? 'ok' : 'error' });
         messages.push({ role: 'tool', tool_call_id: call.id, content: truncate(result.output, 6000) });
       }
@@ -128,11 +131,11 @@ export class ApiRunner implements Runner {
   }
 }
 
-function toolsFrozen(mode: 'plan' | 'build', allowShell: boolean): unknown[] {
-  return buildTools(mode, allowShell);
+function toolsFrozen(mode: 'plan' | 'build', allowShell: boolean, toolbox: Toolbox | null): unknown[] {
+  return buildTools(mode, allowShell, toolbox);
 }
 
-function buildTools(mode: 'plan' | 'build', allowShell: boolean): unknown[] {
+function buildTools(mode: 'plan' | 'build', allowShell: boolean, toolbox: Toolbox | null = null): unknown[] {
   const tools: unknown[] = [
     {
       type: 'function',
@@ -187,12 +190,14 @@ function buildTools(mode: 'plan' | 'build', allowShell: boolean): unknown[] {
       },
     });
   }
+  if (toolbox) tools.push(...toolbox.tools);
   return tools;
 }
 
 async function executeTool(
   context: RunContext,
   call: ToolCall,
+  toolbox: Toolbox | null,
 ): Promise<{ ok: boolean; detail: string; output: string }> {
   let args: Record<string, unknown> = {};
   try {
@@ -203,6 +208,21 @@ async function executeTool(
   const host = context.host;
   const worktree = context.worktree;
   try {
+    if (call.function.name.startsWith('mcp__') && toolbox) {
+      const args = (() => {
+        try {
+          return JSON.parse(call.function.arguments || '{}') as Record<string, unknown>;
+        } catch {
+          return {};
+        }
+      })();
+      try {
+        const output = await toolbox.call(call.function.name, args);
+        return { ok: true, detail: call.function.name, output };
+      } catch (error) {
+        return { ok: false, detail: call.function.name, output: String(error) };
+      }
+    }
     switch (call.function.name) {
       case 'list_files': {
         const filter = typeof args.filter === 'string' ? args.filter.toLowerCase() : '';

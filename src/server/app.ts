@@ -16,6 +16,8 @@ import type { SecretCodec } from './crypto';
 import { runChief } from './chief';
 import { TOOLS, mcpToken, registerMcp, rotateMcpToken } from './mcp';
 import { resolveProvider } from './providers';
+import { listMcpTools } from './mcp-client';
+import { presetById } from '../shared/runtimes';
 
 export interface AppContext {
   dataDir: string;
@@ -70,7 +72,7 @@ const agentSchema = z.object({
   role: z.string().max(800).optional(),
   avatar: z.string().optional(),
   color: z.string().optional(),
-  runtime: z.enum(['mock', 'cli:claude', 'cli:codex', 'api:openai']).optional(),
+  runtime: z.string().min(3).optional(),
   providerId: z.string().nullish(),
   model: z.string().nullish(),
   thinking: z.enum(['low', 'medium', 'high']).optional(),
@@ -131,6 +133,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
       machines: repo.listMachines(),
       projects,
       providers: repo.listProviders(),
+      connections: repo.listConnections(),
       topics,
       tags: repo.listTags(),
       settings: { ...settings, version: ctx.version },
@@ -502,9 +505,9 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.post('/api/machines/:id/verify', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const body = (request.body ?? {}) as { runtime?: 'claude' | 'codex' };
-    if (body.runtime !== 'claude' && body.runtime !== 'codex') {
-      return reply.code(400).send({ error: 'runtime 必须是 claude 或 codex' });
+    const body = (request.body ?? {}) as { runtime?: string };
+    if (!body.runtime || !presetById(body.runtime)) {
+      return reply.code(400).send({ error: 'runtime 必须是已知的 CLI 执行器（如 cli:claude）' });
     }
     const result = await hosts.verifyCli(id, body.runtime);
     return { ...result, machine: repo.getMachine(id) };
@@ -647,6 +650,47 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const { id } = request.params as { id: string };
     repo.deleteTag(id);
     return { ok: true };
+  });
+
+  // ------------------------------------------------------- mcp connections
+
+  app.get('/api/connections', async () => repo.listConnections());
+
+  app.post('/api/connections', async (request, reply) => {
+    const body = (request.body ?? {}) as { name?: string; url?: string; token?: string };
+    if (!body.name?.trim() || !body.url?.trim()) return reply.code(400).send({ error: '名称与地址不能为空' });
+    const cipher = body.token ? await ctx.secrets.encrypt(body.token) : null;
+    return repo.createConnection({ name: body.name.trim(), url: body.url.trim(), tokenCipher: cipher });
+  });
+
+  app.patch('/api/connections/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { name?: string; url?: string; token?: string; enabled?: boolean };
+    if (!repo.getConnection(id)) return reply.code(404).send({ error: '连接不存在' });
+    return repo.updateConnection(id, {
+      name: body.name?.trim(),
+      url: body.url?.trim(),
+      tokenCipher: body.token ? await ctx.secrets.encrypt(body.token) : undefined,
+      enabled: body.enabled,
+    });
+  });
+
+  app.delete('/api/connections/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    repo.deleteConnection(id);
+    return { ok: true };
+  });
+
+  app.post('/api/connections/:id/test', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const connection = repo.getConnection(id);
+    if (!connection) return reply.code(404).send({ error: '连接不存在' });
+    try {
+      const tools = await listMcpTools(repo, ctx.secrets, connection);
+      return { ok: true, tools: tools.map((tool) => ({ name: tool.name, description: tool.description ?? '' })) };
+    } catch (error) {
+      return reply.code(409).send({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   // ------------------------------------------------------------------ topics

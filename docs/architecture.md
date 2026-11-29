@@ -88,6 +88,12 @@ interface Host {
 - **CliRunner**：`claude -p --output-format stream-json --verbose --permission-mode acceptEdits` 或 `codex exec --json`；提示词经 stdin 传入；解析 NDJSON 归一化为事件。
 - **ApiRunner**：OpenAI 兼容 `/chat/completions` + 工具循环（list_files / read_file / write_file / delete_file / run_command），工具限定在 worktree 内，`run_command` 在远端默认需要 Agent 权限开关。
 
+## 运行时注册表
+
+`src/shared/runtimes.ts` 用数据描述每个 CLI：可执行文件名、提示词投递方式（stdin / `{prompt}` 参数）、参数模板、模型参数、输出解析器、优先级、是否实验性。`CliRunner` 只依赖这份数据，新增 CLI 不需要改引擎。
+
+机器探测会并发检查所有预设的可执行文件，把 `runtime id → 路径` 存入 `capabilities.runtimes`；「验证」按钮用 stdin 发一句 `Reply with the single word: OK`，通过的运行时会进入 `verifiedRuntimes`，路由只会在验证过的运行时里选择。
+
 ## 智能路由
 
 `src/shared/router.ts` 是纯函数，服务端 `RouteService` 提供输入：
@@ -107,7 +113,9 @@ interface Host {
 
 独立复审（`POST /api/tasks/:id/review`）在同一闸门内跑一个评审人：有 Provider 且评审人 runtime 为 `api:openai` 时用模型评审，否则用确定性规则评审；结果写成 `verification` 产物（带 verdict、来源、评审人），任务页可切版本回看。
 
-## MCP 服务
+## MCP
+
+### 服务端（入站）
 
 应用在同一进程里注册了一个无状态 MCP 端点（`POST /mcp`，Bearer 令牌，JSON-RPC 2.0）：
 
@@ -115,6 +123,10 @@ interface Host {
 - 工具直接复用仓储与编排器：`board_list`、`task_get`、`task_create`、`task_start`、`task_confirm`、`task_complete`
 - 令牌由 `mcp.token` 元数据持久化，可在「设置 → MCP 接入」重置；端点只接受携带该令牌的请求
 - 客户端通过 Streamable HTTP 消费，服务端对每个请求返回 JSON（无需 SSE 会话）
+
+### 连接（出站）
+
+`connections` 表保存外部 MCP 服务（名称、URL、可选令牌）。API 执行器开跑前调用 `tools/list` 汇总工具，注入为 `mcp__<slug>__<tool>`；模型发起调用时再走 `tools/call`。实现是无会话的 Streamable HTTP 客户端：每次先 `initialize`（记录 `Mcp-Session-Id`），必要时发 `initialized`，然后发目标请求；响应同时兼容 JSON 与 SSE。单个连接失败不会阻塞任务。
 
 ## 安全
 
