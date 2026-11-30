@@ -4,7 +4,6 @@ import { Eye, EyeOff, FolderOpen, KeyRound, Monitor, Moon, Palette, Pencil, Plug
 import {
   useBootstrap,
   useCreateConnection,
-  useCreateProvider,
   useDeleteConnection,
   useDeleteProvider,
   useMcpConfig,
@@ -20,6 +19,7 @@ import { bridge } from '../lib/api';
 import { Badge, Button, CopyButton, Field, Input, Select, cn } from '../components/ui';
 import { RuntimeTemplates } from '../components/RuntimeTemplates';
 import { ProviderDialog } from '../components/dialogs/ProviderDialog';
+import { YunapiPanel } from '../components/YunapiPanel';
 import { toast } from 'sonner';
 
 const THEMES: { value: Theme; icon: React.ReactNode }[] = [
@@ -34,7 +34,6 @@ export function SettingsPage() {
   const { data } = useBootstrap();
   const { theme, setTheme, language, setLanguage } = useAppStore();
   const saveSettings = useSaveSettings();
-  const createProvider = useCreateProvider();
   const deleteProvider = useDeleteProvider();
   const testProvider = useTestProvider();
   const mcp = useMcpConfig();
@@ -166,6 +165,8 @@ export function SettingsPage() {
               </div>
             </div>
           </section>
+
+          <YunapiPanel />
 
           <section className="rounded-xl border border-line bg-surface p-4">
             <div className="flex items-center gap-2">

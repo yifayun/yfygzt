@@ -84,7 +84,12 @@ export class RouteService {
     };
   }
 
-  async route(task: Task, project: Project, machine: Machine): Promise<Route> {
+  async route(
+    task: Task,
+    project: Project,
+    machine: Machine,
+    options: { agentId?: string | null } = {},
+  ): Promise<Route> {
     const profile = await this.profileProject(project, machine);
     // In local-CLI mode the CLI runs on this machine, so route against its runtimes.
     const localMachine =
@@ -93,6 +98,8 @@ export class RouteService {
     const runs = this.repo.listRuns(task.id);
     const failures = runs.filter((run) => run.status === 'failed').length;
     const availability = this.availability(routeMachine);
+    const agentId = options.agentId !== undefined ? options.agentId : task.agentId;
+    const agent = agentId ? this.repo.getAgent(agentId) : null;
     const input: RouteInput = {
       title: task.title,
       spec: task.spec,
@@ -101,20 +108,22 @@ export class RouteService {
       machine: this.routerMachine(routeMachine),
       history: { attempts: runs.length, failures },
       available: availability,
+      preferredRuntime: agent?.runtime ?? null,
+      preferredThinking: agent?.thinking ?? null,
+      preferredModel: agent?.model ?? null,
     };
     const decision = decideRoute(input);
     if (this.repo.getSettings().routerMode !== 'llm' || availability.providerCount === 0) {
       return decision;
     }
 
-    const allowed: RuntimeId[] = ['mock'];
-    if (availability.claude) allowed.push('cli:claude');
-    if (availability.codex) allowed.push('cli:codex');
+    const allowed: RuntimeId[] = ['mock', ...((availability.cliRuntimes ?? []) as RuntimeId[])];
     if (availability.api) allowed.push('api:openai');
+    const uniqueAllowed = [...new Set(allowed)];
 
     try {
-      const llm = await this.askDecisionModel(task, project, machine, input, decision, allowed);
-      return applyLlmDecision(decision, llm, allowed);
+      const llm = await this.askDecisionModel(task, project, machine, input, decision, uniqueAllowed);
+      return applyLlmDecision(decision, llm, uniqueAllowed);
     } catch {
       return { ...decision, decidedBy: 'heuristic', reasonCode: 'llm-failed', reason: '决策模型超时或返回异常，已回退到规则路由' };
     }

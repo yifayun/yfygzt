@@ -485,6 +485,45 @@ describe('API integration', () => {
     expect(taskMarkdown).toContain(`# #${tasks[0]!.seq}`);
   }, 60_000);
 
+  it('configures the built-in Yunapi relay for decision model and agents', async () => {
+    const before = await api<{ agents: { id: string; runtime: string; providerId: string | null }[]; settings: { routerMode: string } }>('GET', '/api/bootstrap');
+    const result = await api<{
+      provider: { id: string; name: string; baseUrl: string; model: string; hasKey: boolean };
+      agentsUpdated: number;
+      settings: { routerMode: string; routerProviderId: string | null };
+      test: { ok: boolean } | null;
+    }>('POST', '/api/providers/yunapi', {
+      apiKey: 'sk-test-yunapi',
+      model: 'gpt-4o-mini',
+      useAsDecision: true,
+      applyToAgents: true,
+      test: false,
+    });
+    expect(result.provider.name).toBe('Yunapi');
+    expect(result.provider.baseUrl).toBe('https://api.yunapi.sbs/v1');
+    expect(result.provider.hasKey).toBe(true);
+    expect(result.settings.routerMode).toBe('llm');
+    expect(result.settings.routerProviderId).toBe(result.provider.id);
+    expect(result.agentsUpdated).toBeGreaterThan(0);
+    expect(result.test).toBeNull();
+    const usage = await api<{ totalTokens: number; byAgent: { id: string }[] }>('GET', '/api/usage');
+    expect(Array.isArray(usage.byAgent)).toBe(true);
+    expect(typeof usage.totalTokens).toBe('number');
+
+    const after = await api<{
+      agents: { id: string; runtime: string; providerId: string | null }[];
+      providers: { id: string; baseUrl: string }[];
+      settings: { routerMode: string; routerProviderId: string | null };
+    }>('GET', '/api/bootstrap');
+    expect(after.settings.routerMode).toBe('llm');
+    expect(after.settings.routerProviderId).toBe(result.provider.id);
+    expect(after.providers.some((provider) => provider.baseUrl === 'https://api.yunapi.sbs/v1')).toBe(true);
+    const mockOrApi = after.agents.filter((agent) => !agent.runtime.startsWith('cli:'));
+    expect(mockOrApi.length).toBeGreaterThan(0);
+    expect(mockOrApi.every((agent) => agent.runtime === 'api:openai' && agent.providerId === result.provider.id)).toBe(true);
+    void before;
+  }, 60_000);
+
   it('serves the MCP endpoint with a bearer token', async () => {
     const config = await api<{ token: string; tools: string[] }>('GET', '/api/mcp');
     expect(config.tools).toContain('board_list');

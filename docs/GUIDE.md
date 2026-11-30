@@ -10,7 +10,7 @@
 2. 如果出现蓝色「Windows 已保护你的电脑」：点 **更多信息 → 仍要运行**。
 3. 如果 360 弹窗拦截：选择 **允许**；或先退出 360 再安装。安装包没有代码签名，所以会提示「发布者未知」，这不影响功能。
 4. 在「选定安装位置」页可以改盘：直接输入或浏览到 `D:\`，点 **下一步**，会自动补成 `D:\Yifuyun Workspace`。
-5. 如果安装时提示 **NSIS “Error writing temporary file”**：先运行安装包同目录的 `install-with-custom-temp.cmd`（把临时目录指到 `D:\yfy-temp`），再按上面步骤安装。
+5. 如果安装时提示 **NSIS “Error writing temporary file”**：请换用带内嵌启动器的新安装包（0.4.2+）；或运行同目录 `install-with-custom-temp.cmd`，或使用 portable 免安装版。
 6. 安装完成后桌面会出现 **易付云工作台** 快捷方式。
 
 > 数据都存在 `%APPDATA%\Yifuyun Workspace`（安装版）里。升级安装会保留原有数据库、任务、项目与密钥；卸载默认不删除数据。
@@ -19,7 +19,7 @@
 
 ## 2. 首次启动：看到的是一个空白工作台
 
-第一次打开只有：一个默认团队「易付云 · 研发」、四个默认 Agent（总管 / 前端工程师 / 后端工程师 / 评审官）、一台「本机」。
+第一次打开只有：一个默认团队「易付云 · 研发」、九个默认 Agent（总管 / 架构师 / 前端工程师 / 后端工程师 / 运维工程师 / 评审官 / 测试工程师 / 安全工程师 / 文档工程师）、一台「本机」。升级安装会按名称补齐缺失的默认角色，已有 Agent 不动。
 
 **没有预置项目、任务或示例文件。** 首页会显示欢迎卡片，三个按钮：
 
@@ -51,7 +51,7 @@
 | --- | --- | --- |
 | 内置模拟器 | 只想熟悉流程，不花 token | 默认可用 |
 | 真实 CLI | 你有 Claude Code / Codex 等命令行 | 机器页点「验证」，通过后路由会自动使用 |
-| API 模型 | 你有 OpenAI 兼容的 Key（DeepSeek 等） | 设置 → 模型 Provider，填 Base URL / 模型 / Key |
+| API 模型 | 你有 Yunapi / OpenAI 兼容 Key | 设置 → **Yunapi 中转站** 粘贴密钥一键配置；或手动添加任意 Provider |
 
 ### 用 CLI（以 Claude Code 为例）
 
@@ -60,9 +60,15 @@
 3. 显示「Claude Code 可用」后，新建任务时路由就会优先选它。
 4. 参数不对？**设置 → CLI 模板** 里可以改可执行文件和参数，保存后重新验证。
 
-### 用 API（以 DeepSeek 为例）
+### 用 Yunapi（推荐）
 
-1. 左侧 **设置 → 模型 Provider** → 添加渠道；模型可以点「获取模型」从渠道拉取列表后选择，也可以直接输入：
+1. 打开 [api.yunapi.sbs](https://api.yunapi.sbs) 创建密钥。
+2. 左侧 **设置 → Yunapi 中转站**：粘贴密钥，拉取或填写模型，勾选「用作决策模型」「应用到多 Agent」，点 **一键配置**。
+3. 完成后智能路由会切到「模型辅助」，模拟器 / API Agent 会绑定到该渠道（CLI Agent 保持原执行器）。
+
+### 用其他 API（以 DeepSeek 为例）
+
+1. 左侧 **设置 → 模型 Provider** → 添加渠道；也可在表单里点「填入 Yunapi」快捷预设。模型可以点「获取模型」拉取列表，或直接输入：
    - 名称：`DeepSeek`
    - Base URL：`https://api.deepseek.com/v1`
    - 模型：`deepseek-chat`
@@ -138,7 +144,7 @@
 | 任务页 | 计划、变更、复审三个文档标签 + 运行时间线 |
 | 团队 | Agent 的角色、执行器、模型、记忆与权限 |
 | 机器 | 本机 / SSH 机器，CLI 探测与验证、并发槽位 |
-| 设置 | 外观、语言、智能路由、CLI 模板、模型 Provider、MCP、数据目录 |
+| 设置 | 外观、语言、智能路由、Yunapi 中转站、CLI 模板、模型 Provider、MCP、数据目录 |
 
 ---
 
@@ -205,7 +211,7 @@
 360 主动防御会拦未签名程序。把安装包和 `Yifuyun Workspace.exe` 加入信任区，或临时退出 360。
 
 **NSIS Error writing temporary file**
-用安装包同目录的 `install-with-custom-temp.cmd`，或把系统 TEMP 指向一个纯英文路径。
+新版安装包已内嵌启动器，会自动把 TEMP 指到 `%SystemDrive%\yfy-temp`。若仍报错：把安装包加入杀毒白名单，或用同目录 `install-with-custom-temp.cmd` / portable 免安装版。
 
 **CLI 验证失败**
 按提示看错误：常见是没登录（先在终端跑一次 CLI 登录）、参数不匹配（到 CLI 模板改）、上游代理不可用。

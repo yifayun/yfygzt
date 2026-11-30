@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, FolderPlus, Sparkles } from 'lucide-react';
+import { BookOpen, FolderPlus, KeyRound, Sparkles } from 'lucide-react';
 import { useLoadDemo } from '../lib/hooks';
 import { startTour } from './Tour';
 import { useT } from '../i18n';
@@ -57,6 +57,10 @@ export function Welcome() {
           >
             {demo.isPending ? <Spinner size={14} /> : <Sparkles className="h-3.5 w-3.5" />}
             {t('welcome.loadDemo')}
+          </Button>
+          <Button variant="secondary" onClick={() => navigate('/settings')}>
+            <KeyRound className="h-3.5 w-3.5" />
+            {t('welcome.configureYunapi')}
           </Button>
           <Button variant="ghost" onClick={() => navigate('/guide')}>
             <BookOpen className="h-3.5 w-3.5" />

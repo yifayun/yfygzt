@@ -5,6 +5,7 @@ import type { HostRegistry } from './hosts';
 import { addWorktree, commitAll, currentSha, diffMeta, isRepo } from '../host/git';
 import { mockReview, renderReview } from './review';
 import type { Host } from '../host/types';
+import { DEFAULT_AGENTS } from '../shared/agents';
 
 const INDEX_HTML = `<!doctype html>
 <html lang="zh-CN">
@@ -179,52 +180,24 @@ export interface SeedOptions {
   dataDir: string;
 }
 
-const DEFAULT_AGENTS: {
-  name: string;
-  role: string;
-  avatar: string;
-  color: string;
-  runtime: string;
-  thinking: 'low' | 'medium' | 'high';
-}[] = [
-  {
-    name: '总管',
-    role: '拆解目标、分派任务、盯住每个闸门，并在关键节点向你汇报。',
-    avatar: '🧭',
-    color: '#A78BFA',
-    runtime: 'mock',
-    thinking: 'high',
-  },
-  {
-    name: '前端工程师',
-    role: '负责页面结构、样式与交互，把设计稿落成可用的界面。',
-    avatar: '🎨',
-    color: '#34D3B4',
-    runtime: 'mock',
-    thinking: 'medium',
-  },
-  {
-    name: '后端工程师',
-    role: '负责数据、接口与脚本，保证改动可测试、可回滚。',
-    avatar: '🧱',
-    color: '#6EA8FE',
-    runtime: 'mock',
-    thinking: 'medium',
-  },
-  {
-    name: '评审官',
-    role: '独立审阅计划与变更，只挑真正影响交付的问题。',
-    avatar: '🔍',
-    color: '#F5A524',
-    runtime: 'mock',
-    thinking: 'high',
-  },
-];
+/** Ensure every default role exists; upgrades fill gaps without touching existing agents. */
+function ensureDefaultAgents(repo: Repo): void {
+  const existing = new Set(repo.listAgents().map((agent) => agent.name));
+  for (const agent of DEFAULT_AGENTS) {
+    if (existing.has(agent.name)) continue;
+    repo.createAgent(agent);
+    existing.add(agent.name);
+  }
+}
+
+function defaultAgentByName(name: string) {
+  return DEFAULT_AGENTS.find((agent) => agent.name === name) ?? DEFAULT_AGENTS[0]!;
+}
 
 /**
- * First-run bootstrap only: team, local machine and the default agent roster.
- * Never creates a project, task, topic or demo repository — an existing install
- * keeps every record it has.
+ * First-run bootstrap: team, local machine and the default agent roster.
+ * On upgrade, only missing default roles are added — existing agents stay as-is.
+ * Never creates a project, task, topic or demo repository.
  */
 export async function seedDefaults(options: SeedOptions): Promise<boolean> {
   const { repo, hosts, dataDir } = options;
@@ -254,9 +227,7 @@ export async function seedDefaults(options: SeedOptions): Promise<boolean> {
     });
   }
 
-  if (repo.listAgents().length === 0) {
-    for (const agent of DEFAULT_AGENTS) repo.createAgent(agent);
-  }
+  ensureDefaultAgents(repo);
 
   if (firstRun && !repo.getMeta('defaults')) {
     const chief = repo.listAgents().find((agent) => agent.name === '总管') ?? repo.listAgents()[0] ?? null;
@@ -281,12 +252,12 @@ export async function seedDemo(options: SeedOptions): Promise<boolean> {
 
   const machine = repo.listMachines().find((item) => item.kind === 'local') ?? repo.listMachines()[0];
   if (!machine) return false;
-  const agent = (name: string, index: number) =>
-    repo.listAgents().find((item) => item.name === name) ?? repo.createAgent(DEFAULT_AGENTS[index]!);
-  const chief = agent('总管', 0);
-  const frontend = agent('前端工程师', 1);
-  const backend = agent('后端工程师', 2);
-  const reviewer = agent('评审官', 3);
+  const agent = (name: string) =>
+    repo.listAgents().find((item) => item.name === name) ?? repo.createAgent(defaultAgentByName(name));
+  const chief = agent('总管');
+  const frontend = agent('前端工程师');
+  const backend = agent('后端工程师');
+  const reviewer = agent('评审官');
 
   const repoPath = path.join(dataDir, 'repos', 'demo-blog');
   const host = await hosts.get(machine.id);

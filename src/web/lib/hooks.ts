@@ -195,8 +195,8 @@ export function useSendTaskMessage() {
 
 export function useRoutePreview() {
   return useMutation({
-    mutationFn: ({ id, machineId }: { id: string; machineId?: string | null }) =>
-      api.post<Route>(`/api/tasks/${id}/route`, { machineId: machineId ?? null }),
+    mutationFn: ({ id, machineId, agentId }: { id: string; machineId?: string | null; agentId?: string | null }) =>
+      api.post<Route>(`/api/tasks/${id}/route`, { machineId: machineId ?? null, agentId: agentId ?? null }),
   });
 }
 
@@ -358,6 +358,41 @@ export function useCreateProvider() {
   return useMutation({
     mutationFn: (body: Record<string, unknown>) => api.post<Provider>('/api/providers', body),
     onSuccess: () => invalidate(['bootstrap']),
+  });
+}
+
+export function useConfigureYunapi() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: {
+      apiKey?: string;
+      model: string;
+      useAsDecision?: boolean;
+      applyToAgents?: boolean;
+      agentModels?: Record<string, string>;
+      test?: boolean;
+    }) =>
+      api.post<{
+        provider: Provider;
+        agentsUpdated: number;
+        settings: AppSettings;
+        test: { ok: boolean; model?: string; error?: string } | null;
+      }>('/api/providers/yunapi', body),
+    onSuccess: () => invalidate(['bootstrap', 'usage']),
+  });
+}
+
+export function useUsageSummary() {
+  return useQuery({
+    queryKey: ['usage'],
+    queryFn: () =>
+      api.get<{
+        totalTokens: number;
+        taskCount: number;
+        runCount: number;
+        byAgent: { id: string; name: string; tokens: number }[];
+      }>('/api/usage'),
+    staleTime: 15_000,
   });
 }
 

@@ -15,10 +15,11 @@ import type { Orchestrator } from './orchestrator';
 import type { SecretCodec } from './crypto';
 import { runChief } from './chief';
 import { TOOLS, mcpToken, registerMcp, rotateMcpToken } from './mcp';
-import { resolveProvider } from './providers';
+import { resolveProvider, summarizeUsage, testStoredProvider } from './providers';
 import { listMcpTools } from './mcp-client';
 import { getRuntimeOverrides, effectivePresets, saveRuntimeOverride } from './runtime-config';
 import { presetById } from '../shared/runtimes';
+import { YUNAPI, findYunapiProvider } from '../shared/yunapi';
 import { seedDemo } from './seed';
 import { readSshSuggestions } from './ssh-suggestions';
 import { browseDirectories } from './browse';
@@ -263,9 +264,9 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.post('/api/tasks/:id/route', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const body = (request.body ?? {}) as { machineId?: string | null };
+    const body = (request.body ?? {}) as { machineId?: string | null; agentId?: string | null };
     try {
-      return await orchestrator.routePreview(id, body.machineId ?? null);
+      return await orchestrator.routePreview(id, body.machineId ?? null, body.agentId);
     } catch (error) {
       return reply.code(400).send({ error: String(error) });
     }
@@ -667,6 +668,80 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.get('/api/providers', async () => repo.listProviders());
 
+  /** One-shot setup for the built-in Yunapi relay: key → decision model + multi-agent. */
+  app.post('/api/providers/yunapi', async (request, reply) => {
+    const body = (request.body ?? {}) as {
+      apiKey?: string;
+      model?: string;
+      useAsDecision?: boolean;
+      applyToAgents?: boolean;
+      /** Optional per-agent model overrides (agentId → model id). */
+      agentModels?: Record<string, string>;
+      /** Probe the channel after saving (default true). */
+      test?: boolean;
+    };
+    const model = body.model?.trim() || YUNAPI.defaultModel;
+    const existing = findYunapiProvider(repo.listProviders());
+    const apiKey = body.apiKey?.trim() ?? '';
+    if (!apiKey && !(existing?.hasKey)) {
+      return reply.code(400).send({ error: '请先填写 Yunapi API Key' });
+    }
+
+    const cipher = apiKey ? await ctx.secrets.encrypt(apiKey) : undefined;
+    let provider;
+    if (existing) {
+      repo.updateProvider(existing.id, {
+        name: YUNAPI.name,
+        baseUrl: YUNAPI.baseUrl,
+        model,
+        ...(cipher !== undefined ? { apiKeyCipher: cipher } : {}),
+      });
+      provider = repo.listProviders().find((item) => item.id === existing.id)!;
+    } else {
+      provider = repo.upsertProvider({
+        id: YUNAPI.id,
+        name: YUNAPI.name,
+        baseUrl: YUNAPI.baseUrl,
+        model,
+        apiKeyCipher: cipher ?? null,
+      });
+    }
+
+    const useAsDecision = body.useAsDecision !== false;
+    const applyToAgents = body.applyToAgents !== false;
+    if (useAsDecision) {
+      repo.saveSettings({ routerMode: 'llm', routerProviderId: provider.id });
+    }
+
+    let agentsUpdated = 0;
+    if (applyToAgents) {
+      for (const agent of repo.listAgents()) {
+        // Keep CLI agents on their own runtimes; bind mock / API agents to Yunapi.
+        const runtime = agent.runtime.startsWith('cli:') ? agent.runtime : 'api:openai';
+        const override = body.agentModels?.[agent.id]?.trim();
+        repo.updateAgent(agent.id, {
+          runtime,
+          providerId: provider.id,
+          model: override || model,
+        });
+        agentsUpdated += 1;
+      }
+    }
+
+    const shouldTest = body.test !== false;
+    const test = shouldTest ? await testStoredProvider(repo, ctx.secrets, provider) : null;
+
+    return {
+      provider,
+      settings: repo.getSettings(),
+      agentsUpdated,
+      agents: repo.listAgents(),
+      test,
+    };
+  });
+
+  app.get('/api/usage', async () => summarizeUsage(repo));
+
   app.post('/api/providers', async (request, reply) => {
     const body = (request.body ?? {}) as { name?: string; baseUrl?: string; model?: string; apiKey?: string };
     if (!body.name || !body.baseUrl || !body.model) return reply.code(400).send({ error: '名称、地址与模型不能为空' });
@@ -687,28 +762,9 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const { id } = request.params as { id: string };
     const provider = repo.listProviders().find((item) => item.id === id);
     if (!provider) return reply.code(404).send({ error: 'Provider 不存在' });
-    const cipher = repo.getProviderSecret(id);
-    if (!cipher) return reply.code(409).send({ error: '这个渠道还没有配置 Key' });
-    try {
-      const apiKey = await ctx.secrets.decrypt(cipher);
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 15_000);
-      const response = await fetch(`${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: provider.model,
-          max_tokens: 16,
-          messages: [{ role: 'user', content: 'Reply with the single word: OK' }],
-        }),
-      }).finally(() => clearTimeout(timer));
-      const text = await response.text();
-      if (!response.ok) return reply.code(409).send({ ok: false, error: `HTTP ${response.status}：${text.slice(0, 300)}` });
-      return { ok: true, model: provider.model, detail: text.slice(0, 200) };
-    } catch (error) {
-      return reply.code(409).send({ ok: false, error: error instanceof Error ? error.message : String(error) });
-    }
+    const result = await testStoredProvider(repo, ctx.secrets, provider);
+    if (!result.ok) return reply.code(409).send(result);
+    return result;
   });
 
   app.delete('/api/providers/:id', async (request) => {

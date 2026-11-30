@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Provider } from '../../../shared/types';
+import { YUNAPI } from '../../../shared/yunapi';
 import { useCreateProvider, useUpdateProvider } from '../../lib/hooks';
 import { api } from '../../lib/api';
 import { useT } from '../../i18n';
@@ -66,6 +67,25 @@ export function ProviderDialog({
         }
       >
         <div className="space-y-3">
+          {!provider ? (
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                variant="secondary"
+                size="xs"
+                type="button"
+                onClick={() =>
+                  setForm({
+                    ...form,
+                    name: YUNAPI.name,
+                    baseUrl: YUNAPI.baseUrl,
+                    model: form.model || YUNAPI.defaultModel,
+                  })
+                }
+              >
+                {t('settings.providerPresetYunapi')}
+              </Button>
+            </div>
+          ) : null}
           <Field label={t('settings.providerName')}>
             <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="DeepSeek" />
           </Field>

@@ -1,47 +1,38 @@
 {
   "name": "yifuyun-workspace",
-  "version": "0.4.1",
+  "version": "0.4.3",
   "private": true,
   "description": "易付云工作台 — the task-driven workspace for humans and agents",
   "author": "yifayun",
   "license": "MIT",
   "main": "dist/desktop/main.js",
   "scripts": {
-    "dev": "concurrently -k -n api,web -c cyan,magenta \"pnpm dev:server\" \"pnpm dev:web\"",
+    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm run dev:server\" \"npm run dev:web\"",
     "dev:server": "tsx watch src/server/dev.ts",
     "dev:web": "vite",
-    "build": "pnpm build:node && pnpm build:web",
+    "build": "npm run build:node && npm run build:web",
     "build:node": "tsc -p tsconfig.node.json",
     "build:web": "vite build",
     "start": "node dist/server/index.js",
     "desktop": "node scripts/launch-electron.mjs",
     "desktop:dev": "cross-env YFY_DEV=1 YFY_WEB_URL=http://localhost:5173 node scripts/launch-electron.mjs",
-    "dist": "pnpm build && electron-builder --win nsis --x64",
+    "dist": "npm run build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis --x64 --config.directories.output=D:/yfy-dist && node scripts/make-setup-launcher.mjs --from D:/yfy-dist",
+    "dist:wrap": "node scripts/make-setup-launcher.mjs --from D:/yfy-dist",
     "seed": "node dist/db/seed-cli.js",
     "icon": "python scripts/make-icon.py",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
-    "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\""
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "electron",
-      "esbuild",
-      "electron-winstaller"
-    ],
-    "ignoredBuiltDependencies": [
-      "cpu-features",
-      "ssh2"
-    ]
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\"",
+    "dist:raw": "npm run build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis --x64 --config.directories.output=D:/yfy-dist"
   },
   "build": {
     "appId": "cn.yifuyun.workspace",
     "productName": "Yifuyun Workspace",
     "copyright": "Copyright © 2026 yifayun",
     "directories": {
-      "output": "release",
+      "output": "artifacts",
       "buildResources": "build"
     },
     "files": [

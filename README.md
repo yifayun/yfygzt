@@ -15,6 +15,7 @@
 - 合并串行化 + 冲突检测：两个 Agent 改同一文件时自动中止合并、列出冲突文件并给出 rebase 指引
 - 首次启动分步引导：高亮真实控件、进度条、可跳过/重播（不是纯文字说明）
 - 项目/话题可删除（级联清理任务、运行记录、消息与 worktree，不动你的仓库）
+- 内置 Yunapi 中转站（`api.yunapi.sbs`）：设置里粘贴一个密钥即可配置决策模型，并绑定多 Agent 到 OpenAI 兼容执行器
 - 无限 API 渠道（Provider）：每个渠道独立 Key/模型，可单独测试；每个 Agent 绑定自己的渠道与模型
 - 添加机器时可从本机 `hosts`、`~/.ssh/config`、`known_hosts` 一键填入地址/端口/用户/私钥
 - 项目级 CLI 执行位置：`服务器 CLI`（远端跑）或 `本机 CLI`（本地跑，自动克隆/同步远端仓库并把分支推回服务器）
@@ -57,7 +58,7 @@
 
 ## 安装（Windows）
 
-安装包由仓库中的 `pnpm dist`（实际命令 `npm run dist`）构建，产物在 `release/Yifuyun-Workspace-Setup-<版本>.exe`。
+安装包由仓库中的 `pnpm dist`（实际命令 `npm run dist`）构建，产物在 `artifacts/Yifuyun-Workspace-Setup-<版本>.exe`。
 
 1. 双击安装包；安装向导里可以**选择安装到哪个盘/目录**（默认 `%LOCALAPPDATA%`，不需要管理员权限）
 2. 安装完成后桌面与开始菜单会出现「易付云工作台」
@@ -69,11 +70,9 @@
 
 ### 安装时报 NSIS “Error writing temporary file”
 
-这通常是安装器解包插件时的临时目录或安全软件问题（本机 360 主动防御会拦截未签名安装器的临时文件写入），不是安装包损坏。按顺序尝试：
+从 **0.4.2** 起，对外分发的 `Yifuyun-Workspace-Setup-*.exe` 已内嵌启动器：会先把 `TEMP`/`TMP` 指到 `%SystemDrive%\yfy-temp`（纯英文路径）再解包，避免中文用户名临时目录导致 NSIS 失败。直接双击安装包即可。
 
-1. 运行 `release/install-with-custom-temp.cmd`：它把 `TEMP`/`TMP` 指到 `D:\yfy-temp` 再启动安装器，可绕开中文用户名 Temp 路径与部分 NSIS 插件兼容问题
-2. 右键安装包 → **以管理员身份运行**；或在 360 里放行安装包后再装
-3. 免安装：解压 `release/Yifuyun-Workspace-<版本>-portable.zip`，直接运行 `Yifuyun Workspace.exe`（不需要安装器与 Temp）
+若仍被 360 等安全软件拦截临时文件写入：把安装包加入白名单，或运行同目录 `install-with-custom-temp.cmd`，或使用 `Yifuyun-Workspace-*-portable.exe` 免安装版。
 
 > 安装包未做代码签名，Windows SmartScreen 或第三方安全软件可能提示「未知发布者」。要显示真实发行者，需要申请代码签名证书或使用 Azure Trusted Signing，步骤见 [docs/signing.md](docs/signing.md)。选择「更多信息 → 仍要运行」即可；若安全软件直接拦截，请在安全软件中放行该安装包。
 >
@@ -195,7 +194,7 @@ npm install
 npm run dev          # 浏览器开发：API :8787 + Vite :5173
 npm run desktop      # 先构建，再以 Electron 打开
 npm run build        # 构建 node（tsc）与 web（vite）
-npm run dist         # 生成 Windows 安装包（release/）
+npm run dist         # 生成 Windows 安装包（artifacts/）
 npm test             # 单元测试（状态机 / 路由 / i18n 对齐）
 npm run typecheck    # 前后端类型检查
 ```

@@ -32,6 +32,10 @@ export interface RouteInput {
   machine: RouterMachine | null;
   history: { attempts: number; failures: number };
   available: RouterAvailability;
+  /** Agent-bound runtime. `mock` means "no preference" so heuristics can still pick a real CLI. */
+  preferredRuntime?: RuntimeId | string | null;
+  preferredThinking?: ThinkingLevel | null;
+  preferredModel?: string | null;
 }
 
 export type RouteReasonCode =
@@ -41,6 +45,7 @@ export type RouteReasonCode =
   | 'standard-main'
   | 'heavy-strong'
   | 'remote-no-cli'
+  | 'agent-prefer'
   | 'user-override'
   | 'llm-decided'
   | 'llm-failed';
@@ -193,7 +198,47 @@ export function decideRoute(input: RouteInput): RouteDecision {
   if (route.runtime === 'cli:claude' && !route.model) {
     route.model = claudeModelForTier(route.tier);
   }
-  return route;
+  return applyAgentPreference(route, input);
+}
+
+/** Prefer a concrete Agent binding when that runtime can actually run here. */
+function applyAgentPreference(route: RouteDecision, input: RouteInput): RouteDecision {
+  const preferred = input.preferredRuntime?.trim() || null;
+  const usableCli = input.available.cliRuntimes ?? [
+    ...(input.available.claude ? ['cli:claude'] : []),
+    ...(input.available.codex ? ['cli:codex'] : []),
+  ];
+  const apiReady = input.available.api && input.available.providerCount > 0;
+  let next: RouteDecision = route;
+
+  if (preferred && preferred !== 'mock') {
+    if (preferred.startsWith('cli:') && usableCli.includes(preferred) && preferred !== route.runtime) {
+      next = {
+        ...route,
+        runtime: preferred as RuntimeId,
+        executor: 'cli',
+        model: preferred === 'cli:claude' ? route.model ?? claudeModelForTier(route.tier) : null,
+        reasonCode: 'agent-prefer',
+        reason: `优先采用 Agent 绑定的执行器（${preferred}）`,
+      };
+    } else if (preferred === 'api:openai' && apiReady && preferred !== route.runtime) {
+      next = {
+        ...route,
+        runtime: 'api:openai',
+        executor: 'api',
+        model: null,
+        reasonCode: 'agent-prefer',
+        reason: '优先采用 Agent 绑定的 API 执行器',
+      };
+    }
+  }
+
+  const thinking = input.preferredThinking ?? next.thinking;
+  const preferredModel = input.preferredModel?.trim() || null;
+  const model =
+    preferredModel && isValidModelForRuntime(next.runtime, preferredModel) ? preferredModel : next.model;
+  if (thinking === next.thinking && model === next.model) return next;
+  return { ...next, thinking, model };
 }
 
 function decideRouteBase(input: RouteInput): RouteDecision {

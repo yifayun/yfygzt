@@ -66,7 +66,7 @@ describe('runtime presets', () => {
     expect(isValidModelForRuntime('cli:claude', 'sonnet')).toBe(true);
     expect(isValidModelForRuntime('cli:claude', 'gpt-4o')).toBe(false);
     expect(isValidModelForRuntime('cli:gemini', 'gemini-2.5-pro')).toBe(true);
-    expect(isValidModelForRuntime('api:openai', 'deepseek-chat')).toBe(false);
+    expect(isValidModelForRuntime('api:openai', 'deepseek-chat')).toBe(true);
   });
 
   it('labels built-in runtimes', () => {

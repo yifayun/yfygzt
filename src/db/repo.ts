@@ -115,7 +115,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.4.1',
+      version: '0.4.3',
     };
     return { ...defaults, ...parseJson<Partial<AppSettings>>(raw, {}) };
   }
@@ -276,8 +276,8 @@ export class Repo {
     return row?.api_key_cipher ?? null;
   }
 
-  createProvider(input: { name: string; baseUrl: string; model: string; apiKeyCipher: string | null }): Provider {
-    const id = `prov_${nanoid(10)}`;
+  createProvider(input: { id?: string; name: string; baseUrl: string; model: string; apiKeyCipher: string | null }): Provider {
+    const id = input.id ?? `prov_${nanoid(10)}`;
     this.db.run('INSERT INTO providers (id, name, base_url, model, api_key_cipher, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
       id,
       input.name,
@@ -287,6 +287,27 @@ export class Repo {
       now(),
     ]);
     return this.listProviders().find((p) => p.id === id)!;
+  }
+
+  /** Create or update a provider with a fixed id (used by built-in relays like Yunapi). */
+  upsertProvider(input: { id: string; name: string; baseUrl: string; model: string; apiKeyCipher?: string | null }): Provider {
+    const existing = this.db.get<Row>('SELECT id FROM providers WHERE id = ?', [input.id]);
+    if (existing) {
+      this.updateProvider(input.id, {
+        name: input.name,
+        baseUrl: input.baseUrl,
+        model: input.model,
+        ...(input.apiKeyCipher !== undefined ? { apiKeyCipher: input.apiKeyCipher } : {}),
+      });
+      return this.listProviders().find((provider) => provider.id === input.id)!;
+    }
+    return this.createProvider({
+      id: input.id,
+      name: input.name,
+      baseUrl: input.baseUrl,
+      model: input.model,
+      apiKeyCipher: input.apiKeyCipher ?? null,
+    });
   }
 
   updateProvider(id: string, patch: { name?: string; baseUrl?: string; model?: string; apiKeyCipher?: string | null }): void {

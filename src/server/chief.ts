@@ -1,4 +1,5 @@
 import type { Agent, Project, Task } from '../shared/types';
+import { AGENT_ROLE_HINTS } from '../shared/agents';
 import { slugify, truncate } from '../shared/utils';
 import type { Repo } from '../db/repo';
 import type { ApiProvider } from '../engine';
@@ -9,12 +10,6 @@ export interface ChiefOutcome {
   created: Task[];
   action?: 'confirm' | 'start' | 'done';
 }
-
-const ROLE_HINTS: { agent: RegExp; keywords: RegExp }[] = [
-  { agent: /前端|界面|ui|page/i, keywords: /首页|页面|样式|ui|交互|组件|前端|视觉|css|html/i },
-  { agent: /后端|服务|接口|api/i, keywords: /接口|数据库|api|脚本|构建|部署|后端|服务|数据/i },
-  { agent: /测试|评审|review/i, keywords: /测试|验收|评审|回归|覆盖率/i },
-];
 
 /**
  * The scripted Chief. It keeps the orchestration conversation useful without
@@ -228,9 +223,10 @@ ${item}
 
 function pickAgent(agents: Agent[], item: string): Agent | null {
   const candidates = agents.filter((agent) => agent.name !== '总管');
-  for (const hint of ROLE_HINTS) {
+  for (const hint of AGENT_ROLE_HINTS) {
     if (hint.agent.test(item) || hint.keywords.test(item)) {
-      const match = candidates.find((agent) => hint.agent.test(agent.name) || hint.agent.test(agent.role));
+      // Match by name only — role prose often reuses words like「接口」and would steal assignments.
+      const match = candidates.find((agent) => hint.agent.test(agent.name));
       if (match) return match;
     }
   }

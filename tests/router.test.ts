@@ -197,3 +197,57 @@ describe('decision provider selection', () => {
     expect(pickDecisionProvider([{ id: 'x', hasKey: false }], 'x')).toBeNull();
   });
 });
+
+describe('agent runtime preference', () => {
+  it('treats mock binding as no preference so a verified CLI can still win', () => {
+    const route = decideRoute({
+      ...base,
+      preferredRuntime: 'mock',
+      preferredThinking: 'high',
+      available: { mock: true, claude: true, codex: true, api: false, providerCount: 0, cliRuntimes: ['cli:claude', 'cli:codex'] },
+      machine: { ...base.machine!, claude: true, codex: true, cliRuntimes: ['cli:claude', 'cli:codex'] },
+    });
+    expect(route.runtime).toBe('cli:claude');
+    expect(route.thinking).toBe('high');
+    expect(route.reasonCode).toBe('light-fast');
+  });
+
+  it('prefers the agent-bound CLI when it is verified on the machine', () => {
+    const route = decideRoute({
+      ...base,
+      preferredRuntime: 'cli:codex',
+      preferredThinking: 'medium',
+      available: { mock: true, claude: true, codex: true, api: false, providerCount: 0, cliRuntimes: ['cli:claude', 'cli:codex'] },
+      machine: { ...base.machine!, claude: true, codex: true, cliRuntimes: ['cli:claude', 'cli:codex'] },
+    });
+    expect(route.runtime).toBe('cli:codex');
+    expect(route.executor).toBe('cli');
+    expect(route.reasonCode).toBe('agent-prefer');
+    expect(route.thinking).toBe('medium');
+  });
+
+  it('ignores an unbound CLI preference that the machine cannot run', () => {
+    const route = decideRoute({
+      ...base,
+      preferredRuntime: 'cli:codex',
+      available: { mock: true, claude: true, codex: false, api: false, providerCount: 0, cliRuntimes: ['cli:claude'] },
+      machine: { ...base.machine!, claude: true, codex: false, cliRuntimes: ['cli:claude'] },
+    });
+    expect(route.runtime).toBe('cli:claude');
+    expect(route.reasonCode).toBe('light-fast');
+  });
+
+  it('prefers the agent-bound API executor when a provider is ready', () => {
+    const route = decideRoute({
+      ...base,
+      preferredRuntime: 'api:openai',
+      preferredModel: 'gpt-4o-mini',
+      available: { mock: true, claude: true, codex: false, api: true, providerCount: 1, cliRuntimes: ['cli:claude'] },
+      machine: { ...base.machine!, claude: true, cliRuntimes: ['cli:claude'] },
+    });
+    expect(route.runtime).toBe('api:openai');
+    expect(route.executor).toBe('api');
+    expect(route.reasonCode).toBe('agent-prefer');
+    expect(route.model).toBe('gpt-4o-mini');
+  });
+});

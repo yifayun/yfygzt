@@ -65,7 +65,7 @@ export function StartDialog({
     setRoute(task.route ?? null);
     overrodeRef.current = task.route?.decidedBy === 'user';
     routePreview.mutate(
-      { id: task.id, machineId: task.machineId },
+      { id: task.id, machineId: task.machineId, agentId: task.agentId },
       {
         onSuccess: (preview) => {
           if (!overrodeRef.current) setRoute(preview);
@@ -87,18 +87,25 @@ export function StartDialog({
   const current = route ?? task?.route ?? null;
   const chosenRuntime = useMemo(() => RUNTIMES.find((item) => item.value === current?.runtime) ?? RUNTIMES[0]!, [current?.runtime]);
 
-  const recompute = () => {
+  const previewRoute = (nextMachineId: string | null, nextAgentId: string | null, toastOnDone = false) => {
     if (!task) return;
     routePreview.mutate(
-      { id: task.id, machineId },
+      { id: task.id, machineId: nextMachineId, agentId: nextAgentId },
       {
         onSuccess: (preview) => {
           setRoute(preview);
-          toast.message(t('newTask.routeRecalc'), { description: reasonText(preview.reasonCode as RouteReasonCode, language) });
+          overrodeRef.current = false;
+          if (toastOnDone) {
+            toast.message(t('newTask.routeRecalc'), {
+              description: reasonText(preview.reasonCode as RouteReasonCode, language),
+            });
+          }
         },
       },
     );
   };
+
+  const recompute = () => previewRoute(machineId, agentId, true);
 
   const overrideRuntime = (value: string) => {
     overrodeRef.current = true;
@@ -162,7 +169,14 @@ export function StartDialog({
           ) : null}
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('newTask.agent')}>
-              <Select value={agentId ?? ''} onChange={(event) => setAgentId(event.target.value || null)}>
+              <Select
+                value={agentId ?? ''}
+                onChange={(event) => {
+                  const next = event.target.value || null;
+                  setAgentId(next);
+                  if (!overrodeRef.current) previewRoute(machineId, next);
+                }}
+              >
                 <option value="">{t('newTask.autoMachine')}</option>
                 {agents.map((agent) => (
                   <option key={agent.id} value={agent.id}>
@@ -175,13 +189,9 @@ export function StartDialog({
               <Select
                 value={machineId ?? ''}
                 onChange={(event) => {
-                  setMachineId(event.target.value || null);
-                  if (task) {
-                    routePreview.mutate(
-                      { id: task.id, machineId: event.target.value || null },
-                      { onSuccess: (preview) => setRoute(preview) },
-                    );
-                  }
+                  const next = event.target.value || null;
+                  setMachineId(next);
+                  if (!overrodeRef.current) previewRoute(next, agentId);
                 }}
               >
                 <option value="">{t('newTask.autoMachine')}</option>

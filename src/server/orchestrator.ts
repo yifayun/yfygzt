@@ -75,7 +75,8 @@ export class Orchestrator {
     const machineId = options.machineId ?? task.machineId ?? project.machineId;
     const machine = this.requireMachine(machineId);
     const agent = this.resolveAgent(options.agentId ?? task.agentId);
-    const route = options.route ?? (await this.routeService.route(task, project, machine));
+    const route =
+      options.route ?? (await this.routeService.route(task, project, machine, { agentId: agent?.id ?? null }));
 
     const moved = this.apply(task, options.mode === 'plan' ? 'start-plan' : 'start-run');
     const updated = this.deps.repo.updateTask(taskId, {
@@ -261,11 +262,13 @@ export class Orchestrator {
     return task;
   }
 
-  async routePreview(taskId: string, machineId?: string | null): Promise<Route> {
+  async routePreview(taskId: string, machineId?: string | null, agentId?: string | null): Promise<Route> {
     const task = this.requireTask(taskId);
     const project = this.requireProject(task.projectId);
     const machine = this.requireMachine(machineId ?? task.machineId ?? project.machineId);
-    return this.routeService.route(task, project, machine);
+    return this.routeService.route(task, project, machine, {
+      agentId: agentId !== undefined ? agentId : task.agentId,
+    });
   }
 
   isRunning(taskId: string): boolean {
@@ -380,7 +383,7 @@ export class Orchestrator {
     const project = this.requireProject(task.projectId);
     const machine = this.requireMachine(task.machineId ?? project.machineId);
     const agent = this.resolveAgent(task.agentId);
-    const route = task.route ?? (await this.routeService.route(task, project, machine));
+    const route = task.route ?? (await this.routeService.route(task, project, machine, { agentId: agent?.id ?? null }));
     const controller = new AbortController();
     this.active.set(task.id, { taskId: task.id, machineId: machine.id, controller });
 

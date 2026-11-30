@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { Agent } from '../../../shared/types';
 import { useBootstrap, useCreateAgent, useUpdateAgent } from '../../lib/hooks';
+import { api } from '../../lib/api';
 import { useT } from '../../i18n';
-import { Button, Dialog, DialogContent, Field, Input, Select, Switch, Textarea } from '../ui';
+import { Button, Dialog, DialogContent, Field, Input, Select, Spinner, Switch, Textarea } from '../ui';
 import { toast } from 'sonner';
 
 import { RUNTIME_PRESETS, runtimeName } from '../../../shared/runtimes';
@@ -13,7 +14,7 @@ const RUNTIMES = [
   { value: 'api:openai', label: runtimeName('api:openai') },
 ];
 
-const EMOJIS = ['🤖', '🧭', '🎨', '🧱', '🔍', '🧪', '⚙️', '📦', '✍️', '🛰️'];
+const EMOJIS = ['🤖', '🧭', '📐', '🎨', '🧱', '🚀', '🔍', '🧪', '🛡️', '✍️', '⚙️', '📦', '🛰️'];
 const COLORS = ['#34D3B4', '#6EA8FE', '#A78BFA', '#F5A524', '#F25F5C', '#3DDC97'];
 
 export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agent: Agent | null; onOpenChange: (open: boolean) => void }) {
@@ -35,6 +36,8 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
     merge: false,
     remoteShell: false,
   });
+  const [models, setModels] = useState<string[]>([]);
+  const [fetching, setFetching] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -51,7 +54,31 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
       merge: agent?.permissions.merge ?? false,
       remoteShell: agent?.permissions.remoteShell ?? false,
     });
+    setModels([]);
   }, [open, agent]);
+
+  const selectedProvider = providers.find((item) => item.id === form.providerId) ?? (form.providerId ? null : providers[0] ?? null);
+
+  const fetchModels = async () => {
+    const provider = form.providerId ? providers.find((item) => item.id === form.providerId) : selectedProvider;
+    if (!provider) {
+      toast.error(t('team.modelNeedProvider'));
+      return;
+    }
+    setFetching(true);
+    try {
+      const result = await api.post<{ models: string[] }>('/api/providers/models', {
+        baseUrl: provider.baseUrl,
+        providerId: provider.id,
+      });
+      setModels(result.models ?? []);
+      toast.success(result.models?.length ? `${result.models.length} ${t('settings.modelsFound')}` : t('settings.modelsEmpty'));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setFetching(false);
+    }
+  };
 
   const submit = () => {
     if (!form.name.trim()) return;
@@ -129,9 +156,6 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
                 ))}
               </Select>
             </Field>
-            <Field label={t('team.model')} hint="haiku / sonnet / opus">
-              <Input value={form.model} onChange={(event) => setForm({ ...form, model: event.target.value })} placeholder="默认" />
-            </Field>
             <Field label={t('team.thinking')}>
               <Select value={form.thinking} onChange={(event) => setForm({ ...form, thinking: event.target.value })}>
                 <option value="low">{t('newTask.thinking_low')}</option>
@@ -140,6 +164,30 @@ export function AgentDialog({ open, agent, onOpenChange }: { open: boolean; agen
               </Select>
             </Field>
           </div>
+          <Field label={t('team.model')} hint={t('team.modelHint')}>
+            <div className="flex items-center gap-1.5">
+              <Input
+                list="agent-model-options"
+                value={form.model}
+                onChange={(event) => setForm({ ...form, model: event.target.value })}
+                placeholder={selectedProvider?.model || t('team.modelDefault')}
+              />
+              <datalist id="agent-model-options">
+                {models.map((item) => (
+                  <option key={item} value={item} />
+                ))}
+              </datalist>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={fetching || (!form.providerId && !providers.some((item) => item.hasKey))}
+                onClick={() => void fetchModels()}
+              >
+                {fetching ? <Spinner size={12} /> : null}
+                {t('settings.fetchModels')}
+              </Button>
+            </div>
+          </Field>
           <div className="flex items-center gap-2">
             <span className="text-[11.5px] text-muted">{t('team.avatar')}</span>
             {COLORS.map((color) => (

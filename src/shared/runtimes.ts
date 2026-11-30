@@ -129,5 +129,6 @@ export function buildRuntimeArgv(preset: RuntimePreset, prompt: string, model: s
 export function isValidModelForRuntime(runtime: string, model: string): boolean {
   if (runtime === 'cli:claude') return /^(haiku|sonnet|opus)(-[\w.]+)?$/i.test(model);
   if (runtime.startsWith('cli:')) return /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,60}$/.test(model);
+  if (runtime === 'api:openai') return /^[A-Za-z0-9][A-Za-z0-9._:/-]{1,80}$/.test(model);
   return false;
 }

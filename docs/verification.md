@@ -200,7 +200,7 @@ resources.pak / *.dll / locales / …
 - 首次启动只初始化：团队、4 个默认 Agent、本机；`projects=0 tasks=0 topics=0 connections=0 providers=0`
 - 空工作区点「加载示例数据」才生成示例项目；再次调用会被 409 拒绝（已有项目）
 - Chief 在无项目时回复引导语，不创建任务
-- 升级安装：`seedDefaults` 只在团队缺失时初始化，既有团队/机器/Agent/设置一律不动；`demo` 不会被自动写入
+- 升级安装：`seedDefaults` 只在团队缺失时初始化团队/设置；缺省角色按名称补齐，既有 Agent/机器/设置不动；`demo` 不会被自动写入
 - 新增应用内「使用教程」页（`/guide`，Markdown 渲染 `src/web/content/guide.md`）与 [docs/GUIDE.md](../docs/GUIDE.md)
 
 
@@ -343,4 +343,17 @@ resources.pak / *.dll / locales / …
 - `routerProviderId` 存入设置，`pickDecisionProvider` 优先使用该渠道，缺失时回退第一个可用渠道（单测覆盖）
 - 决策发生在任务启动前的路由预览；结果写入任务 route，界面上显示「由决策模型选择执行器」
 - 截图：`docs/screenshots/router-decision-model.png`
+
+## 32. 内置 Yunapi 中转站（0.4.2）
+
+- 设置页新增「Yunapi 中转站」面板：粘贴密钥、拉取/填写模型，一键配置决策模型与多 Agent
+- `POST /api/providers/yunapi`：写入固定渠道 `https://api.yunapi.sbs/v1`，可选开启 `routerMode=llm` 并绑定全部非 CLI Agent 到 `api:openai`
+- Provider 对话框新增「填入 Yunapi」快捷预设；单测覆盖 base URL 识别
+
+## 33. 安装包 TEMP 启动器（0.4.2 / 0.4.3）
+
+- `npm run dist` 先打到 `D:/yfy-dist`（避开路径中的 `\r`），再跑 `scripts/make-setup-launcher.mjs --from D:/yfy-dist`
+- 引导程序启动时把 `TEMP`/`TMP` 指到 `%SystemDrive%\yfy-temp`，再解出并运行内嵌 NSIS，避免中文用户名临时目录触发 “Error writing temporary file”
+- 产物落到 `artifacts/`：对外 `Setup-*.exe`（已包装）、`*.nsis-inner.exe`（原始 NSIS）、`install-with-custom-temp.cmd`
+- 欢迎页增加「配置 Yunapi」入口；教程优先介绍 Yunapi 一键配置
 

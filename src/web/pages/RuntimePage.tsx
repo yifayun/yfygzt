@@ -1,7 +1,9 @@
 import { useNavigate } from 'react-router-dom';
 import { Activity, Cpu, KeyRound, Sparkles, Terminal, Zap } from 'lucide-react';
-import { useBootstrap, useTasks } from '../lib/hooks';
+import { findYunapiProvider } from '../../shared/yunapi';
+import { useBootstrap, useTasks, useUsageSummary } from '../lib/hooks';
 import { useT } from '../i18n';
+import { formatTokens } from '../lib/format';
 import { Badge, Button, EmptyState } from '../components/ui';
 
 export function RuntimePage() {
@@ -9,14 +11,17 @@ export function RuntimePage() {
   const navigate = useNavigate();
   const { data } = useBootstrap();
   const { data: tasks } = useTasks();
+  const usage = useUsageSummary();
   const machines = data?.machines ?? [];
   const providers = data?.providers ?? [];
+  const yunapi = findYunapiProvider(providers);
   const all = tasks ?? [];
   const running = all.filter((task) => ['queued', 'planning', 'building'].includes(task.phase));
 
   const detectedCli = [...new Set(machines.flatMap((machine) => Object.keys(machine.capabilities.runtimes ?? {})))];
   const verifiedCli = [...new Set(machines.flatMap((machine) => machine.capabilities.verifiedRuntimes ?? []))];
   const cliReady = verifiedCli.length > 0;
+  const apiReady = providers.some((provider) => provider.hasKey);
 
   return (
     <div className="flex h-full flex-col">
@@ -36,12 +41,12 @@ export function RuntimePage() {
           <section className="rounded-xl border border-line bg-surface p-4">
             <div className="flex items-center gap-2">
               <Sparkles className="h-3.5 w-3.5 text-brand" />
-              <h2 className="text-[12px] font-semibold text-ink">Executors</h2>
+              <h2 className="text-[12px] font-semibold text-ink">{t('runtime.executors')}</h2>
             </div>
             <div className="mt-2.5 space-y-2">
               <ExecutorRow
-                name="内置模拟器"
-                desc="无需任何 Key，按任务脚本生成真实文件与 diff，用来验证完整闭环。"
+                name={t('runtime.mock')}
+                desc={t('runtime.mockDesc')}
                 ready
                 onOpen={() => navigate('/')}
               />
@@ -49,21 +54,57 @@ export function RuntimePage() {
                 name="Claude Code / Codex"
                 desc={
                   cliReady
-                    ? `已验证 ${verifiedCli.length} 个 CLI，路由会自动优先使用。`
+                    ? t('runtime.cliReady', { count: verifiedCli.length })
                     : detectedCli.length
-                      ? `检测到 ${detectedCli.length} 个 CLI，但还没验证登录；到「机器」页点「验证」后启用。`
-                      : '没有检测到 CLI Agent；可在机器上安装 Claude Code / Codex 等后重新探测。'
+                      ? t('runtime.cliDetected', { count: detectedCli.length })
+                      : t('runtime.cliNone')
                 }
                 ready={cliReady}
                 onOpen={() => navigate('/machines')}
               />
               <ExecutorRow
-                name="API 模型"
-                desc={providers.length ? '已配置 Provider，可用于 API 执行器。' : '未配置 Provider；到「设置 → 模型 Provider」填入 OpenAI 兼容的 Key。'}
-                ready={providers.length > 0}
+                name={t('runtime.api')}
+                desc={
+                  yunapi?.hasKey
+                    ? t('runtime.yunapiReady', { model: yunapi.model })
+                    : apiReady
+                      ? t('runtime.apiReady')
+                      : t('runtime.apiEmpty')
+                }
+                ready={apiReady}
                 onOpen={() => navigate('/settings')}
               />
             </div>
+          </section>
+
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Zap className="h-3.5 w-3.5 text-brand" />
+                <h2 className="text-[12px] font-semibold text-ink">{t('settings.usage')}</h2>
+              </div>
+              <span className="font-mono text-[11px] text-ink">
+                {formatTokens(usage.data?.totalTokens ?? 0)} {t('common.tokens')}
+              </span>
+            </div>
+            <p className="mt-1 text-[10.5px] text-faint">
+              {t('runtime.usageHint', { tasks: usage.data?.taskCount ?? 0, runs: usage.data?.runCount ?? 0 })}
+            </p>
+            {usage.data?.byAgent?.some((item) => item.tokens > 0) ? (
+              <div className="mt-2 divide-y divide-line/60">
+                {usage.data.byAgent
+                  .filter((item) => item.tokens > 0)
+                  .sort((a, b) => b.tokens - a.tokens)
+                  .map((item) => (
+                    <div key={item.id} className="flex items-center justify-between py-1.5 text-[11.5px]">
+                      <span className="text-ink">{item.name}</span>
+                      <span className="font-mono text-faint">{formatTokens(item.tokens)}</span>
+                    </div>
+                  ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-[11px] text-faint">{t('settings.usageEmpty')}</p>
+            )}
           </section>
 
           <section className="rounded-xl border border-line bg-surface p-4">
