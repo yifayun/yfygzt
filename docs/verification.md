@@ -385,3 +385,12 @@ resources.pak / *.dll / locales / …
 - 干跑通过：识别到已安装 `Yifuyun Workspace 0.4.2`（`D:\Yifuyun Workspace`），数据目录 127 个文件 / 25,859,249 字节
 - 正式执行需要 `-Confirm`；尚未运行，等待用户确认
 - 另：直接启动 `D:\yfy-dist\win-unpacked\Yifuyun Workspace.exe` 做打包态冒烟时进程立即退出且未写 desktop.log，与之前 360 拦截未签名程序的现象一致；开发态与用户已安装实例均可正常启动
+
+
+## 35. 卸载验证实验与失败原因定位（0.4.3）
+
+- 已安装状态：`Yifuyun Workspace 0.4.2`，`D:\Yifuyun Workspace`；`HKCU\Software\96a6cf0d-b363-501a-b2f4-d8d8f06eb2a6\InstallLocation` = `D:\Yifuyun Workspace`；UninstallString 带 `/currentuser`
+- 实验一（副本 + `_?=`）：卸载器退出码 0，注册表/快捷方式被删除、数据保留，但副本目录 106 个文件（421 MB）仍在 → `_?=` 未生效
+- 实验二（真实卸载器 `/S`，先全量备份）：退出码 0，注册表被删除、数据保留，但安装目录与桌面/开始菜单快捷方式均未删除；已从备份恢复（注册表 0.4.2、程序目录、数据 127 个文件）
+- 原因定位：`multiUser.nsh` 的 `setInstallModePerUser` 从 `HKCU\Software\<APP_GUID>\InstallLocation` 取 `$INSTDIR`；不带 `/currentuser` 时卸载器按 all-users 上下文运行，读 HKLM（不存在）→ `$INSTDIR` 落空、快捷方式按 all-users 删除，于是目录/快捷方式残留
+- 下一步：带 `/S /currentuser` 重跑（脚本已改），但当前应用正在运行（用户 20:05 启动），需要先退出应用
