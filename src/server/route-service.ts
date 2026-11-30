@@ -21,6 +21,11 @@ interface CacheEntry {
 }
 
 /** Computes the execution route for a task, with a short-lived repo profile cache. */
+export function pickDecisionProvider<T extends { id: string; hasKey: boolean }>(providers: T[], wanted?: string | null): T | null {
+  const usable = providers.filter((provider) => provider.hasKey);
+  return usable.find((provider) => provider.id === wanted) ?? usable[0] ?? null;
+}
+
 export class RouteService {
   private cache = new Map<string, CacheEntry>();
 
@@ -119,6 +124,10 @@ export class RouteService {
     this.cache.delete(projectId);
   }
 
+  private decisionProvider() {
+    return pickDecisionProvider(this.repo.listProviders(), this.repo.getSettings().routerProviderId);
+  }
+
   private async askDecisionModel(
     task: Task,
     project: Project,
@@ -127,7 +136,7 @@ export class RouteService {
     heuristic: Route,
     allowed: RuntimeId[],
   ): Promise<LlmDecision> {
-    const provider = this.repo.listProviders().find((item) => item.hasKey);
+    const provider = this.decisionProvider();
     if (!provider) throw new Error('no provider');
     const cipher = this.repo.getProviderSecret(provider.id);
     if (!cipher) throw new Error('no key');

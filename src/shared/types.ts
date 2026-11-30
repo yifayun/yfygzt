@@ -286,6 +286,7 @@ export interface AppSettings {
   language: 'zh-CN' | 'en-US';
   chiefAgentId: string | null;
   routerMode: 'heuristic' | 'llm';
+  routerProviderId?: string | null;
   dataDir: string;
   version: string;
 }

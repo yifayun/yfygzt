@@ -52,6 +52,7 @@ export function SettingsPage() {
   const connections = data?.connections ?? [];
   const machine = data?.machines.find((item) => item.kind === 'local');
   const routerMode = data?.settings.routerMode ?? 'heuristic';
+  const routerProviderId = data?.settings.routerProviderId ?? '';
 
   return (
     <div className="flex h-full flex-col">
@@ -105,16 +106,39 @@ export function SettingsPage() {
 
           <section className="rounded-xl border border-line bg-surface p-4">
             <h2 className="text-[12px] font-semibold text-ink">{t('settings.router')}</h2>
-            <div className="mt-2 flex items-center justify-between text-[12px] text-muted">
-              <span>{t('settings.router')}</span>
-              <Select
-                className="h-7 w-[260px] text-[11.5px]"
-                value={routerMode}
-                onChange={(event) => saveSettings.mutate({ routerMode: event.target.value as 'heuristic' | 'llm' })}
-              >
-                <option value="heuristic">{t('settings.routerHeuristic')}</option>
-                <option value="llm">{t('settings.routerLlm')}</option>
-              </Select>
+            <p className="mt-1.5 text-[11px] leading-5 text-faint">{t('settings.routerHint')}</p>
+            <div className="mt-2 space-y-2 text-[12px] text-muted">
+              <div className="flex items-center justify-between">
+                <span>{t('settings.routerMode')}</span>
+                <Select
+                  className="h-7 w-[260px] text-[11.5px]"
+                  value={routerMode}
+                  onChange={(event) => saveSettings.mutate({ routerMode: event.target.value as 'heuristic' | 'llm' })}
+                >
+                  <option value="heuristic">{t('settings.routerHeuristic')}</option>
+                  <option value="llm">{t('settings.routerLlm')}</option>
+                </Select>
+              </div>
+              {routerMode === 'llm' ? (
+                <div className="flex items-center justify-between">
+                  <span>{t('settings.routerProvider')}</span>
+                  <Select
+                    className="h-7 w-[260px] text-[11.5px]"
+                    value={routerProviderId}
+                    onChange={(event) => saveSettings.mutate({ routerProviderId: event.target.value || null })}
+                  >
+                    <option value="">{t('settings.routerAuto')}</option>
+                    {providers.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} · {item.model}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              ) : null}
+              {routerMode === 'llm' && providers.length === 0 ? (
+                <div className="text-[11px] text-waiting">{t('settings.routerNoProvider')}</div>
+              ) : null}
             </div>
           </section>
 

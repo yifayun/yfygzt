@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyLlmDecision, decideRoute, scoreTask, type RouteInput } from '../src/shared/router';
+import { pickDecisionProvider } from '../src/server/route-service';
 
 const base: RouteInput = {
   title: '给首页加订阅区块',
@@ -179,5 +180,20 @@ describe('model selection', () => {
     const invalid = applyLlmDecision(route, { runtime: 'cli:claude', model: 'gpt-4o' }, ['mock', 'cli:claude']);
     expect(invalid.model).toBe(route.model);
     expect(invalid.decidedBy).toBe('llm');
+  });
+});
+
+
+describe('decision provider selection', () => {
+  it('honours the configured channel and falls back to the first usable one', () => {
+    const providers = [
+      { id: 'a', hasKey: false },
+      { id: 'b', hasKey: true },
+      { id: 'c', hasKey: true },
+    ];
+    expect(pickDecisionProvider(providers, 'c')?.id).toBe('c');
+    expect(pickDecisionProvider(providers, 'a')?.id).toBe('b');
+    expect(pickDecisionProvider(providers, null)?.id).toBe('b');
+    expect(pickDecisionProvider([{ id: 'x', hasKey: false }], 'x')).toBeNull();
   });
 });
