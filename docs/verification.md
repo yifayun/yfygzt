@@ -364,8 +364,16 @@ resources.pak / *.dll / locales / …
 - 版本 `0.4.3`；最新提交 `772ad74`（已推送 main）
 - 构建：`electron-builder --win nsis --x64 --config.directories.output=D:/yfy-dist`，再用 `scripts/make-setup-launcher.mjs` 包装为自解压安装引导
 - 包装校验：MZ 头正常，尾部 int64 负载长度 129034190 = 内层 NSIS 大小；最终文件 129041366 字节
-- SHA256 `28e2ec75916adeb5da31ddae13043ae8ea9c22423a25074d9ea6bf799ec1d2f8`
+- SHA256 `cdabd52f8bff3525acad2e4dd7331d327ce08b752188f0a2208d52654460606e`
 - 发布资产：`Yifuyun-Workspace-Setup-0.4.3.exe`、`Yifuyun-Workspace-Setup-0.4.3.sha256.txt`
 - 下载：https://github.com/yifayun/yfygzt/releases/tag/v0.4.3
 - 安装包内含 `resources/app-icon.ico`；asar 中已确认 Yunapi 面板、/api/usage、/api/providers/yunapi 路由
 - 仍未完成：代码签名；卸载流程实测；自动更新元数据（latest.yml 描述内层 NSIS，包装后需重算）
+
+
+## 33. 包装器重建与 Release 资产替换（0.4.3）
+
+- 修复 `make-setup-launcher.mjs`：包装后不再把内层 NSIS 的 `latest.yml` / `.blockmap` 复制进 `artifacts`（避免自动更新元数据指向错误的文件）
+- 清理 `artifacts` 中 0.4.2 旧安装包、便携版与旧 blockmap，仅保留 0.4.3
+- 重新编译引导器后包装器哈希变化（C# 引导器含编译期时间戳）：新 SHA256 `cdabd52f8bff3525acad2e4dd7331d327ce08b752188f0a2208d52654460606e`
+- 已删除并重新上传 Release 资产（exe + sha256.txt），Release 说明同步更新哈希

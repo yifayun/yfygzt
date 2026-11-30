@@ -145,10 +145,12 @@ async function main() {
   copyHelper(artifactsDir);
   if (sourceDir !== artifactsDir) copyHelper(sourceDir);
 
-  // Also keep portable / other siblings if they were built into the source dir.
+  // Keep portable / debug metadata, but never copy latest.yml / .blockmap here:
+  // they describe the *inner* NSIS file and would mislead an auto-updater after
+  // the launcher wrapped the installer.
   if (sourceDir !== artifactsDir) {
     for (const name of fs.readdirSync(sourceDir)) {
-      if (/portable/i.test(name) || name.endsWith('.yml') || name === 'builder-debug.yml') {
+      if (/portable/i.test(name) || name === 'builder-debug.yml') {
         fs.copyFileSync(path.join(sourceDir, name), path.join(artifactsDir, name));
       }
     }
