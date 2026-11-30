@@ -357,3 +357,15 @@ resources.pak / *.dll / locales / …
 - 产物落到 `artifacts/`：对外 `Setup-*.exe`（已包装）、`*.nsis-inner.exe`（原始 NSIS）、`install-with-custom-temp.cmd`
 - 欢迎页增加「配置 Yunapi」入口；教程优先介绍 Yunapi 一键配置
 
+
+
+## 32. 0.4.3 发布（GitHub Release）
+
+- 版本 `0.4.3`；最新提交 `772ad74`（已推送 main）
+- 构建：`electron-builder --win nsis --x64 --config.directories.output=D:/yfy-dist`，再用 `scripts/make-setup-launcher.mjs` 包装为自解压安装引导
+- 包装校验：MZ 头正常，尾部 int64 负载长度 129034190 = 内层 NSIS 大小；最终文件 129041366 字节
+- SHA256 `28e2ec75916adeb5da31ddae13043ae8ea9c22423a25074d9ea6bf799ec1d2f8`
+- 发布资产：`Yifuyun-Workspace-Setup-0.4.3.exe`、`Yifuyun-Workspace-Setup-0.4.3.sha256.txt`
+- 下载：https://github.com/yifayun/yfygzt/releases/tag/v0.4.3
+- 安装包内含 `resources/app-icon.ico`；asar 中已确认 Yunapi 面板、/api/usage、/api/providers/yunapi 路由
+- 仍未完成：代码签名；卸载流程实测；自动更新元数据（latest.yml 描述内层 NSIS，包装后需重算）
