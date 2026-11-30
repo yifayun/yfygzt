@@ -394,3 +394,10 @@ resources.pak / *.dll / locales / …
 - 实验二（真实卸载器 `/S`，先全量备份）：退出码 0，注册表被删除、数据保留，但安装目录与桌面/开始菜单快捷方式均未删除；已从备份恢复（注册表 0.4.2、程序目录、数据 127 个文件）
 - 原因定位：`multiUser.nsh` 的 `setInstallModePerUser` 从 `HKCU\Software\<APP_GUID>\InstallLocation` 取 `$INSTDIR`；不带 `/currentuser` 时卸载器按 all-users 上下文运行，读 HKLM（不存在）→ `$INSTDIR` 落空、快捷方式按 all-users 删除，于是目录/快捷方式残留
 - 下一步：带 `/S /currentuser` 重跑（脚本已改），但当前应用正在运行（用户 20:05 启动），需要先退出应用
+
+
+## 36. 左侧栏展开/收起
+
+- Rail 顶部品牌标记下方新增「收起/展开侧栏」按钮（PanelLeft 图标，带 `aria-expanded` 与中文 tooltip）
+- 复用既有 `sidebarCollapsed` 状态（localStorage 持久化）与 Ctrl/Cmd+B 快捷键
+- 实测：点击收起后 `<aside>` 消失、按钮变为「展开侧栏」；再点击恢复；Ctrl+B 同样可切换（`sidebar-collapsed.png` / `sidebar-expanded.png`）

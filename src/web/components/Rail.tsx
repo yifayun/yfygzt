@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, Cpu, Inbox, Moon, Plus, Search, Settings, Sun, Users } from 'lucide-react';
+import { Activity, BookOpen, Cpu, Inbox, Moon, PanelLeft, Plus, Search, Settings, Sun, Users } from 'lucide-react';
 import { useBootstrap } from '../lib/hooks';
 import { useAppStore } from '../store/app';
 import { useT } from '../i18n';
@@ -57,15 +57,25 @@ export function Rail() {
   const navigate = useNavigate();
   const location = useLocation();
   const { data } = useBootstrap();
-  const { openCompose, setPaletteOpen, theme, setTheme } = useAppStore();
+  const { openCompose, setPaletteOpen, theme, setTheme, sidebarCollapsed, toggleSidebar } = useAppStore();
   const unread = data?.counts.inboxUnread ?? 0;
   const path = location.pathname;
   const isDark = theme === 'dark' || (theme === 'system' && !window.matchMedia('(prefers-color-scheme: light)').matches);
 
   return (
     <nav className="flex w-[54px] shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-3">
-      <button type="button" onClick={() => navigate('/')} aria-label={t('app.name')} className="mb-2 rounded-lg">
+      <button type="button" onClick={() => navigate('/')} aria-label={t('app.name')} className="mb-1 rounded-lg">
         <BrandMark size={26} />
+      </button>
+      <button
+        type="button"
+        onClick={toggleSidebar}
+        title={sidebarCollapsed ? t('nav.expand') : t('nav.collapse')}
+        aria-label={sidebarCollapsed ? t('nav.expand') : t('nav.collapse')}
+        aria-expanded={!sidebarCollapsed}
+        className="mb-2 flex h-7 w-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-ink"
+      >
+        <PanelLeft className="h-3.5 w-3.5" />
       </button>
 
       <RailButton label={`${t('nav.new')} · ${t('newTask.title')}`} icon={<Plus className="h-[17px] w-[17px]" />} primary tour="rail-new" onClick={() => openCompose()} />
