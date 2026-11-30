@@ -377,3 +377,11 @@ resources.pak / *.dll / locales / …
 - 清理 `artifacts` 中 0.4.2 旧安装包、便携版与旧 blockmap，仅保留 0.4.3
 - 重新编译引导器后包装器哈希变化（C# 引导器含编译期时间戳）：新 SHA256 `cdabd52f8bff3525acad2e4dd7331d327ce08b752188f0a2208d52654460606e`
 - 已删除并重新上传 Release 资产（exe + sha256.txt），Release 说明同步更新哈希
+
+
+## 34. 卸载验证准备（脚本 + 干跑）
+
+- 新增 `scripts/verify-uninstall.ps1`：读取 HKCU 卸载项，记录数据目录文件数，静默卸载后校验安装目录/快捷方式/注册表移除、数据目录保留；失败时自动恢复注册表与快捷方式备份；支持 `-Installer` 重装
+- 干跑通过：识别到已安装 `Yifuyun Workspace 0.4.2`（`D:\Yifuyun Workspace`），数据目录 127 个文件 / 25,859,249 字节
+- 正式执行需要 `-Confirm`；尚未运行，等待用户确认
+- 另：直接启动 `D:\yfy-dist\win-unpacked\Yifuyun Workspace.exe` 做打包态冒烟时进程立即退出且未写 desktop.log，与之前 360 拦截未签名程序的现象一致；开发态与用户已安装实例均可正常启动
