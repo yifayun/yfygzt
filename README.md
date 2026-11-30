@@ -1,5 +1,8 @@
 # 易付云工作台
 
+> 下载：[GitHub Releases v0.4.3](https://github.com/yifayun/yfygzt/releases/tag/v0.4.3) · `Yifuyun-Workspace-Setup-0.4.3.exe`
+> SHA256 `cdabd52f8bff3525acad2e4dd7331d327ce08b752188f0a2208d52654460606e`
+
 ![易付云](docs/logo.png) · Yifuyun Workspace
 
 > 面向人与 Agent 的任务驱动工作台：你定目标、做验收，总管（Chief）拆任务、分派 Agent，每个任务都走「计划 → 确认 → 构建 → 变更审阅 → 完成」的可控闭环。
