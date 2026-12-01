@@ -9,6 +9,11 @@ interface YfyBridge {
   appInfo: () => Promise<{ version: string; dataDir: string; platform: string }>;
   setMenuLanguage?: (language: string) => Promise<boolean>;
   onCommand?: (callback: (command: string) => void) => () => void;
+  licenseStatus?: () => Promise<{ valid: boolean; deviceCode: string | null; expiresAt: string | null; sponsor: boolean; bypass?: boolean }>;
+  licenseRegister?: () => Promise<{ deviceCode: string | null; error?: string }>;
+  licenseActivate?: (code: string) => Promise<{ valid: boolean; expiresAt: string | null; sponsor: boolean }>;
+  licenseClaim?: () => Promise<{ valid: boolean; expiresAt: string | null; sponsor: boolean } | null>;
+  licenseReset?: () => Promise<{ valid: boolean; deviceCode: string | null; expiresAt: string | null; sponsor: boolean }>;
 }
 
 declare global {

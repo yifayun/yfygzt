@@ -1,7 +1,8 @@
 # 易付云工作台
 
-> 下载：[GitHub Releases v0.4.3](https://github.com/yifayun/yfygzt/releases/tag/v0.4.3) · `Yifuyun-Workspace-Setup-0.4.3.exe`
-> SHA256 `cdabd52f8bff3525acad2e4dd7331d327ce08b752188f0a2208d52654460606e`
+> 授权与生态：[易付云生态](https://edgeone.yfyidc.cn/ecosystem)（关注公众号「易付云网络」获取 24 小时授权码，赞助后免码）
+> 下载：[GitHub Releases v0.5.0](https://github.com/yifayun/yfygzt/releases/tag/v0.5.0) · `Yifuyun-Workspace-Setup-0.5.0.exe`
+> SHA256 `c7a37fdc4b573ad8b09dc261a0dbad6533d5a7f47df9d1eb1b2c773b606e4681`
 
 ![易付云](docs/logo.png) · Yifuyun Workspace
 

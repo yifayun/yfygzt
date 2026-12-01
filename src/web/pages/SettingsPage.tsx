@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useState as useLocalState } from 'react';
 import { Eye, EyeOff, FolderOpen, KeyRound, Monitor, Moon, Palette, Pencil, Plug, Plus, Sun, Trash2 } from 'lucide-react';
 import {
@@ -45,6 +45,11 @@ export function SettingsPage() {
   const [connForm, setConnForm] = useLocalState({ name: '', url: '', token: '' });
   const [connTools, setConnTools] = useLocalState<Record<string, string[]>>({});
   const [providerOpen, setProviderOpen] = useState(false);
+  const [license, setLicense] = useState<{ valid: boolean; deviceCode: string | null; expiresAt: string | null; sponsor: boolean; bypass?: boolean } | null>(null);
+
+  useEffect(() => {
+    void window.yfy?.licenseStatus?.().then(setLicense).catch(() => undefined);
+  }, []);
   const [editingProvider, setEditingProvider] = useState<Provider | null>(null);
 
   const providers = data?.providers ?? [];
@@ -140,6 +145,36 @@ export function SettingsPage() {
               ) : null}
             </div>
           </section>
+
+          {license ? (
+            <section className="rounded-xl border border-line bg-surface p-4">
+              <h2 className="text-[12px] font-semibold text-ink">{t('license.status')}</h2>
+              <div className="mt-2 space-y-2 text-[12px] text-muted">
+                <div className="flex items-center justify-between gap-3">
+                  <span>{license.bypass ? '开发模式' : license.valid ? (license.sponsor ? t('license.sponsorActive') : t('license.valid')) : '未授权'}</span>
+                  <span className="font-mono text-[11px] text-faint">{license.deviceCode ?? '—'}</span>
+                </div>
+                {license.valid && license.expiresAt ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{t('license.expires')}</span>
+                    <span className="text-[11px]">{new Date(license.expiresAt).toLocaleString()}</span>
+                  </div>
+                ) : null}
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    className="rounded-md border border-line px-2.5 py-1 text-[11px] text-muted hover:bg-raised hover:text-ink"
+                    onClick={async () => {
+                      await window.yfy?.licenseReset?.();
+                      window.location.reload();
+                    }}
+                  >
+                    {t('license.reactivate')}
+                  </button>
+                </div>
+              </div>
+            </section>
+          ) : null}
 
           <section className="rounded-xl border border-line bg-surface p-4">
             <h2 className="text-[12px] font-semibold text-ink">{t('settings.general')}</h2>

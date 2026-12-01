@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'electron';
 import { buildMenuTemplate } from './menu';
+import { LicenseManager } from './license';
 
 const DEV_URL = process.env.YFY_WEB_URL ?? null;
 const DATA_ROOT = process.env.YFY_DATA_DIR ?? path.join(app.getPath('userData'), 'data');
@@ -34,6 +35,7 @@ function log(line: string): void {
 
 let mainWindow: BrowserWindow | null = null;
 let menuLanguage = 'zh-CN';
+let licenseManager: LicenseManager | null = null;
 
 function installMenu(): void {
   const template = buildMenuTemplate(menuLanguage, {
@@ -135,6 +137,13 @@ app.whenReady().then(async () => {
     dataDir: DATA_ROOT,
     platform: process.platform,
   }));
+
+  licenseManager = new LicenseManager(DATA_ROOT, safeStorage);
+  ipcMain.handle('yfy:license-status', async () => licenseManager!.status());
+  ipcMain.handle('yfy:license-register', async () => licenseManager!.register());
+  ipcMain.handle('yfy:license-activate', async (_event, code: string) => licenseManager!.activate(code));
+  ipcMain.handle('yfy:license-claim', async () => licenseManager!.claim());
+  ipcMain.handle('yfy:license-reset', async () => licenseManager!.reset());
 
   try {
     await boot();

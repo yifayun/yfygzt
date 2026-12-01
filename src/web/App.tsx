@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { TooltipProvider } from './components/ui';
 import { Rail } from './components/Rail';
@@ -25,6 +25,7 @@ import { useAppStore } from './store/app';
 import { useT } from './i18n';
 import { Toaster } from 'sonner';
 import { Tour } from './components/Tour';
+import { ActivationGate } from './components/ActivationGate';
 
 function Shortcuts() {
   const navigate = useNavigate();
@@ -88,6 +89,37 @@ function StartDialogHost() {
       }}
     />
   );
+}
+
+function LicenseGate({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<'loading' | 'valid' | 'invalid'>('loading');
+  useEffect(() => {
+    if (!window.yfy?.licenseStatus) {
+      setState('valid');
+      return;
+    }
+    let alive = true;
+    void window.yfy
+      .licenseStatus()
+      .then((snapshot) => {
+        if (alive) setState(snapshot.valid ? 'valid' : 'invalid');
+      })
+      .catch(() => {
+        if (alive) setState('invalid');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (state === 'loading') {
+    return (
+      <div className="flex h-full items-center justify-center bg-canvas text-faint">
+        <BrandMark size={30} />
+      </div>
+    );
+  }
+  if (state === 'invalid') return <ActivationGate onActivated={() => setState('valid')} />;
+  return <>{children}</>;
 }
 
 function Layout() {
@@ -187,7 +219,9 @@ export function App() {
     <TooltipProvider delayDuration={250}>
       <BrowserRouter>
         <Shortcuts />
-        <Layout />
+        <LicenseGate>
+          <Layout />
+        </LicenseGate>
       </BrowserRouter>
     </TooltipProvider>
   );

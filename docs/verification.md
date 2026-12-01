@@ -401,3 +401,18 @@ resources.pak / *.dll / locales / …
 - Rail 顶部品牌标记下方新增「收起/展开侧栏」按钮（PanelLeft 图标，带 `aria-expanded` 与中文 tooltip）
 - 复用既有 `sidebarCollapsed` 状态（localStorage 持久化）与 Ctrl/Cmd+B 快捷键
 - 实测：点击收起后 `<aside>` 消失、按钮变为「展开侧栏」；再点击恢复；Ctrl+B 同样可切换（`sidebar-collapsed.png` / `sidebar-expanded.png`）
+
+
+## 37. 授权系统与易付云生态（0.5.0）
+
+- 站点 `/www/wwwroot/edgeone.yfyidc.cn`（Laravel 12 / PHP 8.5）新增：
+  - 迁移：`license_devices`、`license_codes`、`license_sessions`、`license_sponsors`
+  - 服务：`LicenseService`（设备码、24 小时码、赞助长期码、激活/续期/领取）
+  - 公开接口：`GET /api/license/config`、`POST /api/license/{device,activate,refresh,claim}`
+  - 公众号文本消息：`授权 <设备码>`、`赞助绑定 <设备码>`，支持被动回复/客服消息
+  - 管理接口：`/api/admin/licenses`（列表、赞助者标记、撤销）
+- 已用临时 Token 对 `/api/wechat/mp/server` 做签名端到端测试：HTTP 200，回复含绑定设备的授权码；测试数据已清理
+- `GET /api/license/config` 当前返回 `enforced=false`（公众号服务器 Token 尚未配置）；配置 Token 后自动启用强制授权，或由后台开关控制
+- 新增 `/ecosystem` 页面（易付云生态第 1 项：工作台），首页导航加入「生态」
+- 桌面 0.5.0：激活页（设备码/授权码/赞助自动激活）、设置内授权状态与重新激活；服务器未启用强制时自动放行
+- 安装包：`artifacts/Yifuyun-Workspace-Setup-0.5.0.exe`，SHA256 `c7a37fdc4b573ad8b09dc261a0dbad6533d5a7f47df9d1eb1b2c773b606e4681`
