@@ -416,3 +416,10 @@ resources.pak / *.dll / locales / …
 - 新增 `/ecosystem` 页面（易付云生态第 1 项：工作台），首页导航加入「生态」
 - 桌面 0.5.0：激活页（设备码/授权码/赞助自动激活）、设置内授权状态与重新激活；服务器未启用强制时自动放行
 - 安装包：`artifacts/Yifuyun-Workspace-Setup-0.5.0.exe`，SHA256 `c7a37fdc4b573ad8b09dc261a0dbad6533d5a7f47df9d1eb1b2c773b606e4681`
+
+
+## 39. 获取模型按钮换行修复（0.5.1）
+
+- `YunapiPanel` 与 `ProviderDialog` 的模型输入行：输入框 `min-w-0 flex-1`，按钮 `shrink-0 whitespace-nowrap`
+- 实测 1440px 窗口按钮尺寸 74×28，文字单行显示（此前被挤成「获取模/型」两行）
+- 截图：`docs/screenshots/yunapi-button.png`

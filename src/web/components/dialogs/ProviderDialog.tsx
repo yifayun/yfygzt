@@ -95,6 +95,7 @@ export function ProviderDialog({
           <Field label={t('settings.modelId')} hint={t('settings.modelsHint')}>
             <div className="flex items-center gap-1.5">
               <Input
+                className="min-w-0 flex-1"
                 list="provider-model-options"
                 value={form.model}
                 onChange={(event) => setForm({ ...form, model: event.target.value })}
@@ -106,6 +107,7 @@ export function ProviderDialog({
                 ))}
               </datalist>
               <Button
+                className="shrink-0 whitespace-nowrap"
                 variant="secondary"
                 size="sm"
                 disabled={fetching || !form.baseUrl.trim()}

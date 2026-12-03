@@ -153,6 +153,7 @@ export function YunapiPanel() {
         <Field label={t('settings.modelId')} hint={t('settings.modelsHint')}>
           <div className="flex items-center gap-1.5">
             <Input
+              className="min-w-0 flex-1"
               list="yunapi-model-options"
               value={model}
               onChange={(event) => setModel(event.target.value)}
@@ -163,7 +164,7 @@ export function YunapiPanel() {
                 <option key={item} value={item} />
               ))}
             </datalist>
-            <Button variant="secondary" size="sm" disabled={fetching || (!apiKey.trim() && !existing?.hasKey)} onClick={() => void fetchModels()}>
+            <Button className="shrink-0 whitespace-nowrap" variant="secondary" size="sm" disabled={fetching || (!apiKey.trim() && !existing?.hasKey)} onClick={() => void fetchModels()}>
               {fetching ? <Spinner size={12} /> : null}
               {t('settings.fetchModels')}
             </Button>
