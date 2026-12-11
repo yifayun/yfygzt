@@ -645,3 +645,9 @@ export function useEventStream(enabled: boolean): void {
 }
 
 export type { Provider };
+
+export function usePushTaskBranch() {
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ ok: boolean; branch: string; output: string }>(`/api/tasks/${id}/push`),
+  });
+}

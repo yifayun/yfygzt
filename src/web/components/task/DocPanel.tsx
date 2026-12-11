@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Download, Expand, FileDiff, FileText, Filter, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Copy, Download, Expand, FileDiff, FileText, Filter, GitBranch, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { Artifact, ChangeFile, ChangesMeta, Task } from '../../../shared/types';
 import type { TaskDetail } from '../../lib/hooks';
-import { useDiff } from '../../lib/hooks';
+import { useDiff, usePushTaskBranch } from '../../lib/hooks';
 import { useT } from '../../i18n';
 import { useAppStore } from '../../store/app';
 import { Badge, Button, EmptyState, IconButton, Input, Spinner, Tabs, TabsList, TabsTrigger, cn } from '../ui';
 import { Markdown } from '../Markdown';
 import { formatRelative } from '../../lib/format';
 import { bridge } from '../../lib/api';
+import { toast } from 'sonner';
 
 type DocTab = 'plan' | 'changes' | 'review';
 
@@ -52,84 +53,177 @@ interface DiffRow {
   text: string;
   oldNo: number | null;
   newNo: number | null;
+  file: string | null;
+}
+
+interface DiffNote {
+  id: string;
+  file: string;
+  line: number;
+  side: 'old' | 'new';
+  text: string;
 }
 
 function parseUnified(patch: string): DiffRow[] {
   const rows: DiffRow[] = [];
   let oldNo = 0;
   let newNo = 0;
+  let currentFile: string | null = null;
   for (const raw of patch.split('\n')) {
+    if (raw.startsWith('+++ ')) {
+      const target = raw.slice(4).trim();
+      currentFile = target === '/dev/null' ? null : target.replace(/^b\//, '');
+    }
     if (raw.startsWith('@@')) {
       const match = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
       oldNo = match ? Number(match[1]) : oldNo;
       newNo = match ? Number(match[2]) : newNo;
-      rows.push({ kind: 'hunk', text: raw, oldNo: null, newNo: null });
+      rows.push({ kind: 'hunk', text: raw, oldNo: null, newNo: null, file: currentFile });
       continue;
     }
     if (raw.startsWith('diff --git') || raw.startsWith('index ') || raw.startsWith('--- ') || raw.startsWith('+++ ') || raw.startsWith('new file') || raw.startsWith('deleted file') || raw.startsWith('similarity') || raw.startsWith('rename ')) {
-      rows.push({ kind: 'meta', text: raw, oldNo: null, newNo: null });
+      rows.push({ kind: 'meta', text: raw, oldNo: null, newNo: null, file: currentFile });
       continue;
     }
     if (raw.startsWith('+')) {
-      rows.push({ kind: 'add', text: raw.slice(1), oldNo: null, newNo });
+      rows.push({ kind: 'add', text: raw.slice(1), oldNo: null, newNo, file: currentFile });
       newNo += 1;
       continue;
     }
     if (raw.startsWith('-')) {
-      rows.push({ kind: 'del', text: raw.slice(1), oldNo, newNo: null });
+      rows.push({ kind: 'del', text: raw.slice(1), oldNo, newNo: null, file: currentFile });
       oldNo += 1;
       continue;
     }
     if (raw.startsWith('\\')) {
-      rows.push({ kind: 'meta', text: raw, oldNo: null, newNo: null });
+      rows.push({ kind: 'meta', text: raw, oldNo: null, newNo: null, file: currentFile });
       continue;
     }
-    rows.push({ kind: 'ctx', text: raw.slice(1), oldNo, newNo });
+    rows.push({ kind: 'ctx', text: raw.slice(1), oldNo, newNo, file: currentFile });
     oldNo += 1;
     newNo += 1;
   }
   return rows;
 }
 
-function DiffView({ patch }: { patch: string }) {
+function DiffView({
+  patch,
+  notes,
+  onAdd,
+  onRemove,
+}: {
+  patch: string;
+  notes: DiffNote[];
+  onAdd: (note: Omit<DiffNote, 'id'>) => void;
+  onRemove: (id: string) => void;
+}) {
+  const t = useT();
   const rows = useMemo(() => parseUnified(patch), [patch]);
+  const [draft, setDraft] = useState<{ file: string; line: number; side: 'old' | 'new'; text: string } | null>(null);
+
   return (
     <div className="min-w-full font-mono text-[11px] leading-[1.65]">
-      {rows.map((row, index) => (
-        <div
-          key={index}
-          className={cn(
-            'flex min-w-max',
-            row.kind === 'add' && 'bg-success/[0.08]',
-            row.kind === 'del' && 'bg-danger/[0.08]',
-            row.kind === 'hunk' && 'bg-raised/70 text-info/80',
-            row.kind === 'meta' && 'text-faint',
-          )}
-        >
-          <span className="w-9 shrink-0 select-none border-r border-line/40 pr-1 text-right text-[9.5px] text-faint/60">
-            {row.oldNo ?? ''}
-          </span>
-          <span className="w-9 shrink-0 select-none border-r border-line/40 pr-1 text-right text-[9.5px] text-faint/60">
-            {row.newNo ?? ''}
-          </span>
-          <span
-            className={cn(
-              'w-4 shrink-0 select-none pl-1',
-              row.kind === 'add' ? 'text-success' : row.kind === 'del' ? 'text-danger' : 'text-transparent',
-            )}
-          >
-            {row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}
-          </span>
-          <span className={cn('whitespace-pre pr-4', row.kind === 'add' && 'text-success/90', row.kind === 'del' && 'text-danger/90')}>
-            {row.text || ' '}
-          </span>
-        </div>
-      ))}
+      {rows.map((row, index) => {
+        const line = row.newNo ?? row.oldNo;
+        const side: 'old' | 'new' = row.newNo ? 'new' : 'old';
+        const file = row.file ?? 'unknown';
+        const rowNotes = line
+          ? notes.filter((note) => note.file === file && note.line === line && note.side === side)
+          : [];
+        const editing = draft !== null && draft.file === file && draft.line === line && draft.side === side;
+        return (
+          <div key={index} className="group">
+            <div
+              className={cn(
+                'flex min-w-max',
+                row.kind === 'add' && 'bg-success/[0.08]',
+                row.kind === 'del' && 'bg-danger/[0.08]',
+                row.kind === 'hunk' && 'bg-raised/70 text-info/80',
+                row.kind === 'meta' && 'text-faint',
+              )}
+            >
+              <span className="w-9 shrink-0 select-none border-r border-line/40 pr-1 text-right text-[9.5px] text-faint/60">
+                {row.oldNo ?? ''}
+              </span>
+              <span className="w-9 shrink-0 select-none border-r border-line/40 pr-1 text-right text-[9.5px] text-faint/60">
+                {row.newNo ?? ''}
+              </span>
+              <span
+                className={cn(
+                  'w-4 shrink-0 select-none pl-1',
+                  row.kind === 'add' ? 'text-success' : row.kind === 'del' ? 'text-danger' : 'text-transparent',
+                )}
+              >
+                {row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}
+              </span>
+              {line && row.kind !== 'hunk' && row.kind !== 'meta' ? (
+                <button
+                  type="button"
+                  title={t('task.addNote')}
+                  className="w-4 shrink-0 select-none text-center text-[10px] text-faint opacity-0 hover:text-brand group-hover:opacity-100"
+                  onClick={() => setDraft({ file, line, side, text: '' })}
+                >
+                  +
+                </button>
+              ) : (
+                <span className="w-4 shrink-0" />
+              )}
+              <span className={cn('whitespace-pre pr-4', row.kind === 'add' && 'text-success/90', row.kind === 'del' && 'text-danger/90')}>
+                {row.text || ' '}
+              </span>
+              {rowNotes.length ? <span className="pr-3 text-[9.5px] text-waiting">● {rowNotes.length}</span> : null}
+            </div>
+
+            {rowNotes.map((note) => (
+              <div key={note.id} className="flex items-start gap-2 border-l-2 border-waiting/60 bg-waiting/10 py-1 pl-[4.5rem] pr-3 text-[10.5px] text-muted">
+                <span className="text-waiting">{t('task.diffNotes')}</span>
+                <span className="min-w-0 flex-1 whitespace-pre-wrap">{note.text}</span>
+                <button type="button" className="text-faint hover:text-danger" onClick={() => onRemove(note.id)} aria-label="remove">
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+
+            {editing && draft ? (
+              <div className="flex items-center gap-1.5 bg-raised/50 py-1 pl-[4.5rem] pr-3">
+                <input
+                  autoFocus
+                  value={draft.text}
+                  onChange={(event) => setDraft({ ...draft, text: event.target.value })}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && draft.text.trim()) {
+                      onAdd({ file, line, side, text: draft.text.trim() });
+                      setDraft(null);
+                    }
+                    if (event.key === 'Escape') setDraft(null);
+                  }}
+                  placeholder={t('task.notePlaceholder')}
+                  className="h-6 min-w-0 flex-1 rounded border border-line bg-canvas px-1.5 font-sans text-[10.5px] text-ink outline-none"
+                />
+                <Button
+                  size="xs"
+                  variant="primary"
+                  disabled={!draft.text.trim()}
+                  onClick={() => {
+                    onAdd({ file, line, side, text: draft.text.trim() });
+                    setDraft(null);
+                  }}
+                >
+                  {t('task.saveNote')}
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
+                  {t('common.cancel')}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
+export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail: TaskDetail; onSendFeedback?: (text: string) => void }) {
   const t = useT();
   const language = useAppStore((state) => state.language);
   const [tab, setTab] = useState<DocTab>('plan');
@@ -149,6 +243,31 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
   const changeArtifact = changes.find((item) => item.version === changesVersion) ?? changes[0] ?? null;
   const meta = (changeArtifact?.meta ?? null) as ChangesMeta | null;
   const diff = useDiff(task.id, changeArtifact?.id ?? null, selectedFile);
+  const push = usePushTaskBranch();
+  const buildRun = [...detail.runs].reverse().find((run) => run.kind === 'build' && run.branch);
+  const [notes, setNotes] = useState<DiffNote[]>([]);
+  const notesKey = changeArtifact ? `yfy.diff-notes.${task.id}.${changeArtifact.id}` : '';
+  const notesLoaded = useRef('');
+
+  useEffect(() => {
+    if (!notesKey) {
+      setNotes([]);
+      notesLoaded.current = '';
+      return;
+    }
+    try {
+      setNotes(JSON.parse(localStorage.getItem(notesKey) ?? '[]') as DiffNote[]);
+    } catch {
+      setNotes([]);
+    }
+    notesLoaded.current = notesKey;
+  }, [notesKey]);
+
+  useEffect(() => {
+    if (notesKey && notesLoaded.current === notesKey) {
+      localStorage.setItem(notesKey, JSON.stringify(notes));
+    }
+  }, [notes, notesKey]);
 
   useEffect(() => {
     if (verifications.length) {
@@ -262,6 +381,40 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
         </div>
       </div>
 
+      {tab === 'changes' && buildRun?.branch ? (
+        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line px-2 text-[10.5px] text-faint">
+          <GitBranch className="h-3 w-3 text-brand" />
+          <span className="font-mono text-muted">{buildRun.branch}</span>
+          {buildRun.headSha ? <span className="font-mono">{buildRun.headSha.slice(0, 7)}</span> : null}
+          <div className="ml-auto flex items-center gap-1">
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                void navigator.clipboard.writeText(buildRun.branch ?? '');
+                toast.success(t('task.copyBranch'));
+              }}
+            >
+              <Copy className="mr-1 h-3 w-3" />
+              {t('task.copyBranch')}
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={push.isPending}
+              onClick={() =>
+                push.mutate(task.id, {
+                  onSuccess: () => toast.success(t('task.pushBranchOk')),
+                  onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                })
+              }
+            >
+              {t('task.pushBranch')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {conflict ? (
         <div className="mx-2 mt-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-[11px]">
           <div className="flex items-center gap-1.5 font-medium text-danger">
@@ -347,11 +500,39 @@ export function DocPanel({ task, detail }: { task: Task; detail: TaskDetail }) {
                 {diff.data.truncated ? (
                   <div className="border-b border-waiting/30 bg-waiting/10 px-3 py-1 text-[10.5px] text-waiting">{t('task.diffTooLarge')}</div>
                 ) : null}
-                <DiffView patch={diff.data.patch} />
+                <DiffView
+                  patch={diff.data.patch}
+                  notes={notes}
+                  onAdd={(note) => setNotes((current) => [...current, { ...note, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }])}
+                  onRemove={(id) => setNotes((current) => current.filter((note) => note.id !== id))}
+                />
               </>
             ) : (
               <EmptyState title={t('task.diffEmpty')} />
             )}
+            {notes.length ? (
+              <div className="sticky bottom-0 flex items-center gap-2 border-t border-line bg-surface px-3 py-2 text-[10.5px] text-faint">
+                <span>
+                  {notes.length} {t('task.diffNotes')}
+                </span>
+                <button type="button" className="hover:text-danger" onClick={() => setNotes([])}>
+                  {t('task.clearAnnotations')}
+                </button>
+                <Button
+                  size="xs"
+                  variant="primary"
+                  className="ml-auto"
+                  disabled={!onSendFeedback}
+                  onClick={() => {
+                    const text = `请根据以下 diff 批注修改：\n${notes.map((note) => `- ${note.file}:${note.line} (${note.side}) ${note.text}`).join('\n')}`;
+                    onSendFeedback?.(text);
+                    toast.success(t('task.annotationsSent'));
+                  }}
+                >
+                  {t('task.sendAnnotations')}
+                </Button>
+              </div>
+            ) : null}
           </div>
         </div>
       ) : (

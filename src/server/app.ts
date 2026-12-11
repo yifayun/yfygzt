@@ -326,6 +326,15 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return { ok: true, task: repo.getTask(id) };
   });
 
+  app.post('/api/tasks/:id/push', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    try {
+      return { ok: true, ...(await orchestrator.pushTaskBranch(id)) };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
   app.get('/api/tasks/:id/diff', async (request, reply) => {
     const { id } = request.params as { id: string };
     const query = request.query as Record<string, string | undefined>;

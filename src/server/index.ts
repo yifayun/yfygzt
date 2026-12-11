@@ -57,7 +57,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     secrets,
     token: options.token ?? null,
     staticDir: options.staticDir ?? null,
-    version: options.version ?? '0.5.2',
+    version: options.version ?? '0.5.3',
   });
 
   const port = options.port ?? 8787;

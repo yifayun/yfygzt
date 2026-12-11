@@ -432,3 +432,12 @@ resources.pak / *.dll / locales / …
 - 修复无全局 git 身份时 merge 提交失败：merge 命令显式带 `-c user.name/user.email`
 - 测试：61 个全绿（含 api-flow 合并、local-clone）
 - 截图：`docs/screenshots/task-terminal.png`、`task-terminal-live.png`
+
+
+## 41. Diff 行级批注与推送分支（0.5.3）
+
+- DocPanel「变更」：每行悬停出现「+」，可写批注；批注按任务+变更版本存 localStorage，行下方展示并计数
+- 批注底栏「发送批注给 Agent」：把文件:行 + 建议发给任务（review 阶段会触发 requestChanges 重新构建）
+- 变更页顶部 Git 栏：分支名、head sha、复制分支名、推送分支（POST /api/tasks/:id/push）
+- 推送：本地 CLI 模式从 worktree 推 HEAD 到 origin；远端模式从仓库推 branch，无远端时返回清晰错误
+- 测试：61 个全绿；UI 截图 `docs/screenshots/diff-annotations.png`

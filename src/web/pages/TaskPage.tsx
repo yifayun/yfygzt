@@ -527,7 +527,7 @@ export function TaskPage() {
           </div>
         </div>
 
-        {panelOpen ? <DocPanel task={task} detail={detail} /> : null}
+        {panelOpen ? <DocPanel task={task} detail={detail} onSendFeedback={(text) => sendMessage.mutate({ id: task.id, text })} /> : null}
       </div>
 
       <RunTerminal

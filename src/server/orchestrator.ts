@@ -25,7 +25,7 @@ import { llmReview, mockReview, renderReview } from './review';
 import { resolveProvider } from './providers';
 import { buildMcpToolbox } from './mcp-client';
 import { effectivePreset } from './runtime-config';
-import { ensureLocalClone, localClonePath, pushBranch } from './local-clone';
+import { ensureLocalClone, localClonePath, pushBranch, sshCommand } from './local-clone';
 import { HostError } from '../host/types';
 
 type JobMode = 'plan' | 'build' | 'merge';
@@ -114,6 +114,34 @@ export class Orchestrator {
     this.enqueue({ taskId, mode: 'plan', feedback });
     this.pump();
     return updated;
+  }
+
+  /** Push the task branch to origin so it can be reviewed or opened as a PR. */
+  async pushTaskBranch(taskId: string): Promise<{ branch: string; output: string }> {
+    const task = this.requireTask(taskId);
+    const project = this.requireProject(task.projectId);
+    const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const run = [...this.deps.repo.listRuns(taskId)].reverse().find((item) => item.kind === 'build' && item.branch);
+    const branch = run?.branch ?? this.branchFor(task);
+    const host = await this.deps.hosts.get(machine.id);
+    let result;
+    if (project.cliPlacement === 'local') {
+      const worktree = run?.worktree;
+      if (!worktree) throw new HostError('还没有可推送的构建', '先完成一次构建');
+      const command = machine.kind === 'ssh' ? sshCommand(machine, this.deps.dataDir) : null;
+      if (machine.kind === 'ssh' && !command) throw new HostError('推送需要 SSH 密钥登录');
+      result = await host.exec(['git', '-C', worktree, 'push', 'origin', `HEAD:refs/heads/${branch}`], {
+        env: command ? { GIT_SSH_COMMAND: command } : {},
+        timeoutMs: 300_000,
+      });
+    } else {
+      result = await host.exec(['git', '-C', project.repoPath, 'push', 'origin', `${branch}:${branch}`], { timeoutMs: 300_000 });
+    }
+    if (result.code !== 0) {
+      throw new HostError('推送分支失败', (result.stderr || result.stdout).trim().slice(0, 800));
+    }
+
+    return { branch, output: (result.stderr || result.stdout).trim().slice(0, 800) };
   }
 
   async requestChanges(taskId: string, feedback: string): Promise<Task> {
