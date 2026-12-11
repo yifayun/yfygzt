@@ -144,6 +144,9 @@ export const en = {
     conflictTitle: 'Merge conflict',
     conflictHint: 'Resolve it in the worktree (git rebase), then retry 完成并合并',
     openWorktree: 'Open worktree',
+    terminal: 'Terminal',
+    terminalEmpty: 'No running session. Start the task to see the agent terminal output here.',
+    terminalWaiting: 'Session started, waiting for output…',
   },
   workspace: {
     board: 'Board',
@@ -199,6 +202,9 @@ export const en = {
     closed: 'Closed',
   },
   task: {
+    terminal: 'Terminal',
+    terminalEmpty: 'No running session. Start the task to see the agent terminal output here.',
+    terminalWaiting: 'Session started, waiting for output…',
     confirmPlan: 'Confirm plan',
     markDone: 'Done & merge',
     requestChanges: 'Request changes',

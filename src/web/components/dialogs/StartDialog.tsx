@@ -246,7 +246,7 @@ export function StartDialog({
                   {reasonText(current.reasonCode as RouteReasonCode, language) || current.reason}
                 </p>
                 <div className="mt-2.5 grid grid-cols-3 gap-2">
-                  {current.signals.slice(0, 6).map((signal) => (
+                  {(current.signals ?? []).slice(0, 6).map((signal) => (
                     <div key={signal.key} className="rounded-lg border border-line/70 bg-canvas/60 px-2 py-1.5">
                       <div className="flex items-center justify-between text-[10px] text-faint">
                         <span>{signalLabel(signal.key, language)}</span>

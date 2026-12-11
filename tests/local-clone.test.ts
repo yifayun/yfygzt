@@ -55,6 +55,8 @@ describe('local clone for local CLI mode', () => {
     const worktree = path.join(dataDir, 'worktrees-local', 'demo', 'task-1');
     await host.mkdirp(path.dirname(worktree));
     await git(clone.clonePath, 'worktree', 'add', '-b', 'yfw/1-test', worktree, 'origin/main');
+    await git(worktree, 'config', 'user.name', 'Test');
+    await git(worktree, 'config', 'user.email', 'test@yfy.local');
     fs.writeFileSync(path.join(worktree, 'README.md'), 'changed by local cli\n');
     await git(worktree, 'add', '-A');
     await git(worktree, 'commit', '-m', 'local change');

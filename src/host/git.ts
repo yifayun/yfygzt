@@ -149,7 +149,10 @@ export async function mergeBranch(
   }
   const checkout = await git(host, repoPath, ['checkout', baseBranch]);
   if (checkout.code !== 0) return { ok: false, detail: checkout.stderr || checkout.stdout };
-  const args = strategy === 'squash' ? ['merge', '--squash', branch] : ['merge', '--no-ff', branch, '-m', `Merge branch '${branch}'`];
+  const args =
+    strategy === 'squash'
+      ? ['merge', '--squash', branch]
+      : ['-c', 'user.name=YFY Agent', '-c', 'user.email=agent@yfy.local', 'merge', '--no-ff', branch, '-m', `Merge branch '${branch}'`];
   const merge = await git(host, repoPath, args, { timeoutMs: 180_000 });
   if (merge.code !== 0) {
     const unmerged = await git(host, repoPath, ['diff', '--name-only', '--diff-filter=U']).catch(() => null);

@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Sparkles,
   ShieldCheck,
+  TerminalSquare,
   Square,
   XCircle,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ import { PHASE_META, formatDuration, formatRelative, formatTokens, isWaitingOnYo
 import { Avatar, Badge, Button, Checkbox, Dialog, DialogContent, Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger, EmptyState, IconButton, Spinner, Tip, cn } from '../components/ui';
 import { Markdown } from '../components/Markdown';
 import { DocPanel } from '../components/task/DocPanel';
+import { RunTerminal } from '../components/task/RunTerminal';
 import { StartDialog } from '../components/dialogs/StartDialog';
 import { toast } from 'sonner';
 import { downloadFile } from '../lib/download';
@@ -200,6 +202,7 @@ export function TaskPage() {
   const [doneOpen, setDoneOpen] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
   const live = useLiveStore((state) => state.byRun);
@@ -208,6 +211,8 @@ export function TaskPage() {
   const task = detail?.task;
   const runningRun = detail?.runs.find((run) => run.status === 'running');
   const events = runningRun ? (live[runningRun.id] ?? []) : [];
+  const displayRun = runningRun ?? detail?.runs[0] ?? null;
+  const terminalEvents = displayRun ? (live[displayRun.id] ?? []) : [];
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -216,6 +221,17 @@ export function TaskPage() {
   useEffect(() => {
     if (task?.phase === 'review') setPanelOpen(true);
   }, [task?.phase]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.key === '`') {
+        event.preventDefault();
+        setTerminalOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   if (isLoading || !detail || !task) {
     return (
@@ -308,6 +324,11 @@ export function TaskPage() {
               </span>
             </Tip>
           ) : null}
+          <Tip label={t('task.terminal')} side="bottom">
+            <IconButton aria-label={t('task.terminal')} title={t('task.terminal')} onClick={() => setTerminalOpen((open) => !open)}>
+              <TerminalSquare className={terminalOpen ? 'h-3.5 w-3.5 text-brand' : 'h-3.5 w-3.5'} />
+            </IconButton>
+          </Tip>
           <Dropdown>
             <DropdownTrigger asChild>
               <IconButton aria-label={t('task.runs')} title={t('task.runs')}>
@@ -508,6 +529,14 @@ export function TaskPage() {
 
         {panelOpen ? <DocPanel task={task} detail={detail} /> : null}
       </div>
+
+      <RunTerminal
+        open={terminalOpen}
+        onClose={() => setTerminalOpen(false)}
+        events={terminalEvents}
+        run={displayRun}
+        task={task}
+      />
 
       {doneOpen ? <DoneDialog task={task} open={doneOpen} onOpenChange={setDoneOpen} onDone={(merge) => doneTask.mutate({ id: task.id, merge }, { onSuccess: () => setDoneOpen(false) })} /> : null}
       <StartDialog task={task} open={startOpen} onOpenChange={setStartOpen} />

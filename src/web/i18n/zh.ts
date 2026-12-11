@@ -144,6 +144,9 @@ export const zh = {
     conflictTitle: '合并冲突',
     conflictHint: '在 worktree 里执行 git rebase 解决后，回到任务页点「完成并合并」重试',
     openWorktree: '打开工作区',
+    terminal: '终端',
+    terminalEmpty: '当前没有运行中的会话。启动任务后，这里会实时显示 Agent 的终端输出。',
+    terminalWaiting: '会话已启动，等待输出…',
   },
   workspace: {
     board: '看板',
@@ -199,6 +202,9 @@ export const zh = {
     closed: '已关闭',
   },
   task: {
+    terminal: '终端',
+    terminalEmpty: '当前没有运行中的会话。启动任务后，这里会实时显示 Agent 的终端输出。',
+    terminalWaiting: '会话已启动，等待输出…',
     confirmPlan: '确认计划',
     markDone: '完成并合并',
     requestChanges: '请修改',

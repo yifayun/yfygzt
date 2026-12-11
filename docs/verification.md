@@ -423,3 +423,12 @@ resources.pak / *.dll / locales / …
 - `YunapiPanel` 与 `ProviderDialog` 的模型输入行：输入框 `min-w-0 flex-1`，按钮 `shrink-0 whitespace-nowrap`
 - 实测 1440px 窗口按钮尺寸 74×28，文字单行显示（此前被挤成「获取模/型」两行）
 - 截图：`docs/screenshots/yunapi-button.png`
+
+
+## 40. 对标 Orca：实时 Agent 终端（0.5.2）
+
+- 任务页新增「终端」面板（Ctrl+`）：实时渲染 run.thinking/text/tool/log、会话开始/结束，自动滚动、复制全文、打开 worktree；无运行会话时显示引导
+- 修复 StartDialog 在 route 缺少 signals 时崩溃（`Cannot read properties of undefined (reading 'slice')`）
+- 修复无全局 git 身份时 merge 提交失败：merge 命令显式带 `-c user.name/user.email`
+- 测试：61 个全绿（含 api-flow 合并、local-clone）
+- 截图：`docs/screenshots/task-terminal.png`、`task-terminal-live.png`
