@@ -805,3 +805,30 @@ export function useSaveWorktreeFile() {
     onSuccess: (_data, variables) => invalidate(['worktree-file', variables.taskId], ['worktree-files', variables.taskId]),
   });
 }
+
+export interface ConnectorConfig {
+  projectId: string;
+  slack: { configured: boolean; channel: string };
+  linear: { configured: boolean; team: string };
+  jira: { configured: boolean; domain: string; email: string; jql: string };
+}
+
+export function useConnectorConfig() {
+  return useQuery({ queryKey: ['connector-config'], queryFn: () => api.get<ConnectorConfig>('/api/connectors/config') });
+}
+
+export function useSaveConnectorConfig() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: Record<string, string | undefined>) => api.put<ConnectorConfig>('/api/connectors/config', body),
+    onSuccess: () => invalidate(['connector-config']),
+  });
+}
+
+export function useSyncConnectors() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: () => api.post<{ slack: { created: number; skipped: number; error?: string }; linear: { created: number; skipped: number; error?: string }; jira: { created: number; skipped: number; error?: string } }>('/api/connectors/sync', {}),
+    onSuccess: () => invalidate(['tasks']),
+  });
+}

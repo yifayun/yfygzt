@@ -528,3 +528,12 @@ resources.pak / *.dll / locales / …
 - Electron 开启 `webviewTag`；仅桌面版可用（浏览器 dev 模式提示）
 - 实测：面板打开、URL 导航、webview 渲染；Design Mode 的元素点选需 Electron 手动验证（360 阻止自动化启动）
 - 截图：`docs/screenshots/task-browser.png`
+
+
+## 51. Slack / Linear / Jira 连接器（0.8.2）
+
+- 设置新增「外部连接器」：归属项目 + Slack Bot Token/频道、Linear API Key/Team、Jira 域名/邮箱/Token/JQL
+- Token 经 SecretCodec 加密存储；`GET/PUT /api/connectors/config`、`POST /api/connectors/sync`
+- 拉取条目按 `slack:<channel>:<ts>`、`linear:<identifier>`、`jira:<key>` 去重建任务；后台每 2 分钟轮询（GitHub Issue 与三个连接器）
+- 测试：mock Slack/Linear/Jira 服务，验证三类各创建 1 个任务、二次同步跳过；全套 68 个通过
+- 截图：`docs/screenshots/connectors.png`

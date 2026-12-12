@@ -6,10 +6,13 @@ import {
   useCreateConnection,
   useDeleteConnection,
   useDeleteProvider,
+  useConnectorConfig,
   useGithubConfig,
   useGithubIssueConfig,
   useMcpConfig,
+  useSaveConnectorConfig,
   useSaveGithubIssueConfig,
+  useSyncConnectors,
   useSyncGithubIssues,
   useSaveGithubToken,
   useRotateMcp,
@@ -58,6 +61,28 @@ export function SettingsPage() {
   const saveIssueConfig = useSaveGithubIssueConfig();
   const syncIssues = useSyncGithubIssues();
   const [issueLabel, setIssueLabel] = useState('');
+  const connectors = useConnectorConfig();
+  const saveConnectors = useSaveConnectorConfig();
+  const syncConnectors = useSyncConnectors();
+  const [connProject, setConnProject] = useState('');
+  const [slackToken, setSlackToken] = useState('');
+  const [slackChannel, setSlackChannel] = useState('');
+  const [linearKey, setLinearKey] = useState('');
+  const [linearTeam, setLinearTeam] = useState('');
+  const [jiraDomain, setJiraDomain] = useState('');
+  const [jiraEmail, setJiraEmail] = useState('');
+  const [jiraToken, setJiraToken] = useState('');
+  const [jiraJql, setJiraJql] = useState('');
+
+  useEffect(() => {
+    if (!connectors.data) return;
+    setConnProject(connectors.data.projectId);
+    setSlackChannel(connectors.data.slack.channel);
+    setLinearTeam(connectors.data.linear.team);
+    setJiraDomain(connectors.data.jira.domain);
+    setJiraEmail(connectors.data.jira.email);
+    setJiraJql(connectors.data.jira.jql);
+  }, [connectors.data]);
 
   useEffect(() => {
     if (issueConfig.data) setIssueLabel(issueConfig.data.label);
@@ -272,6 +297,97 @@ export function SettingsPage() {
                   {t('task.syncIssues')}
                 </Button>
               </div>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 className="text-[13px] font-semibold text-ink">{t('settings.connectors')}</h2>
+            <p className="mt-1.5 text-[11px] text-faint">{t('settings.connectorsHint')}</p>
+            <div className="mt-3 grid grid-cols-[110px_1fr] items-center gap-x-3 gap-y-2 text-[11.5px]">
+              <span className="text-muted">{t('settings.connectorProject')}</span>
+              <Select value={connProject} onChange={(event) => setConnProject(event.target.value)} className="h-7 text-[11px]">
+                <option value="">{t('settings.connectorProject')}</option>
+                {(data?.projects ?? []).map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </Select>
+
+              <span className="text-muted">Slack</span>
+              <div className="flex items-center gap-1.5">
+                <Input type="password" value={slackToken} onChange={(event) => setSlackToken(event.target.value)} placeholder={t('settings.slackToken')} className="h-7 text-[11px]" autoComplete="off" />
+                <Input value={slackChannel} onChange={(event) => setSlackChannel(event.target.value)} placeholder={t('settings.slackChannel')} className="h-7 w-[180px] text-[11px]" />
+                {connectors.data?.slack.configured ? <span className="shrink-0 text-[10px] text-success">{t('task.githubConfigured')}</span> : null}
+              </div>
+
+              <span className="text-muted">Linear</span>
+              <div className="flex items-center gap-1.5">
+                <Input type="password" value={linearKey} onChange={(event) => setLinearKey(event.target.value)} placeholder={t('settings.linearKey')} className="h-7 text-[11px]" autoComplete="off" />
+                <Input value={linearTeam} onChange={(event) => setLinearTeam(event.target.value)} placeholder={t('settings.linearTeam')} className="h-7 w-[180px] text-[11px]" />
+                {connectors.data?.linear.configured ? <span className="shrink-0 text-[10px] text-success">{t('task.githubConfigured')}</span> : null}
+              </div>
+
+              <span className="text-muted">Jira</span>
+              <div className="flex items-center gap-1.5">
+                <Input value={jiraDomain} onChange={(event) => setJiraDomain(event.target.value)} placeholder="your.atlassian.net" className="h-7 w-[190px] text-[11px]" />
+                <Input value={jiraEmail} onChange={(event) => setJiraEmail(event.target.value)} placeholder={t('settings.jiraEmail')} className="h-7 text-[11px]" />
+                <Input type="password" value={jiraToken} onChange={(event) => setJiraToken(event.target.value)} placeholder={t('settings.jiraToken')} className="h-7 text-[11px]" autoComplete="off" />
+              </div>
+              <span />
+              <div className="flex items-center gap-1.5">
+                <Input value={jiraJql} onChange={(event) => setJiraJql(event.target.value)} placeholder={t('settings.jiraJql')} className="h-7 text-[11px]" />
+                {connectors.data?.jira.configured ? <span className="shrink-0 text-[10px] text-success">{t('task.githubConfigured')}</span> : null}
+              </div>
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!connProject || saveConnectors.isPending}
+                onClick={() =>
+                  saveConnectors.mutate(
+                    {
+                      projectId: connProject,
+                      slackToken: slackToken || undefined,
+                      slackChannel,
+                      linearKey: linearKey || undefined,
+                      linearTeam,
+                      jiraDomain,
+                      jiraEmail,
+                      jiraToken: jiraToken || undefined,
+                      jiraJql,
+                    },
+                    {
+                      onSuccess: () => {
+                        setSlackToken('');
+                        setLinearKey('');
+                        setJiraToken('');
+                        toast.success(t('task.githubConfigured'));
+                      },
+                      onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                    },
+                  )
+                }
+              >
+                {t('settings.saveConnectors')}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={syncConnectors.isPending}
+                onClick={() =>
+                  syncConnectors.mutate(undefined, {
+                    onSuccess: (result) => {
+                      const parts = [result.slack, result.linear, result.jira].map((item) => `${item.created}/${item.skipped}${item.error ? ` ⚠ ${item.error}` : ''}`);
+                      toast.success(t('settings.connectorsSynced', { slack: parts[0], linear: parts[1], jira: parts[2] }));
+                    },
+                    onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                  })
+                }
+              >
+                {t('settings.syncConnectors')}
+              </Button>
             </div>
           </section>
 

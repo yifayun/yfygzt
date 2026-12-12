@@ -324,6 +324,89 @@ describe('API integration', () => {
     }
   }, 120_000);
 
+  it('imports tasks from Slack, Linear and Jira connectors', async () => {
+    const connectorServer = http.createServer((request, response) => {
+      const url = request.url ?? '';
+      request.on('data', () => undefined);
+      request.on('end', () => {
+        if (url.includes('/slack/conversations.history')) {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ ok: true, messages: [{ ts: '111.1', text: 'Slack bug report' }] }));
+          return;
+        }
+        if (url.includes('/linear/graphql')) {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(
+            JSON.stringify({
+              data: { issues: { nodes: [{ identifier: 'ENG-1', title: 'Linear issue', description: 'from linear', url: 'https://linear.app/acme/issue/ENG-1' }] } },
+            }),
+          );
+          return;
+        }
+        if (url.includes('/jira/rest/api/3/search')) {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ issues: [{ key: 'ABC-1', fields: { summary: 'Jira issue', description: 'from jira' } }] }));
+          return;
+        }
+        response.writeHead(404).end();
+      });
+    });
+    await new Promise<void>((resolve) => connectorServer.listen(0, '127.0.0.1', () => resolve()));
+    const port = (connectorServer.address() as AddressInfo).port;
+    process.env.SLACK_API_BASE = `http://127.0.0.1:${port}/slack`;
+    process.env.LINEAR_API_BASE = `http://127.0.0.1:${port}/linear/graphql`;
+    process.env.JIRA_API_BASE = `http://127.0.0.1:${port}/jira`;
+    try {
+      const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+      const project = bootstrap.projects[0]!;
+      await api('PUT', '/api/connectors/config', {
+        projectId: project.id,
+        slackToken: 'xoxb-test',
+        slackChannel: 'C123',
+        linearKey: 'lin_test',
+        linearTeam: 'team-1',
+        jiraDomain: 'acme.atlassian.net',
+        jiraEmail: 'bot@acme.test',
+        jiraToken: 'jira-token',
+        jiraJql: 'project = ABC',
+      });
+      const config = await api<{ slack: { configured: boolean }; linear: { configured: boolean }; jira: { configured: boolean } }>('GET', '/api/connectors/config');
+      expect(config.slack.configured).toBe(true);
+      expect(config.linear.configured).toBe(true);
+      expect(config.jira.configured).toBe(true);
+
+      const synced = await api<{
+        slack: { created: number; error?: string };
+        linear: { created: number; error?: string };
+        jira: { created: number; error?: string };
+      }>('POST', '/api/connectors/sync', {});
+      expect(synced.slack.error).toBeUndefined();
+      expect(synced.linear.error).toBeUndefined();
+      expect(synced.jira.error).toBeUndefined();
+      expect(synced.slack.created).toBe(1);
+      expect(synced.linear.created).toBe(1);
+      expect(synced.jira.created).toBe(1);
+
+      const tasks = await api<{ tasks: { origin: string }[] } | { origin: string }[]>('GET', '/api/tasks');
+      const list = Array.isArray(tasks) ? tasks : tasks.tasks;
+      expect(list.some((item) => item.origin === 'slack:C123:111.1')).toBe(true);
+      expect(list.some((item) => item.origin === 'linear:ENG-1')).toBe(true);
+      expect(list.some((item) => item.origin === 'jira:ABC-1')).toBe(true);
+
+      const again = await api<{ slack: { created: number; skipped: number }; linear: { created: number }; jira: { created: number } }>('POST', '/api/connectors/sync', {});
+      expect(again.slack.created).toBe(0);
+      expect(again.slack.skipped).toBeGreaterThanOrEqual(1);
+      expect(again.linear.created).toBe(0);
+      expect(again.jira.created).toBe(0);
+    } finally {
+      delete process.env.SLACK_API_BASE;
+      delete process.env.LINEAR_API_BASE;
+      delete process.env.JIRA_API_BASE;
+      await api('PUT', '/api/connectors/config', { slackToken: '', linearKey: '', jiraToken: '', projectId: '' }).catch(() => undefined);
+      connectorServer.close();
+    }
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

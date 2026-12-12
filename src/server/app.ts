@@ -24,6 +24,7 @@ import { seedDemo } from './seed';
 import { readSshSuggestions } from './ssh-suggestions';
 import { browseDirectories } from './browse';
 import { syncGithubIssues } from './github-issues';
+import { syncConnectors } from './connectors';
 import { cliSummarize, compactTopic, llmSummary, taskJson, taskMarkdown, topicJson, topicMarkdown, type Summarizer } from './conversation';
 
 export interface AppContext {
@@ -956,6 +957,50 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return { ok: true, task };
   });
 
+  const connectorConfig = () => ({
+    projectId: repo.getMeta('connector_project') ?? '',
+    slack: { configured: Boolean(repo.getMeta('connector_slack_token')), channel: repo.getMeta('connector_slack_channel') ?? '' },
+    linear: { configured: Boolean(repo.getMeta('connector_linear_key')), team: repo.getMeta('connector_linear_team') ?? '' },
+    jira: {
+      configured: Boolean(repo.getMeta('connector_jira_token')),
+      domain: repo.getMeta('connector_jira_domain') ?? '',
+      email: repo.getMeta('connector_jira_email') ?? '',
+      jql: repo.getMeta('connector_jira_jql') ?? '',
+    },
+  });
+
+  app.get('/api/connectors/config', async () => connectorConfig());
+
+  app.put('/api/connectors/config', async (request) => {
+    const body = (request.body ?? {}) as Record<string, string | undefined>;
+    const secret = async (key: string, value?: string) => {
+      if (value === undefined) return;
+      repo.setMeta(key, value ? await ctx.secrets.encrypt(value) : '');
+    };
+    if (body.projectId !== undefined) repo.setMeta('connector_project', body.projectId);
+    if (body.slackChannel !== undefined) repo.setMeta('connector_slack_channel', body.slackChannel);
+    if (body.linearTeam !== undefined) repo.setMeta('connector_linear_team', body.linearTeam);
+    if (body.jiraDomain !== undefined) repo.setMeta('connector_jira_domain', body.jiraDomain.replace(/^https?:\/\//, '').replace(/\/+$/, ''));
+    if (body.jiraEmail !== undefined) repo.setMeta('connector_jira_email', body.jiraEmail);
+    if (body.jiraJql !== undefined) repo.setMeta('connector_jira_jql', body.jiraJql);
+    await secret('connector_slack_token', body.slackToken);
+    await secret('connector_linear_key', body.linearKey);
+    await secret('connector_jira_token', body.jiraToken);
+    return connectorConfig();
+  });
+
+  app.post('/api/connectors/sync', async (request, reply) => {
+    try {
+      const result = await syncConnectors(repo, ctx.secrets);
+      for (const connector of Object.values(result)) {
+        for (const task of connector.tasks) bus.publish({ type: 'task.update', taskId: task.id, payload: { connector: true } });
+      }
+      return result;
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   app.get('/api/github/config', async () => ({ configured: Boolean(repo.getMeta('github_token')) }));
 
   app.put('/api/github/config', async (request, reply) => {
@@ -1382,6 +1427,28 @@ export function createApp(ctx: AppContext): FastifyInstance {
       }
       reply.type('text/html').send(fs.readFileSync(path.join(ctx.staticDir!, 'index.html')));
     });
+  }
+
+  if (!process.env.VITEST) {
+    const poll = () => {
+      if (repo.getMeta('github_issue_enabled') === '1') {
+        void syncGithubIssues(repo, ctx.secrets)
+          .then((result) => {
+            for (const task of result.tasks) bus.publish({ type: 'task.update', taskId: task.id, payload: { githubIssue: true } });
+          })
+          .catch(() => undefined);
+      }
+      void syncConnectors(repo, ctx.secrets)
+        .then((result) => {
+          for (const connector of Object.values(result)) {
+            for (const task of connector.tasks) bus.publish({ type: 'task.update', taskId: task.id, payload: { connector: true } });
+          }
+        })
+        .catch(() => undefined);
+    };
+    const timer = setInterval(poll, 120_000);
+    timer.unref?.();
+    app.addHook('onClose', async () => clearInterval(timer));
   }
 
   return app;
