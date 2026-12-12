@@ -606,3 +606,13 @@ resources.pak / *.dll / locales / …
 - 看板列最小宽度 260px，横向滚动；工具条横向滚动避免截断
 - 实测：390×844 视口无横向溢出；截图 `mobile-workspace.png`、`mobile-task.png`
 - 全套 74 个测试通过
+
+
+## 59. UI 打磨收尾（0.9.0）
+
+- 信息密度：舒适/紧凑切换，写入 settings.uiDensity，CSS 变量调整卡片内边距、看板间距、消息间距
+- 命令面板：640px、rounded-2xl、浮层阴影、背景模糊、rise 动效
+- 浅色主题：画布/底色/边框微调，阴影更柔和
+- 移动端：抽屉侧栏、单栏工作台、全屏任务面板（0.8.9）
+- 测试：uiDensity 持久化；全套 75 个测试通过
+- 截图：`compact-density.png`、`command-palette.png`

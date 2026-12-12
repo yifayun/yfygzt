@@ -161,7 +161,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
   app.patch('/api/settings', async (request) => {
     const patch = (request.body ?? {}) as Record<string, unknown>;
     const allowed: Record<string, unknown> = {};
-    for (const key of ['theme', 'language', 'chiefAgentId', 'routerMode', 'routerProviderId', 'tourCompleted', 'restoreSession', 'usageQuotaEnabled', 'usageDailyTokens', 'usageMonthlyTokens']) {
+    for (const key of ['theme', 'language', 'chiefAgentId', 'routerMode', 'routerProviderId', 'tourCompleted', 'restoreSession', 'uiDensity', 'usageQuotaEnabled', 'usageDailyTokens', 'usageMonthlyTokens']) {
       if (patch[key] !== undefined) allowed[key] = patch[key];
     }
     return repo.saveSettings(allowed);

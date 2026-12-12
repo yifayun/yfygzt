@@ -174,6 +174,27 @@ export function SettingsPage() {
               </div>
             </div>
             <div className="mt-2 flex items-center justify-between border-t border-line/60 pt-2.5 text-[12px] text-muted">
+              <span>{t('settings.density')}</span>
+              <div className="flex items-center gap-1 rounded-lg border border-line p-0.5">
+                {(['comfortable', 'compact'] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => {
+                      document.documentElement.dataset.density = value;
+                      saveSettings.mutate({ uiDensity: value });
+                    }}
+                    className={cn(
+                      'rounded-md px-2.5 py-1 text-[11.5px]',
+                      (data?.settings.uiDensity ?? 'comfortable') === value ? 'bg-raised text-ink' : 'text-faint hover:text-muted',
+                    )}
+                  >
+                    {t(value === 'compact' ? 'settings.compact' : 'settings.comfortable')}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-2 flex items-center justify-between border-t border-line/60 pt-2.5 text-[12px] text-muted">
               <span>{t('settings.language')}</span>
               <div className="flex items-center gap-1 rounded-lg border border-line p-0.5">
                 <button

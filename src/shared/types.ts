@@ -320,6 +320,7 @@ export interface AppSettings {
   dataDir: string;
   version: string;
   restoreSession?: boolean;
+  uiDensity?: 'comfortable' | 'compact';
   usageQuotaEnabled?: boolean;
   usageDailyTokens?: number;
   usageMonthlyTokens?: number;

@@ -40,8 +40,8 @@ export function CommandPalette() {
   return (
     <DialogPrimitive.Root open={paletteOpen} onOpenChange={setPaletteOpen}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-[2px]" />
-        <DialogPrimitive.Content className="fixed left-1/2 top-[18%] z-[91] w-[600px] -translate-x-1/2 overflow-hidden rounded-xl border border-line bg-surface shadow-2xl">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[90] bg-black/45 backdrop-blur-[3px]" />
+        <DialogPrimitive.Content className="fixed left-1/2 top-[15%] z-[91] w-[640px] max-w-[92vw] -translate-x-1/2 overflow-hidden rounded-2xl border border-line-strong/70 bg-surface shadow-[var(--shadow-pop)] animate-rise">
           <DialogPrimitive.Title className="sr-only">{t('nav.search')}</DialogPrimitive.Title>
           <Command shouldFilter={false} loop className="[&_[cmdk-group-heading]]:px-2">
             <div className="flex items-center gap-2 border-b border-line px-3 py-2.5">
@@ -55,7 +55,7 @@ export function CommandPalette() {
               />
               <span className="rounded border border-line px-1.5 py-[1px] text-[9.5px] text-faint">ESC</span>
             </div>
-            <Command.List className="max-h-[420px] overflow-y-auto p-1.5 scroll-thin">
+            <Command.List className="max-h-[440px] overflow-y-auto p-2 scroll-thin">
               <Command.Empty className="px-3 py-6 text-center text-[12px] text-faint">{t('search.empty')}</Command.Empty>
 
               {!query ? (

@@ -43,6 +43,9 @@
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px -22px rgba(0, 0, 0, 0.75);
   --shadow-pop: 0 20px 56px -24px rgba(0, 0, 0, 0.8);
+  --density-card-pad: 10px;
+  --density-card-gap: 8px;
+  --density-message-gap: 12px;
   color-scheme: dark;
 }
 
@@ -67,13 +70,16 @@
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 32px -24px rgba(15, 23, 42, 0.18);
   --shadow-pop: 0 20px 56px -28px rgba(15, 23, 42, 0.22);
+  --density-card-pad: 10px;
+  --density-card-gap: 8px;
+  --density-message-gap: 12px;
   color-scheme: light;
 }
 
 [data-theme='light'] {
-  --canvas: #f6f6f4;
+  --canvas: #f4f5f7;
   --surface: #ffffff;
-  --raised: #fbfbf9;
+  --raised: #fafbfd;
   --elevated: #ffffff;
   --line: #e4e3de;
   --line-strong: #d3d2cc;
@@ -91,7 +97,16 @@
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 32px -24px rgba(15, 23, 42, 0.18);
   --shadow-pop: 0 20px 56px -28px rgba(15, 23, 42, 0.22);
+  --density-card-pad: 10px;
+  --density-card-gap: 8px;
+  --density-message-gap: 12px;
   color-scheme: light;
+}
+
+:root[data-density='compact'] {
+  --density-card-pad: 7px;
+  --density-card-gap: 5px;
+  --density-message-gap: 8px;
 }
 
 * {

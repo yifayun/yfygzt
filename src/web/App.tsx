@@ -208,7 +208,13 @@ export function App() {
   useEffect(() => {
     if (!bootstrap.data) return;
     hydrate({ theme: bootstrap.data.settings.theme, language: bootstrap.data.settings.language });
+    document.documentElement.dataset.density = bootstrap.data.settings.uiDensity ?? 'comfortable';
   }, [bootstrap.data, hydrate]);
+
+  useEffect(() => {
+    if (!bootstrap.data) return;
+    document.documentElement.dataset.density = bootstrap.data.settings.uiDensity ?? 'comfortable';
+  }, [bootstrap.data]);
 
   useEffect(() => {
     if (theme !== 'system') return;

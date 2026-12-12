@@ -550,6 +550,15 @@ describe('API integration', () => {
     expect((await api<{ installed: unknown[] }>('GET', '/api/plugins')).installed).toHaveLength(0);
   }, 60_000);
 
+  it('persists the UI density setting', async () => {
+    await api('PATCH', '/api/settings', { uiDensity: 'compact' });
+    const compact = await api<{ settings: { uiDensity?: string } }>('GET', '/api/bootstrap');
+    expect(compact.settings.uiDensity).toBe('compact');
+    await api('PATCH', '/api/settings', { uiDensity: 'comfortable' });
+    const comfortable = await api<{ settings: { uiDensity?: string } }>('GET', '/api/bootstrap');
+    expect(comfortable.settings.uiDensity).toBe('comfortable');
+  }, 30_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

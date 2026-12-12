@@ -122,7 +122,7 @@ function TaskCard({
       onDragStart={onDragStart}
       onClick={onOpen}
       className={cn(
-        'group relative cursor-pointer rounded-xl border bg-surface p-2.5 pr-2 shadow-[var(--shadow-card)] transition-all duration-150 hover:-translate-y-[1px] hover:border-line-strong hover:shadow-[var(--shadow-pop)]',
+        'group relative cursor-pointer rounded-xl border bg-surface p-[var(--density-card-pad)] pr-2 shadow-[var(--shadow-card)] transition-all duration-150 hover:-translate-y-[1px] hover:border-line-strong hover:shadow-[var(--shadow-pop)]',
         waiting ? 'border-waiting/35' : 'border-line',
         failed && 'border-danger/30',
       )}
@@ -367,7 +367,7 @@ export function Board({ onToggleBoard }: { onToggleBoard: () => void }) {
                   </button>
                 ) : null}
               </div>
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-y-auto p-2 scroll-thin">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[var(--density-card-gap)] overflow-y-auto p-[var(--density-card-gap)] scroll-thin">
                 {items.map((task) => (
                   <TaskCard
                     key={task.id}
