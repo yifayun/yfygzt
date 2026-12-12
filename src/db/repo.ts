@@ -90,6 +90,7 @@ export interface TaskInput {
   raceGroup?: string | null;
   raceLabel?: string | null;
   repoId?: string | null;
+  parentId?: string | null;
 }
 
 export class Repo {
@@ -119,7 +120,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.8.3',
+      version: '0.8.4',
       restoreSession: true,
       usageQuotaEnabled: false,
       usageDailyTokens: 0,
@@ -639,8 +640,8 @@ export class Repo {
     const owner = this.getOwner();
     const machineId = input.machineId ?? this.getProject(input.projectId)?.machineId ?? null;
     this.db.run(
-      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at, race_group, race_label, repo_id)
-       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?, ?)`,
+      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at, race_group, race_label, repo_id, parent_id)
+       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
       [
         id,
         input.projectId,
@@ -658,6 +659,7 @@ export class Repo {
         input.raceGroup ?? null,
         input.raceLabel ?? null,
         input.repoId ?? this.listProjectRepos(input.projectId).find((item) => item.isPrimary)?.id ?? null,
+        input.parentId ?? null,
       ],
     );
     if (input.tagIds?.length) this.setTaskTags(id, input.tagIds);
@@ -751,6 +753,10 @@ export class Repo {
     return row ? this.mapTask(row) : null;
   }
 
+  childrenOf(taskId: string): Task[] {
+    return this.db.all<Row>('SELECT * FROM tasks WHERE parent_id = ? ORDER BY created_at ASC', [taskId]).map((row) => this.mapTask(row));
+  }
+
   private mapTask(row: Row): Task {
     const tags = this.db.all<Row>(
       'SELECT t.* FROM tags t JOIN task_tags tt ON tt.tag_id = t.id WHERE tt.task_id = ? ORDER BY t.name',
@@ -785,6 +791,7 @@ export class Repo {
       raceGroup: (row.race_group as string | null) ?? null,
       raceLabel: (row.race_label as string | null) ?? null,
       repoId: (row.repo_id as string | null) ?? null,
+      parentId: (row.parent_id as string | null) ?? null,
     };
   }
 

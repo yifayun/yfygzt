@@ -31,6 +31,7 @@ import {
   useReviewTask,
   useSendTaskMessage,
   useTask,
+  useTaskChildren,
   useTaskAction,
   type TaskDetail,
 } from '../lib/hooks';
@@ -217,6 +218,7 @@ export function TaskPage() {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const task = detail?.task;
+  const children = useTaskChildren(task?.id ?? '');
   const runningRun = detail?.runs.find((run) => run.status === 'running');
   const events = runningRun ? (live[runningRun.id] ?? []) : [];
   const displayRun = runningRun ?? detail?.runs[0] ?? null;
@@ -482,6 +484,22 @@ export function TaskPage() {
             <div className="text-[10px] uppercase tracking-wider text-faint">{t('task.spec')}</div>
             <div className="mt-1 whitespace-pre-wrap text-[12px] leading-6 text-muted">{task.spec || '—'}</div>
           </div>
+        </div>
+      ) : null}
+
+      {children.data?.children.length ? (
+        <div className="flex h-9 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line bg-raised/30 px-3 text-[10.5px] scroll-thin">
+          <span className="shrink-0 text-faint">{t('task.subtasks')}</span>
+          {children.data.children.map((child) => (
+            <button
+              key={child.id}
+              type="button"
+              onClick={() => navigate(`/t/${child.id}`)}
+              className="shrink-0 rounded-md border border-line bg-surface px-1.5 py-0.5 text-muted hover:border-line-strong hover:text-ink"
+            >
+              #{child.seq} · {child.title.split(' · ').slice(-1)[0]} · {t(PHASE_META[child.phase].key)}
+            </button>
+          ))}
         </div>
       ) : null}
 

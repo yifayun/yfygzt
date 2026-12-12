@@ -63,6 +63,7 @@ const taskSchema = z.object({
   tagIds: z.array(z.string()).optional(),
   machineId: z.string().nullish(),
   repoId: z.string().nullish(),
+  repoIds: z.array(z.string()).optional(),
 });
 
 const projectSchema = z.object({
@@ -210,6 +211,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
     if (!parsed.success) return reply.code(400).send({ error: '任务参数不合法', detail: parsed.error.message });
     const project = repo.getProject(parsed.data.projectId);
     if (!project) return reply.code(404).send({ error: '项目不存在' });
+    const repoIds = (parsed.data.repoIds ?? []).filter(Boolean);
     const task = repo.createTask({
       projectId: project.id,
       title: parsed.data.title,
@@ -221,8 +223,32 @@ export function createApp(ctx: AppContext): FastifyInstance {
       createdBy: 'human',
       origin: 'ui',
     });
+    if (repoIds.length > 1) {
+      for (const repoId of repoIds) {
+        const repository = repo.listProjectRepos(project.id).find((item) => item.id === repoId);
+        if (!repository) continue;
+        const child = repo.createTask({
+          projectId: project.id,
+          title: `${parsed.data.title} · ${repository.name}`,
+          spec: parsed.data.spec ?? '',
+          agentId: parsed.data.agentId ?? null,
+          machineId: parsed.data.machineId ?? project.machineId,
+          tagIds: parsed.data.tagIds ?? [],
+          repoId,
+          parentId: task.id,
+          createdBy: 'human',
+          origin: 'ui',
+        });
+        bus.publish({ type: 'task.update', taskId: child.id, payload: { task: child } });
+      }
+    }
     bus.publish({ type: 'task.update', taskId: task.id, payload: { task } });
     return task;
+  });
+
+  app.get('/api/tasks/:id/children', async (request) => {
+    const { id } = request.params as { id: string };
+    return { children: repo.childrenOf(id) };
   });
 
   app.get('/api/tasks/:id', async (request, reply) => {

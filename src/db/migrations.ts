@@ -271,6 +271,7 @@ export const MIGRATIONS: string[] = [
   SELECT 'repo_' || id, id, name, machine_id, repo_path, remote_url, base_branch, 1, created_at FROM projects
   WHERE NOT EXISTS (SELECT 1 FROM project_repos WHERE project_id = projects.id AND is_primary = 1);
   ALTER TABLE tasks ADD COLUMN repo_id TEXT;
+  ALTER TABLE tasks ADD COLUMN parent_id TEXT;
   UPDATE tasks SET repo_id = (SELECT id FROM project_repos WHERE project_id = tasks.project_id AND is_primary = 1) WHERE repo_id IS NULL;
   `,
 ];

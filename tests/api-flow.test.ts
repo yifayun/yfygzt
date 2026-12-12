@@ -428,6 +428,67 @@ describe('API integration', () => {
     expect((await api<{ quota: { enabled: boolean } }>('GET', '/api/usage')).quota.enabled).toBe(false);
   }, 60_000);
 
+  it('creates a task group across repositories', async () => {
+    const git = await resolveLocalGit();
+    expect(git).toBeTruthy();
+    const repoPath = path.join(dataDir, 'group-repo');
+    fs.mkdirSync(repoPath, { recursive: true });
+    execFileSync(git!, ['init', '-b', 'main'], { cwd: repoPath, stdio: 'pipe' });
+    fs.writeFileSync(path.join(repoPath, 'README.md'), 'group repo');
+    execFileSync(git!, ['add', '-A'], { cwd: repoPath, stdio: 'pipe' });
+    execFileSync(git!, ['-c', 'user.name=Test', '-c', 'user.email=test@yfy.local', 'commit', '-m', 'base'], { cwd: repoPath, stdio: 'pipe' });
+
+    const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+    const project = bootstrap.projects[0]!;
+    const repos = await api<{ repos: { id: string; isPrimary: boolean }[] }>('GET', `/api/projects/${project.id}/repos`);
+    const secondary = await api<{ id: string }>('POST', `/api/projects/${project.id}/repos`, { name: 'group-repo', repoPath, baseBranch: 'main' });
+    const primary = repos.repos.find((item) => item.isPrimary)!;
+
+    const parent = await api<{ id: string }>('POST', '/api/tasks', {
+      projectId: project.id,
+      title: 'cross repo group',
+      spec: 'touch both repos',
+      repoIds: [primary.id, secondary.id],
+    });
+    const children = await api<{ children: { id: string; repoId: string; parentId: string }[] }>('GET', `/api/tasks/${parent.id}/children`);
+    expect(children.children).toHaveLength(2);
+    expect(new Set(children.children.map((item) => item.repoId)).size).toBe(2);
+    expect(children.children.every((item) => item.parentId === parent.id)).toBe(true);
+  }, 60_000);
+
+  it('applies orca.yaml setup and worktreeinclude files', async () => {
+    const git = await resolveLocalGit();
+    expect(git).toBeTruthy();
+    const repoPath = path.join(dataDir, 'config-repo');
+    fs.mkdirSync(repoPath, { recursive: true });
+    execFileSync(git!, ['init', '-b', 'main'], { cwd: repoPath, stdio: 'pipe' });
+    fs.writeFileSync(path.join(repoPath, 'README.md'), 'config repo');
+    fs.writeFileSync(
+      path.join(repoPath, 'orca.yaml'),
+      'setup:\n  - echo ok > setup-ran.txt\nworktreeinclude:\n  - .env.local\n',
+    );
+    fs.writeFileSync(path.join(repoPath, '.env.local'), 'INCLUDED=yes');
+    execFileSync(git!, ['add', '-A'], { cwd: repoPath, stdio: 'pipe' });
+    execFileSync(git!, ['-c', 'user.name=Test', '-c', 'user.email=test@yfy.local', 'commit', '-m', 'base'], { cwd: repoPath, stdio: 'pipe' });
+
+    const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+    const project = bootstrap.projects[0]!;
+    const repo = await api<{ id: string }>('POST', `/api/projects/${project.id}/repos`, { name: 'config-repo', repoPath, baseBranch: 'main' });
+    const task = await api<{ id: string }>('POST', '/api/tasks', { projectId: project.id, title: 'config task', spec: 'README', repoId: repo.id });
+    await api('POST', `/api/tasks/${task.id}/start`, {
+      mode: 'plan',
+      route: { executor: 'mock', runtime: 'mock', tier: 'standard', thinking: 'medium', model: null, signals: [] },
+    });
+    await waitForPhase(task.id, ['confirm']);
+    await api('POST', `/api/tasks/${task.id}/confirm`, {});
+    await waitForPhase(task.id, ['review']);
+
+    const included = await api<{ content: string }>('GET', `/api/tasks/${task.id}/file?path=.env.local`);
+    expect(included.content).toBe('INCLUDED=yes');
+    const setup = await api<{ content: string }>('GET', `/api/tasks/${task.id}/file?path=setup-ran.txt`);
+    expect(setup.content.trim()).toBe('ok');
+  }, 120_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

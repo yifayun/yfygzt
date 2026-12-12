@@ -192,6 +192,7 @@ export function Board({ onToggleBoard }: { onToggleBoard: () => void }) {
   const filtered = useMemo(
     () =>
       all.filter((task) => {
+        if (task.parentId) return false;
         if (filters.waitingOnly && !isWaitingOnYou(task.phase)) return false;
         if (filters.agentId && task.agentId !== filters.agentId) return false;
         if (filters.projectId && task.projectId !== filters.projectId) return false;

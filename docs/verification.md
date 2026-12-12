@@ -547,3 +547,12 @@ resources.pak / *.dll / locales / …
 - 实测：任务页 → 首页自动跳回该任务；配额=1 时启动被拒；全套 69 个测试通过
 - 说明：Agent 均为一次运行进程，无长驻会话，休眠不适用；此处以会话恢复 + 运行用量配额覆盖
 - 截图：`docs/screenshots/usage-settings.png`
+
+
+## 53. 跨仓库任务组与 orca.yaml（0.8.4）
+
+- 新建任务支持「跨仓库（全部）」：父任务 + 每个仓库一个子任务（parentId 关联），看板只显示父任务，任务页展示子任务条
+- 子任务各自在所属仓库的 worktree 中独立运行/审查/合并
+- 迁移新增 `tasks.parent_id`；`GET /api/tasks/:id/children`
+- orca.yaml / .orca.yaml：`setup` 命令在 worktree 创建后执行，`worktreeinclude` 文件从仓库根复制到 worktree（本机/SSH 通用，文件级）
+- 测试：跨仓库建组（父 + 2 子，repoId 不同）；orca.yaml setup 与 include 在构建后落盘；全套 71 个测试通过

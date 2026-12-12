@@ -26,6 +26,7 @@ import { resolveProvider } from './providers';
 import { buildMcpToolbox } from './mcp-client';
 import { effectivePreset } from './runtime-config';
 import { ensureLocalClone, localClonePath, pushBranch, sshCommand } from './local-clone';
+import { parse as parseYaml } from 'yaml';
 import { HostError } from '../host/types';
 
 type JobMode = 'plan' | 'build' | 'merge';
@@ -122,6 +123,57 @@ export class Orchestrator {
     return chosen
       ? { repoPath: chosen.repoPath, baseBranch: chosen.baseBranch, remoteUrl: chosen.remoteUrl }
       : { repoPath: project.repoPath, baseBranch: project.baseBranch, remoteUrl: project.remoteUrl };
+  }
+
+  /** Read orca.yaml / .orca.yaml setup commands and worktree include patterns. */
+  private async readWorktreeConfig(host: Awaited<ReturnType<HostRegistry['get']>>, repoPath: string): Promise<{ setup: string[]; include: string[] }> {
+    for (const name of ['orca.yaml', '.orca.yaml']) {
+      const file = host.join(repoPath, name);
+      if (!(await host.exists(file))) continue;
+      try {
+        const text = (await host.readFile(file)).toString('utf8');
+        const data = (parseYaml(text) ?? {}) as { setup?: unknown; worktreeinclude?: unknown };
+        return {
+          setup: Array.isArray(data.setup) ? data.setup.filter((item): item is string => typeof item === 'string') : [],
+          include: Array.isArray(data.worktreeinclude) ? data.worktreeinclude.filter((item): item is string => typeof item === 'string') : [],
+        };
+      } catch {
+        return { setup: [], include: [] };
+      }
+    }
+    return { setup: [], include: [] };
+  }
+
+  private async applyWorktreeConfig(
+    host: Awaited<ReturnType<HostRegistry['get']>>,
+    sourceRepo: string,
+    worktree: string,
+    emit: (type: 'thinking' | 'text' | 'tool' | 'log' | 'usage', payload: Record<string, unknown>) => void,
+  ): Promise<void> {
+    const config = await this.readWorktreeConfig(host, sourceRepo);
+    for (const rel of config.include) {
+      const normalized = rel.replace(/\\/g, '/').replace(/^\/+/, '');
+      if (!normalized || normalized.split('/').includes('..')) continue;
+      const source = host.join(sourceRepo, normalized);
+      if (!(await host.exists(source))) continue;
+      const stat = await host.stat(source);
+      if (!stat?.isFile) continue;
+      const target = host.join(worktree, normalized);
+      const parent = target.slice(0, Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\')));
+      if (parent && parent.length > worktree.length) await host.mkdirp(parent);
+      await host.writeFile(target, await host.readFile(source));
+      emit('log', { text: `worktreeinclude: ${normalized}` });
+    }
+    for (const command of config.setup) {
+      emit('log', { text: `setup: ${command}` });
+      try {
+        const result = await host.execShell(command, { cwd: worktree, timeoutMs: 180_000 });
+        if (result.stdout.trim()) emit('log', { text: result.stdout.trim().slice(-1200) });
+        if (result.code !== 0) emit('log', { text: `setup exited ${result.code}: ${(result.stderr || result.stdout).trim().slice(-1200)}` });
+      } catch (error) {
+        emit('log', { text: `setup failed: ${error instanceof Error ? error.message : String(error)}` });
+      }
+    }
   }
 
   private async worktreeContext(taskId: string): Promise<{ host: Awaited<ReturnType<HostRegistry['get']>>; worktree: string; run: Run }> {
@@ -621,6 +673,7 @@ export class Orchestrator {
         if (!(await host.exists(worktree))) {
           emit('log', { text: `创建本机 worktree ${worktree}` });
           await addWorktree(host, clonePath, worktree, branch, baseRef);
+          await this.applyWorktreeConfig(host, clonePath, worktree, emit);
         }
         emit('log', { text: `本机 CLI 模式：操作远端仓库 ${repoConfig.repoPath}` });
       } else {
@@ -632,6 +685,7 @@ export class Orchestrator {
         if (!(await host.exists(worktree))) {
           emit('log', { text: `创建 worktree ${worktree}` });
           await addWorktree(host, repoConfig.repoPath, worktree, branch, repoConfig.baseBranch);
+          await this.applyWorktreeConfig(host, repoConfig.repoPath, worktree, emit);
         }
       }
       repo.updateRun(run.id, { baseSha, branch, worktree });

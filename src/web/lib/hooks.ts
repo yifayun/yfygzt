@@ -120,7 +120,7 @@ function useInvalidate() {
 export function useCreateTask() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (body: { projectId: string; title: string; spec?: string; tagIds?: string[]; agentId?: string | null; repoId?: string | null }) =>
+    mutationFn: (body: { projectId: string; title: string; spec?: string; tagIds?: string[]; agentId?: string | null; repoId?: string | null; repoIds?: string[] }) =>
       api.post<Task>('/api/tasks', body),
     onSuccess: () => invalidate(['tasks'], ['bootstrap']),
   });
@@ -834,5 +834,12 @@ export function useSyncConnectors() {
   return useMutation({
     mutationFn: () => api.post<{ slack: { created: number; skipped: number; error?: string }; linear: { created: number; skipped: number; error?: string }; jira: { created: number; skipped: number; error?: string } }>('/api/connectors/sync', {}),
     onSuccess: () => invalidate(['tasks']),
+  });
+}
+
+export function useTaskChildren(taskId: string) {
+  return useQuery({
+    queryKey: ['task-children', taskId],
+    queryFn: () => api.get<{ children: Task[] }>(`/api/tasks/${taskId}/children`),
   });
 }

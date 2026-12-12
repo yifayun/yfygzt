@@ -203,6 +203,7 @@ export interface Task {
   raceGroup?: string | null;
   raceLabel?: string | null;
   repoId?: string | null;
+  parentId?: string | null;
 }
 
 export interface Run {

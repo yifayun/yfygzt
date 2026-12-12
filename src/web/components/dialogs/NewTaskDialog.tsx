@@ -22,6 +22,7 @@ export function NewTaskDialog() {
   const [agentId, setAgentId] = useState('');
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [repoId, setRepoId] = useState('');
+  const [crossRepo, setCrossRepo] = useState(false);
   const repos = useProjectRepos(projectId || null);
 
   const projects = bootstrap.data?.projects ?? [];
@@ -56,7 +57,15 @@ export function NewTaskDialog() {
     }
     if (!title.trim()) return;
     createTask.mutate(
-      { projectId, title: title.trim(), spec, agentId: agentId || null, tagIds, repoId: repoId || null },
+      {
+        projectId,
+        title: title.trim(),
+        spec,
+        agentId: agentId || null,
+        tagIds,
+        repoId: repoId || null,
+        repoIds: crossRepo ? (repos.data?.repos ?? []).map((repo) => repo.id) : undefined,
+      },
       {
         onSuccess: (task: Task) => {
           closeCompose();
@@ -84,7 +93,7 @@ export function NewTaskDialog() {
             <div className="flex items-center gap-2 text-[11px] text-faint">
               <Hash className="h-3 w-3" />
               {t('newTask.project')}
-              <Select className="h-7 w-[190px] text-[11.5px]" value={projectId} onChange={(event) => { setProjectId(event.target.value); setRepoId(''); }}>
+              <Select className="h-7 w-[190px] text-[11.5px]" value={projectId} onChange={(event) => { setProjectId(event.target.value); setRepoId(''); setCrossRepo(false); }}>
                 {!projects.length ? <option value="">{t('newTask.needProject')}</option> : null}
                 {projects.map((project) => (
                   <option key={project.id} value={project.id}>
@@ -93,12 +102,13 @@ export function NewTaskDialog() {
                 ))}
               </Select>
               {(repos.data?.repos?.length ?? 0) > 1 ? (
-                <Select className="h-7 w-[150px] text-[11.5px]" value={repoId} onChange={(event) => setRepoId(event.target.value)}>
+                <Select className="h-7 w-[150px] text-[11.5px]" value={crossRepo ? '__all__' : repoId} onChange={(event) => { const value = event.target.value; setCrossRepo(value === '__all__'); setRepoId(value === '__all__' ? '' : value); }}>
                   {(repos.data?.repos ?? []).map((repo) => (
                     <option key={repo.id} value={repo.id}>
                       {repo.name}
                     </option>
                   ))}
+                  <option value="__all__">{t('newTask.crossRepo')}</option>
                 </Select>
               ) : null}
             </div>
