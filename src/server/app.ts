@@ -1136,6 +1136,66 @@ export function createApp(ctx: AppContext): FastifyInstance {
     };
   });
 
+  const runDueSchedules = async (force: boolean) => {
+    const due = repo.dueSchedules(Date.now(), force);
+    const created: { scheduleId: string; taskId: string; title: string }[] = [];
+    for (const schedule of due) {
+      const ts = Date.now();
+      const task = repo.createTask({
+        projectId: schedule.projectId,
+        title: schedule.title,
+        spec: schedule.spec,
+        agentId: schedule.agentId,
+        origin: `schedule:${schedule.id}:${ts}`,
+        createdBy: 'mcp',
+      });
+      repo.markScheduleRun(schedule.id, ts);
+      bus.publish({ type: 'task.update', taskId: task.id, payload: { schedule: true } });
+      created.push({ scheduleId: schedule.id, taskId: task.id, title: task.title });
+      if (schedule.mode === 'run') {
+        void orchestrator.start(task.id, { mode: 'run' }).catch(() => undefined);
+      }
+    }
+    return { created };
+  };
+
+  app.get('/api/schedules', async () => ({ schedules: repo.listSchedules() }));
+
+  app.post('/api/schedules', async (request, reply) => {
+    const body = (request.body ?? {}) as { projectId?: string; title?: string; spec?: string; agentId?: string | null; mode?: 'plan' | 'run'; intervalMinutes?: number };
+    if (!body.projectId || !body.title?.trim()) return reply.code(400).send({ error: '项目与标题不能为空' });
+    if (!body.intervalMinutes || body.intervalMinutes < 1) return reply.code(400).send({ error: '间隔至少 1 分钟' });
+    const schedule = repo.createSchedule({
+      projectId: body.projectId,
+      title: body.title.trim(),
+      spec: body.spec ?? '',
+      agentId: body.agentId ?? null,
+      mode: body.mode === 'run' ? 'run' : 'plan',
+      intervalMinutes: body.intervalMinutes,
+    });
+    return schedule;
+  });
+
+  app.patch('/api/schedules/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    try {
+      return repo.updateSchedule(id, (request.body ?? {}) as never);
+    } catch (error) {
+      return reply.code(404).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.delete('/api/schedules/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    repo.deleteSchedule(id);
+    return { ok: true };
+  });
+
+  app.post('/api/schedules/run-due', async (request) => {
+    const force = (request.query as { force?: string }).force === '1';
+    return runDueSchedules(force);
+  });
+
   app.get('/api/usage', async () => ({ ...summarizeUsage(repo), ...usageSnapshot() }));
 
   app.post('/api/providers', async (request, reply) => {
@@ -1491,6 +1551,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
           }
         })
         .catch(() => undefined);
+      void runDueSchedules(false).catch(() => undefined);
     };
     const timer = setInterval(poll, 120_000);
     timer.unref?.();

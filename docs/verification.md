@@ -556,3 +556,13 @@ resources.pak / *.dll / locales / …
 - 迁移新增 `tasks.parent_id`；`GET /api/tasks/:id/children`
 - orca.yaml / .orca.yaml：`setup` 命令在 worktree 创建后执行，`worktreeinclude` 文件从仓库根复制到 worktree（本机/SSH 通用，文件级）
 - 测试：跨仓库建组（父 + 2 子，repoId 不同）；orca.yaml setup 与 include 在构建后落盘；全套 71 个测试通过
+
+
+## 54. 定时自动化（0.8.5）
+
+- 新表 `task_automations`：项目、标题、描述、间隔、mode(plan/run)、启用、last/next run
+- 设置「定时自动化」：列表、启停、删除、立即运行；按间隔自动建任务，mode=run 同时启动 Agent
+- API：`GET/POST /api/schedules`、`PATCH/DELETE /api/schedules/:id`、`POST /api/schedules/run-due`
+- 后台轮询与 GitHub/连接器共用 2 分钟循环
+- 测试：创建自动化 → force 运行生成任务 → 再次运行 → 删除；全套 72 个测试通过
+- 截图：`docs/screenshots/automations.png`

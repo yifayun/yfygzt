@@ -10,10 +10,15 @@ import {
   useGithubConfig,
   useGithubIssueConfig,
   useMcpConfig,
+  useCreateSchedule,
+  useDeleteSchedule,
+  useRunDueSchedules,
   useSaveConnectorConfig,
   useSaveGithubIssueConfig,
   useSyncConnectors,
+  useSchedules,
   useSyncGithubIssues,
+  useUpdateSchedule,
   useUsageSummary,
   useSaveGithubToken,
   useRotateMcp,
@@ -79,6 +84,20 @@ export function SettingsPage() {
   const [quotaEnabled, setQuotaEnabled] = useState(false);
   const [dailyTokens, setDailyTokens] = useState('0');
   const [monthlyTokens, setMonthlyTokens] = useState('0');
+  const schedules = useSchedules();
+  const createSchedule = useCreateSchedule();
+  const updateSchedule = useUpdateSchedule();
+  const deleteSchedule = useDeleteSchedule();
+  const runDue = useRunDueSchedules();
+  const [scheduleTitle, setScheduleTitle] = useState('');
+  const [scheduleSpec, setScheduleSpec] = useState('');
+  const [scheduleInterval, setScheduleInterval] = useState('60');
+  const [scheduleMode, setScheduleMode] = useState<'plan' | 'run'>('plan');
+  const [scheduleProject, setScheduleProject] = useState('');
+
+  useEffect(() => {
+    if (!scheduleProject && data?.projects.length) setScheduleProject(data.projects[0].id);
+  }, [data?.projects, scheduleProject]);
 
   useEffect(() => {
     const settings = data?.settings;
@@ -402,6 +421,75 @@ export function SettingsPage() {
                 }
               >
                 {t('settings.syncConnectors')}
+              </Button>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+            <div className="flex items-center gap-2">
+              <h2 className="text-[13px] font-semibold text-ink">{t('settings.automations')}</h2>
+              <Button variant="ghost" size="xs" className="ml-auto" disabled={runDue.isPending} onClick={() => runDue.mutate(undefined, { onSuccess: (result) => toast.success(t('settings.automationsRan', { count: result.created.length })) })}>
+                {t('settings.runDue')}
+              </Button>
+            </div>
+            <p className="mt-1.5 text-[11px] text-faint">{t('settings.automationsHint')}</p>
+            <div className="mt-2 space-y-1">
+              {(schedules.data?.schedules ?? []).map((schedule) => (
+                <div key={schedule.id} className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    className={cn('h-3 w-3 shrink-0 rounded-sm border', schedule.enabled ? 'border-brand bg-brand/60' : 'border-line-strong bg-transparent')}
+                    onClick={() => updateSchedule.mutate({ id: schedule.id, patch: { enabled: !schedule.enabled } })}
+                    aria-label={schedule.enabled ? 'enabled' : 'disabled'}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-ink">{schedule.title}</span>
+                  <span className="text-faint">{schedule.intervalMinutes}min · {schedule.mode}</span>
+                  <span className="text-faint">{new Date(schedule.nextRunAt).toLocaleString()}</span>
+                  <button type="button" className="text-faint hover:text-danger" onClick={() => deleteSchedule.mutate(schedule.id)}>
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+              {!schedules.data?.schedules.length ? <div className="py-2 text-[11px] text-faint">{t('settings.noAutomations')}</div> : null}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <Select value={scheduleProject} onChange={(event) => setScheduleProject(event.target.value)} className="h-7 w-[150px] text-[11px]">
+                {(data?.projects ?? []).map((project) => (
+                  <option key={project.id} value={project.id}>{project.name}</option>
+                ))}
+              </Select>
+              <Input value={scheduleTitle} onChange={(event) => setScheduleTitle(event.target.value)} placeholder={t('settings.automationTitle')} className="h-7 w-[160px] text-[11px]" />
+              <Input value={scheduleSpec} onChange={(event) => setScheduleSpec(event.target.value)} placeholder={t('settings.automationSpec')} className="h-7 flex-1 text-[11px]" />
+              <Input value={scheduleInterval} onChange={(event) => setScheduleInterval(event.target.value)} className="h-7 w-[70px] text-[11px]" />
+              <Select value={scheduleMode} onChange={(event) => setScheduleMode(event.target.value as 'plan' | 'run')} className="h-7 w-[90px] text-[11px]">
+                <option value="plan">plan</option>
+                <option value="run">run</option>
+              </Select>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!scheduleTitle.trim() || !scheduleProject || createSchedule.isPending}
+                onClick={() =>
+                  createSchedule.mutate(
+                    {
+                      projectId: scheduleProject,
+                      title: scheduleTitle.trim(),
+                      spec: scheduleSpec,
+                      intervalMinutes: Math.max(1, Number(scheduleInterval) || 60),
+                      mode: scheduleMode,
+                    },
+                    {
+                      onSuccess: () => {
+                        setScheduleTitle('');
+                        setScheduleSpec('');
+                        toast.success(t('settings.automationCreated'));
+                      },
+                      onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                    },
+                  )
+                }
+              >
+                {t('settings.addAutomation')}
               </Button>
             </div>
           </section>

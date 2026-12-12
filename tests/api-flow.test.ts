@@ -489,6 +489,32 @@ describe('API integration', () => {
     expect(setup.content.trim()).toBe('ok');
   }, 120_000);
 
+  it('creates tasks from scheduled automation', async () => {
+    const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+    const project = bootstrap.projects[0]!;
+    const schedule = await api<{ id: string; nextRunAt: number }>('POST', '/api/schedules', {
+      projectId: project.id,
+      title: 'Scheduled review',
+      spec: 'check the repo',
+      intervalMinutes: 5,
+      mode: 'plan',
+    });
+    expect(schedule.nextRunAt).toBeGreaterThan(0);
+    const listed = await api<{ schedules: { id: string }[] }>('GET', '/api/schedules');
+    expect(listed.schedules.some((item) => item.id === schedule.id)).toBe(true);
+
+    const first = await api<{ created: { taskId: string }[] }>('POST', '/api/schedules/run-due?force=1', {});
+    expect(first.created.some((item) => item.taskId)).toBe(true);
+    const tasks = await api<{ tasks: { origin: string; title: string }[] } | { origin: string }[]>('GET', '/api/tasks');
+    const list = Array.isArray(tasks) ? tasks : (tasks as { tasks: { origin: string }[] }).tasks;
+    expect(list.some((item) => item.origin.startsWith(`schedule:${schedule.id}:`))).toBe(true);
+
+    const second = await api<{ created: { taskId: string }[] }>('POST', '/api/schedules/run-due?force=1', {});
+    expect(second.created.length).toBe(first.created.length);
+    await api('DELETE', `/api/schedules/${schedule.id}`, undefined);
+    expect((await api<{ schedules: { id: string }[] }>('GET', '/api/schedules')).schedules.some((item) => item.id === schedule.id)).toBe(false);
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

@@ -843,3 +843,55 @@ export function useTaskChildren(taskId: string) {
     queryFn: () => api.get<{ children: Task[] }>(`/api/tasks/${taskId}/children`),
   });
 }
+
+export interface ScheduleItem {
+  id: string;
+  projectId: string;
+  title: string;
+  spec: string;
+  agentId: string | null;
+  mode: 'plan' | 'run';
+  intervalMinutes: number;
+  enabled: boolean;
+  lastRunAt: number | null;
+  nextRunAt: number;
+  createdAt: number;
+}
+
+export function useSchedules() {
+  return useQuery({ queryKey: ['schedules'], queryFn: () => api.get<{ schedules: ScheduleItem[] }>('/api/schedules') });
+}
+
+export function useCreateSchedule() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { projectId: string; title: string; spec?: string; intervalMinutes: number; mode?: 'plan' | 'run' }) =>
+      api.post<ScheduleItem>('/api/schedules', body),
+    onSuccess: () => invalidate(['schedules']),
+  });
+}
+
+export function useUpdateSchedule() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: { enabled?: boolean; title?: string; intervalMinutes?: number } }) =>
+      api.patch<ScheduleItem>(`/api/schedules/${id}`, patch),
+    onSuccess: () => invalidate(['schedules']),
+  });
+}
+
+export function useDeleteSchedule() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/schedules/${id}`),
+    onSuccess: () => invalidate(['schedules']),
+  });
+}
+
+export function useRunDueSchedules() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: () => api.post<{ created: { scheduleId: string; taskId: string }[] }>('/api/schedules/run-due?force=1', {}),
+    onSuccess: () => invalidate(['tasks'], ['schedules']),
+  });
+}

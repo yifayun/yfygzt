@@ -159,6 +159,20 @@ export interface Project {
   createdAt: number;
 }
 
+export interface Schedule {
+  id: string;
+  projectId: string;
+  title: string;
+  spec: string;
+  agentId: string | null;
+  mode: 'plan' | 'run';
+  intervalMinutes: number;
+  enabled: boolean;
+  lastRunAt: number | null;
+  nextRunAt: number;
+  createdAt: number;
+}
+
 export interface ProjectRepo {
   id: string;
   projectId: string;

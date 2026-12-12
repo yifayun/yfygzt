@@ -274,4 +274,34 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE tasks ADD COLUMN parent_id TEXT;
   UPDATE tasks SET repo_id = (SELECT id FROM project_repos WHERE project_id = tasks.project_id AND is_primary = 1) WHERE repo_id IS NULL;
   `,
+  `
+  CREATE TABLE IF NOT EXISTS task_automations (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    spec TEXT,
+    agent_id TEXT,
+    mode TEXT NOT NULL DEFAULT 'plan',
+    interval_minutes INTEGER NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_run_at INTEGER,
+    next_run_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS task_automations (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    spec TEXT,
+    agent_id TEXT,
+    mode TEXT NOT NULL DEFAULT 'plan',
+    interval_minutes INTEGER NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_run_at INTEGER,
+    next_run_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
