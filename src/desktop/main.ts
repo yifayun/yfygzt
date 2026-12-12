@@ -69,6 +69,20 @@ async function boot(): Promise<void> {
     version: app.getVersion(),
   });
   closeServer = server.close;
+  const cliInfoFile = path.join(DATA_ROOT, 'cli.json');
+  try {
+    fs.writeFileSync(cliInfoFile, JSON.stringify({ url: `http://127.0.0.1:${server.port}`, token: DEV_URL ? null : token, pid: process.pid }), { mode: 0o600 });
+    app.on('will-quit', () => {
+      try {
+        fs.unlinkSync(cliInfoFile);
+      } catch {
+        // already removed
+      }
+    });
+  } catch (error) {
+    log(`cli info write failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   log(`server ready on ${server.port}`);
 
   const url = DEV_URL ?? `http://127.0.0.1:${server.port}/`;

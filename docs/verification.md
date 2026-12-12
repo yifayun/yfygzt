@@ -566,3 +566,12 @@ resources.pak / *.dll / locales / …
 - 后台轮询与 GitHub/连接器共用 2 分钟循环
 - 测试：创建自动化 → force 运行生成任务 → 再次运行 → 删除；全套 72 个测试通过
 - 截图：`docs/screenshots/automations.png`
+
+
+## 55. CLI（0.8.6）
+
+- 新增 `bin/yfy.mjs`（package.json bin: yfy），命令：status / projects / agents / tasks / new / start / confirm / done / usage
+- Electron 启动后写 `$DATA_ROOT/cli.json`（url/token/pid，权限 600），退出时删除；CLI 自动读取
+- 支持 `--url` / `--token` / `--data-dir`，环境变量 YFY_URL / YFY_TOKEN / YFY_DATA_DIR
+- 实测：`node bin/yfy.mjs status --url http://127.0.0.1:8787` 返回团队/项目/任务统计
+- 说明：测试环境因沙箱禁止捕获子进程 stdio，CLI 未纳入 vitest，采用手动实测

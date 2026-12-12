@@ -121,7 +121,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.8.5',
+      version: '0.8.6',
       restoreSession: true,
       usageQuotaEnabled: false,
       usageDailyTokens: 0,

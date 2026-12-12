@@ -1,6 +1,6 @@
 {
   "name": "yifuyun-workspace",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "private": true,
   "description": "易付云工作台 — the task-driven workspace for humans and agents",
   "author": "yifayun",
@@ -146,5 +146,8 @@
     "vite": "^7.3.8",
     "vitest": "^3.2.7",
     "zustand": "^5.1.0"
+  },
+  "bin": {
+    "yfy": "bin/yfy.mjs"
   }
 }
