@@ -460,3 +460,13 @@ resources.pak / *.dll / locales / …
 - 仅本机/本机 CLI 模式可打开（远端 SSH worktree 不在本机文件系统）
 - 测试：`tests/terminal.test.ts` 启动 shell → echo → 校验输出 → kill；全套 63 个通过
 - 截图：`docs/screenshots/task-shell.png`
+
+
+## 44. 提交信息编辑与创建 PR（0.6.2）
+
+- 设置新增 GitHub 集成：Token 经 SecretCodec 加密存入 meta，仅本机保存；GET/PUT/DELETE `/api/github/config`
+- 任务 Git 栏新增「提交信息」：`POST /api/tasks/:id/commit-message` 对构建 worktree 执行 `git commit --amend`，更新 run.headSha
+- 任务 Git 栏新增「创建 PR」：`POST /api/tasks/:id/pr` 先推送分支，再调 GitHub Pull Request API（owner/repo 从项目 remote 或 git remote 解析）
+- 实测：amend 成功（head 变化）；无 Token 时 PR 返回 409；GitHub Token 配置读写/清除通过；完整 PR 创建需真实 Token，未联网实测
+- 测试：api-flow 新增 amend/GitHub 配置用例；全套 64 个通过
+- 截图：`docs/screenshots/commit-dialog.png`、`pr-dialog.png`

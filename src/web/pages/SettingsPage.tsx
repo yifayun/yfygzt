@@ -6,7 +6,9 @@ import {
   useCreateConnection,
   useDeleteConnection,
   useDeleteProvider,
+  useGithubConfig,
   useMcpConfig,
+  useSaveGithubToken,
   useRotateMcp,
   useSaveSettings,
   useTestConnection,
@@ -46,6 +48,9 @@ export function SettingsPage() {
   const [connTools, setConnTools] = useLocalState<Record<string, string[]>>({});
   const [providerOpen, setProviderOpen] = useState(false);
   const [license, setLicense] = useState<{ valid: boolean; deviceCode: string | null; expiresAt: string | null; sponsor: boolean; bypass?: boolean } | null>(null);
+  const github = useGithubConfig();
+  const saveGithubToken = useSaveGithubToken();
+  const [githubToken, setGithubToken] = useState('');
 
   useEffect(() => {
     void window.yfy?.licenseStatus?.().then(setLicense).catch(() => undefined);
@@ -175,6 +180,42 @@ export function SettingsPage() {
               </div>
             </section>
           ) : null}
+
+          <section className="rounded-xl border border-line bg-surface p-4">
+            <div className="flex items-center gap-2">
+              <h2 className="text-[12px] font-semibold text-ink">{t('task.github')}</h2>
+              <span className={cn('rounded-full px-1.5 py-[1px] text-[9.5px]', github.data?.configured ? 'bg-success/15 text-success' : 'bg-raised text-faint')}>
+                {github.data?.configured ? t('task.githubConfigured') : t('task.githubNotConfigured')}
+              </span>
+            </div>
+            <p className="mt-1.5 text-[11px] text-faint">{t('task.githubHint')}</p>
+            <div className="mt-2 flex items-center gap-1.5">
+              <Input
+                type="password"
+                value={githubToken}
+                onChange={(event) => setGithubToken(event.target.value)}
+                placeholder="ghp_…"
+                autoComplete="off"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                className="shrink-0 whitespace-nowrap"
+                disabled={!githubToken.trim() || saveGithubToken.isPending}
+                onClick={() =>
+                  saveGithubToken.mutate(githubToken.trim(), {
+                    onSuccess: () => {
+                      setGithubToken('');
+                      toast.success(t('task.githubConfigured'));
+                    },
+                    onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                  })
+                }
+              >
+                {t('task.saveGithubToken')}
+              </Button>
+            </div>
+          </section>
 
           <section className="rounded-xl border border-line bg-surface p-4">
             <h2 className="text-[12px] font-semibold text-ink">{t('settings.general')}</h2>

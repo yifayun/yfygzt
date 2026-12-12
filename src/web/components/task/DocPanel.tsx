@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Download, Expand, FileDiff, FileText, Filter, GitBranch, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { Artifact, ChangeFile, ChangesMeta, Task } from '../../../shared/types';
 import type { TaskDetail } from '../../lib/hooks';
-import { useDiff, usePushTaskBranch } from '../../lib/hooks';
+import { useAmendCommit, useCreatePr, useDiff, usePushTaskBranch } from '../../lib/hooks';
 import { useT } from '../../i18n';
 import { useAppStore } from '../../store/app';
-import { Badge, Button, EmptyState, IconButton, Input, Spinner, Tabs, TabsList, TabsTrigger, cn } from '../ui';
+import { Badge, Button, Dialog, DialogContent, EmptyState, Field, IconButton, Input, Spinner, Tabs, TabsList, TabsTrigger, cn } from '../ui';
 import { Markdown } from '../Markdown';
 import { formatRelative } from '../../lib/format';
 import { bridge } from '../../lib/api';
@@ -244,8 +244,16 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
   const meta = (changeArtifact?.meta ?? null) as ChangesMeta | null;
   const diff = useDiff(task.id, changeArtifact?.id ?? null, selectedFile);
   const push = usePushTaskBranch();
+  const amend = useAmendCommit();
+  const createPr = useCreatePr();
   const buildRun = [...detail.runs].reverse().find((run) => run.kind === 'build' && run.branch);
   const [notes, setNotes] = useState<DiffNote[]>([]);
+  const [commitOpen, setCommitOpen] = useState(false);
+  const [commitMessage, setCommitMessage] = useState('');
+  const [prOpen, setPrOpen] = useState(false);
+  const [prTitle, setPrTitle] = useState('');
+  const [prBody, setPrBody] = useState('');
+  const [prUrl, setPrUrl] = useState<string | null>(null);
   const notesKey = changeArtifact ? `yfy.diff-notes.${task.id}.${changeArtifact.id}` : '';
   const notesLoaded = useRef('');
 
@@ -411,6 +419,32 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
             >
               {t('task.pushBranch')}
             </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                setCommitMessage(`${task.title} (#${task.seq})`);
+                setCommitOpen(true);
+              }}
+            >
+              {t('task.commitMessage')}
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                setPrTitle(task.title);
+                setPrBody(task.spec ?? '');
+                setPrOpen(true);
+              }}
+            >
+              {t('task.createPr')}
+            </Button>
+            {prUrl ? (
+              <button type="button" className="text-brand hover:underline" onClick={() => void bridge?.openExternal(prUrl)}>
+                PR
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -556,6 +590,98 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
           )}
         </div>
       )}
+
+      <Dialog open={commitOpen} onOpenChange={setCommitOpen}>
+        <DialogContent
+          title={t('task.commitMessage')}
+          description={t('task.commitMessageHint')}
+          width="w-[520px]"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setCommitOpen(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!commitMessage.trim() || amend.isPending}
+                onClick={() =>
+                  amend.mutate(
+                    { id: task.id, message: commitMessage.trim() },
+                    {
+                      onSuccess: () => {
+                        setCommitOpen(false);
+                        toast.success(t('task.commitMessageSaved'));
+                      },
+                      onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                    },
+                  )
+                }
+              >
+                {t('common.save')}
+              </Button>
+            </>
+          }
+        >
+          <Field label={t('task.commitMessage')}>
+            <textarea
+              value={commitMessage}
+              onChange={(event) => setCommitMessage(event.target.value)}
+              className="h-24 w-full resize-none rounded-lg border border-line bg-canvas px-2.5 py-2 font-mono text-[12px] text-ink outline-none"
+            />
+          </Field>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={prOpen} onOpenChange={setPrOpen}>
+        <DialogContent
+          title={t('task.createPr')}
+          description={t('task.prHint')}
+          width="w-[560px]"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setPrOpen(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!prTitle.trim() || createPr.isPending}
+                onClick={() =>
+                  createPr.mutate(
+                    { id: task.id, title: prTitle.trim(), body: prBody },
+                    {
+                      onSuccess: (result) => {
+                        setPrUrl(result.url);
+                        setPrOpen(false);
+                        void bridge?.openExternal(result.url);
+                        toast.success(t('task.prCreated', { number: result.number }));
+                      },
+                      onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                    },
+                  )
+                }
+              >
+                {createPr.isPending ? <Spinner size={12} /> : null}
+                {t('task.createPr')}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <Field label={t('task.prTitle')}>
+              <Input value={prTitle} onChange={(event) => setPrTitle(event.target.value)} />
+            </Field>
+            <Field label={t('task.prBody')}>
+              <textarea
+                value={prBody}
+                onChange={(event) => setPrBody(event.target.value)}
+                className="h-32 w-full resize-none rounded-lg border border-line bg-canvas px-2.5 py-2 text-[12px] text-ink outline-none"
+              />
+            </Field>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {expanded ? (
         <button type="button" onClick={() => setExpanded(false)} className="absolute right-3 top-3 rounded-md bg-raised p-1 text-muted">

@@ -116,6 +116,37 @@ describe('API integration', () => {
     expect(kinds).toContain('merge:done');
   }, 120_000);
 
+  it('amends the build commit message and stores a github token', async () => {
+    const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+    const project = bootstrap.projects[0]!;
+    const task = await api<{ id: string }>('POST', '/api/tasks', { projectId: project.id, title: '提交信息测试', spec: 'README 增加说明' });
+    await api('POST', `/api/tasks/${task.id}/start`, { mode: 'plan' });
+    await waitForPhase(task.id, ['confirm']);
+    await api('POST', `/api/tasks/${task.id}/confirm`, {});
+    await waitForPhase(task.id, ['review']);
+    const amended = await api<{ ok: boolean; headSha: string; branch: string }>('POST', `/api/tasks/${task.id}/commit-message`, {
+      message: 'amended by integration test',
+    });
+    expect(amended.ok).toBe(true);
+    expect(amended.headSha).toBeTruthy();
+    expect(amended.branch).toContain('yfw/');
+
+    const initial = await api<{ configured: boolean }>('GET', '/api/github/config');
+    expect(initial.configured).toBe(false);
+    await api('PUT', '/api/github/config', { token: 'ghp_integration_test_token' });
+    expect((await api<{ configured: boolean }>('GET', '/api/github/config')).configured).toBe(true);
+    await api('DELETE', '/api/github/config');
+    expect((await api<{ configured: boolean }>('GET', '/api/github/config')).configured).toBe(false);
+
+    let failed = false;
+    try {
+      await api('POST', `/api/tasks/${task.id}/pr`, { title: 'test', body: 'test' });
+    } catch {
+      failed = true;
+    }
+    expect(failed).toBe(true);
+  }, 120_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

@@ -394,6 +394,66 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return { ok: true, closed };
   });
 
+  app.post('/api/tasks/:id/commit-message', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { message?: string };
+    const message = (body.message ?? '').trim();
+    if (!message) return reply.code(400).send({ error: '提交信息不能为空' });
+    try {
+      return { ok: true, ...(await orchestrator.amendCommitMessage(id, message)) };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.post('/api/tasks/:id/pr', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { title?: string; body?: string };
+    const task = repo.getTask(id);
+    if (!task) return reply.code(404).send({ error: '任务不存在' });
+    const project = repo.getProject(task.projectId);
+    if (!project) return reply.code(404).send({ error: '项目不存在' });
+    const cipher = repo.getMeta('github_token');
+    if (!cipher) return reply.code(409).send({ error: '请先在设置里填写 GitHub Token' });
+    const remote = await orchestrator.taskRemoteUrl(id);
+    const match = remote?.match(/github\.com[:/]([^/]+)\/(.+?)(?:\.git)?$/) ?? null;
+    if (!match) return reply.code(409).send({ error: '项目没有 GitHub 远端仓库', detail: remote ?? undefined });
+    const [, owner, repoName] = match;
+    const token = await ctx.secrets.decrypt(cipher);
+    let branch: string;
+    try {
+      branch = (await orchestrator.pushTaskBranch(id)).branch;
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+    try {
+      const response = await fetch(`https://api.github.com/repos/${owner}/${repoName}/pulls`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/vnd.github+json',
+          'content-type': 'application/json',
+          'user-agent': 'yifuyun-workspace',
+        },
+        body: JSON.stringify({
+          title: body.title?.trim() || task.title,
+          head: branch,
+          base: project.baseBranch,
+          body: body.body ?? task.spec ?? '',
+        }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const text = await response.text();
+      const data = text ? (JSON.parse(text) as { html_url?: string; number?: number; message?: string; errors?: unknown }) : {};
+      if (!response.ok) {
+        return reply.code(409).send({ error: `GitHub ${response.status}：${data.message ?? text.slice(0, 300)}`, detail: data.errors });
+      }
+      return { ok: true, url: data.html_url, number: data.number, branch };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   app.get('/api/tasks/:id/diff', async (request, reply) => {
     const { id } = request.params as { id: string };
     const query = request.query as Record<string, string | undefined>;
@@ -733,6 +793,21 @@ export function createApp(ctx: AppContext): FastifyInstance {
   });
 
   // ---------------------------------------------------------------- providers
+
+  app.get('/api/github/config', async () => ({ configured: Boolean(repo.getMeta('github_token')) }));
+
+  app.put('/api/github/config', async (request, reply) => {
+    const body = (request.body ?? {}) as { token?: string };
+    const token = (body.token ?? '').trim();
+    if (!token) return reply.code(400).send({ error: 'Token 不能为空' });
+    repo.setMeta('github_token', await ctx.secrets.encrypt(token));
+    return { configured: true };
+  });
+
+  app.delete('/api/github/config', async () => {
+    repo.setMeta('github_token', '');
+    return { configured: false };
+  });
 
   app.get('/api/providers', async () => repo.listProviders());
 

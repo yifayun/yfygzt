@@ -668,3 +668,31 @@ export function useChooseRace() {
     onSuccess: () => invalidate(['tasks'], ['bootstrap', 'task']),
   });
 }
+
+export function useGithubConfig() {
+  return useQuery({ queryKey: ['github-config'], queryFn: () => api.get<{ configured: boolean }>('/api/github/config') });
+}
+
+export function useSaveGithubToken() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (token: string) => api.put<{ configured: boolean }>('/api/github/config', { token }),
+    onSuccess: () => invalidate(['github-config']),
+  });
+}
+
+export function useAmendCommit() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, message }: { id: string; message: string }) =>
+      api.post<{ ok: boolean; headSha: string; branch: string }>(`/api/tasks/${id}/commit-message`, { message }),
+    onSuccess: (_data, variables) => invalidate(['task', variables.id], ['diff']),
+  });
+}
+
+export function useCreatePr() {
+  return useMutation({
+    mutationFn: ({ id, title, body }: { id: string; title: string; body: string }) =>
+      api.post<{ ok: boolean; url: string; number: number; branch: string }>(`/api/tasks/${id}/pr`, { title, body }),
+  });
+}

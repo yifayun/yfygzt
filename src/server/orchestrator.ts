@@ -116,6 +116,38 @@ export class Orchestrator {
     return updated;
   }
 
+  /** Rewrite the build commit message (the agent commit is local to the worktree). */
+  async amendCommitMessage(taskId: string, message: string): Promise<{ headSha: string; branch: string }> {
+    const task = this.requireTask(taskId);
+    const project = this.requireProject(task.projectId);
+    const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const run = [...this.deps.repo.listRuns(taskId)].reverse().find((item) => item.kind === 'build' && item.worktree);
+    if (!run?.worktree) throw new HostError('还没有构建结果', '先完成一次构建再修改提交信息');
+    const host =
+      project.cliPlacement === 'local'
+        ? await this.deps.hosts.get((this.deps.repo.listMachines().find((item) => item.kind === 'local') ?? machine).id)
+        : await this.deps.hosts.get(machine.id);
+    const result = await host.exec(
+      ['git', '-C', run.worktree, '-c', 'user.name=YFY Agent', '-c', 'user.email=agent@yfy.local', 'commit', '--amend', '-m', message, '--no-verify'],
+      { timeoutMs: 60_000 },
+    );
+    if (result.code !== 0) throw new HostError('修改提交信息失败', (result.stderr || result.stdout).trim().slice(0, 800));
+    const headSha = await currentSha(host, run.worktree, 'HEAD');
+    this.deps.repo.updateRun(run.id, { headSha });
+    return { headSha, branch: run.branch ?? this.branchFor(task) };
+  }
+
+  /** Resolve the origin URL (project config first, then the repo itself). */
+  async taskRemoteUrl(taskId: string): Promise<string | null> {
+    const task = this.requireTask(taskId);
+    const project = this.requireProject(task.projectId);
+    if (project.remoteUrl) return project.remoteUrl;
+    const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const host = await this.deps.hosts.get(machine.id);
+    const result = await host.exec(['git', '-C', project.repoPath, 'remote', 'get-url', 'origin'], { timeoutMs: 30_000 });
+    return result.code === 0 ? result.stdout.trim() || null : null;
+  }
+
   /** Push the task branch to origin so it can be reviewed or opened as a PR. */
   async pushTaskBranch(taskId: string): Promise<{ branch: string; output: string }> {
     const task = this.requireTask(taskId);
