@@ -137,6 +137,58 @@ export class Orchestrator {
     return { host, worktree: run.worktree, run };
   }
 
+  private safeRelativePath(rel: string): string {
+    const normalized = rel.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normalized || normalized.split('/').some((segment) => segment === '..' || segment === '')) {
+      throw new HostError('非法文件路径', rel);
+    }
+    return normalized;
+  }
+
+  async listWorktreeFiles(taskId: string): Promise<{ worktree: string; files: string[] }> {
+    const { host, worktree } = await this.worktreeContext(taskId);
+    const result = await host.exec(['git', '-C', worktree, 'ls-files', '--cached', '--others', '--exclude-standard'], { timeoutMs: 60_000 });
+    if (result.code !== 0) throw new HostError('读取文件列表失败', (result.stderr || result.stdout).trim().slice(0, 500));
+    const files = [...new Set(result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))].sort().slice(0, 5000);
+    return { worktree, files };
+  }
+
+  async readWorktreeFile(taskId: string, rel: string): Promise<{ path: string; content: string; base64: boolean; truncated: boolean; size: number; mime: string }> {
+    const { host, worktree } = await this.worktreeContext(taskId);
+    const relative = this.safeRelativePath(rel);
+    const full = host.join(worktree, relative);
+    const stat = await host.stat(full);
+    if (!stat) throw new HostError('文件不存在', relative);
+    if (stat.isDirectory) throw new HostError('这是一个目录', relative);
+    const buffer = await host.readFile(full);
+    const extension = relative.split('.').pop()?.toLowerCase() ?? '';
+    const mimeMap: Record<string, string> = {
+      png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+      pdf: 'application/pdf', md: 'text/markdown', json: 'application/json', ts: 'text/typescript', tsx: 'text/typescript', js: 'text/javascript',
+      css: 'text/css', html: 'text/html', yml: 'text/yaml', yaml: 'text/yaml', toml: 'text/toml',
+    };
+    const binary = buffer.includes(0) || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'ico'].includes(extension);
+    const limited = buffer.subarray(0, 1024 * 1024);
+    return {
+      path: relative,
+      content: binary ? limited.toString('base64') : limited.toString('utf8'),
+      base64: binary,
+      truncated: buffer.length > limited.length,
+      size: buffer.length,
+      mime: mimeMap[extension] ?? (binary ? 'application/octet-stream' : 'text/plain'),
+    };
+  }
+
+  async writeWorktreeFile(taskId: string, rel: string, content: string): Promise<{ path: string; size: number }> {
+    const { host, worktree } = await this.worktreeContext(taskId);
+    const relative = this.safeRelativePath(rel);
+    const full = host.join(worktree, relative);
+    const parent = full.slice(0, Math.max(full.lastIndexOf('/'), full.lastIndexOf('\\')));
+    if (parent && parent.length > worktree.length) await host.mkdirp(parent);
+    await host.writeFile(full, content);
+    return { path: relative, size: Buffer.byteLength(content) };
+  }
+
   async listCheckpoints(taskId: string): Promise<{ id: string; sha: string; message: string; createdAt: number }[]> {
     const { host, worktree } = await this.worktreeContext(taskId);
     const result = await host.exec(

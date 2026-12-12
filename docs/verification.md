@@ -507,3 +507,14 @@ resources.pak / *.dll / locales / …
 - 设置页：双行页头（标题 + 副标题）、860px 内容宽度、卡片 p-5/rounded-2xl/阴影、统一 13px 小节标题
 - 修复 GitHub 设置里「保存 Token」按钮重复渲染的问题
 - 截图：`docs/screenshots/ui-refresh-dark.png`、`ui-refresh-light.png`、`ui-refresh-settings.png`
+
+
+## 49. 文件树与 Monaco 编辑器（0.8.0）
+
+- 任务新增「文件」页：worktree 文件树、搜索、点击打开
+- Monaco 编辑器（本地打包 + workers，离线可用）：按扩展名语法高亮、自动换行、Ctrl+S 保存
+- 预览：Markdown 编辑/预览切换、图片、PDF；二进制只读提示
+- API：`GET /api/tasks/:id/tree`、`GET /api/tasks/:id/file?path=`、`PUT /api/tasks/:id/file`
+- 实测：README 读取、新建 editor-test.md 并回读一致；UI 文件树与 Monaco 渲染通过
+- 测试：api-flow 扩展文件树/读取/写入断言；全套 67 个通过
+- 截图：`docs/screenshots/file-explorer.png`

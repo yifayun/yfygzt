@@ -119,7 +119,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.7.0',
+      version: '0.8.0',
     };
     return { ...defaults, ...parseJson<Partial<AppSettings>>(raw, {}) };
   }

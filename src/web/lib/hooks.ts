@@ -771,3 +771,37 @@ export function useDeleteProjectRepo() {
     onSuccess: (_data, variables) => invalidate(['project-repos', variables.projectId]),
   });
 }
+
+export interface WorktreeFilePayload {
+  path: string;
+  content: string;
+  base64: boolean;
+  truncated: boolean;
+  size: number;
+  mime: string;
+}
+
+export function useWorktreeFiles(taskId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['worktree-files', taskId],
+    queryFn: () => api.get<{ worktree: string; files: string[] }>(`/api/tasks/${taskId}/tree`),
+    enabled,
+  });
+}
+
+export function useWorktreeFile(taskId: string, path: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ['worktree-file', taskId, path],
+    queryFn: () => api.get<WorktreeFilePayload>(`/api/tasks/${taskId}/file?path=${encodeURIComponent(path ?? '')}`),
+    enabled: enabled && Boolean(path),
+  });
+}
+
+export function useSaveWorktreeFile() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ taskId, path, content }: { taskId: string; path: string; content: string }) =>
+      api.put<{ ok: boolean; path: string; size: number }>(`/api/tasks/${taskId}/file`, { path, content }),
+    onSuccess: (_data, variables) => invalidate(['worktree-file', variables.taskId], ['worktree-files', variables.taskId]),
+  });
+}

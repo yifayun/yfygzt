@@ -194,6 +194,16 @@ describe('API integration', () => {
     expect(restored.headSha).toBe(created.checkpoint.sha);
 
     await api('DELETE', '/api/github/config').catch(() => undefined);
+    const tree = await api<{ files: string[] }>('GET', `/api/tasks/${task.id}/tree`);
+    expect(tree.files).toContain('README.md');
+    const file = await api<{ content: string; base64: boolean }>('GET', `/api/tasks/${task.id}/file?path=README.md`);
+    expect(file.base64).toBe(false);
+    expect(file.content.length).toBeGreaterThan(0);
+    const written = await api<{ ok: boolean }>('PUT', `/api/tasks/${task.id}/file`, { path: 'editor-test.md', content: '# editor' });
+    expect(written.ok).toBe(true);
+    const readBack = await api<{ content: string }>('GET', `/api/tasks/${task.id}/file?path=editor-test.md`);
+    expect(readBack.content).toBe('# editor');
+
     const initial = await api<{ configured: boolean }>('GET', '/api/github/config');
     expect(initial.configured).toBe(false);
     await api('PUT', '/api/github/config', { token: 'ghp_integration_test_token' });

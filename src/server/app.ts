@@ -520,17 +520,33 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.get('/api/tasks/:id/tree', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const query = request.query as Record<string, string | undefined>;
-    const task = repo.getTask(id);
-    if (!task) return reply.code(404).send({ error: '任务不存在' });
-    const artifact = repo.latestArtifact(id, 'changes');
-    const meta = artifact?.meta as ChangesMeta | null;
-    const ref = query.ref ?? meta?.headSha;
-    if (!ref) return reply.code(400).send({ error: '缺少 ref' });
-    const project = repo.getProject(task.projectId)!;
-    const host = await hosts.get(project.machineId);
-    const taskRepo = repo.listProjectRepos(project.id).find((item) => item.id === task.repoId) ?? repo.listProjectRepos(project.id).find((item) => item.isPrimary);
-    return { ref, files: await listFilesAt(host, taskRepo?.repoPath ?? project.repoPath, ref) };
+    try {
+      return { ...(await orchestrator.listWorktreeFiles(id)) };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.get('/api/tasks/:id/file', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const path = (request.query as { path?: string }).path ?? '';
+    if (!path) return reply.code(400).send({ error: '缺少 path' });
+    try {
+      return await orchestrator.readWorktreeFile(id, path);
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.put('/api/tasks/:id/file', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { path?: string; content?: string };
+    if (!body.path) return reply.code(400).send({ error: '缺少 path' });
+    try {
+      return { ok: true, ...(await orchestrator.writeWorktreeFile(id, body.path, body.content ?? '')) };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
   });
 
   app.get('/api/tasks/:id/blob', async (request, reply) => {

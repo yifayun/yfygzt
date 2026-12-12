@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Download, Expand, FileDiff, FileText, Filter, GitBranch, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Copy, Download, Expand, FileDiff, FileText, Filter, FolderTree, GitBranch, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { Artifact, ChangeFile, ChangesMeta, Task } from '../../../shared/types';
 import type { TaskDetail } from '../../lib/hooks';
 import { useAmendCommit, useCheckpoints, useCreateCheckpoint, useCreatePr, useDiff, usePushTaskBranch, useRestoreCheckpoint } from '../../lib/hooks';
@@ -7,11 +7,12 @@ import { useT } from '../../i18n';
 import { useAppStore } from '../../store/app';
 import { Badge, Button, Dialog, DialogContent, EmptyState, Field, IconButton, Input, Spinner, Tabs, TabsList, TabsTrigger, cn } from '../ui';
 import { Markdown } from '../Markdown';
+const FileExplorer = lazy(() => import('./FileExplorer').then((module) => ({ default: module.FileExplorer })));
 import { formatRelative } from '../../lib/format';
 import { bridge } from '../../lib/api';
 import { toast } from 'sonner';
 
-type DocTab = 'plan' | 'changes' | 'review';
+type DocTab = 'plan' | 'changes' | 'review' | 'files';
 
 function downloadArtifact(artifact: Artifact, name: string): void {
   const blob = new Blob([artifact.content || ''], { type: 'text/markdown;charset=utf-8' });
@@ -333,6 +334,10 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
               {t('task.changes')}
               {changes.length ? <span className="ml-1 text-[9.5px] text-faint">v{changeArtifact?.version ?? 1}</span> : null}
             </TabsTrigger>
+            <TabsTrigger value="files">
+              <FolderTree className="mr-1 inline h-3 w-3" />
+              {t('task.files')}
+            </TabsTrigger>
             {verifications.length ? (
               <TabsTrigger value="review">
                 <ShieldCheck className="mr-1 inline h-3 w-3" />
@@ -577,6 +582,10 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
             ) : null}
           </div>
         </div>
+      ) : tab === 'files' ? (
+        <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner /></div>}>
+          <FileExplorer taskId={task.id} />
+        </Suspense>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 scroll-thin">
           {reviewArtifact ? (
