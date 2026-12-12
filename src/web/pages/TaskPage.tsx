@@ -15,12 +15,14 @@ import {
   RotateCcw,
   Sparkles,
   ShieldCheck,
+  Swords,
   TerminalSquare,
   Square,
   XCircle,
 } from 'lucide-react';
 import type { Artifact, Run, Task } from '../../shared/types';
 import {
+  useChooseRace,
   useConfirmTask,
   useDeleteTask,
   useBootstrap,
@@ -38,6 +40,7 @@ import { PHASE_META, formatDuration, formatRelative, formatTokens, isWaitingOnYo
 import { Avatar, Badge, Button, Checkbox, Dialog, DialogContent, Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger, EmptyState, IconButton, Spinner, Tip, cn } from '../components/ui';
 import { Markdown } from '../components/Markdown';
 import { DocPanel } from '../components/task/DocPanel';
+import { RaceDialog } from '../components/dialogs/RaceDialog';
 import { RunTerminal } from '../components/task/RunTerminal';
 import { StartDialog } from '../components/dialogs/StartDialog';
 import { toast } from 'sonner';
@@ -196,6 +199,7 @@ export function TaskPage() {
   const doneTask = useDoneTask();
   const sendMessage = useSendTaskMessage();
   const reviewTask = useReviewTask();
+  const chooseRace = useChooseRace();
   const { data: bootstrap } = useBootstrap();
   const taskAction = useTaskAction();
   const deleteTask = useDeleteTask();
@@ -203,6 +207,7 @@ export function TaskPage() {
   const [startOpen, setStartOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [raceOpen, setRaceOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
   const live = useLiveStore((state) => state.byRun);
@@ -285,11 +290,37 @@ export function TaskPage() {
         <Badge tone={meta.tone as never} className={cn(waiting && 'animate-pulse')}>
           {t(meta.key)}
         </Badge>
+        {task.raceGroup ? (
+          <Badge tone="review">
+            {t('task.raceBadge')} {task.raceLabel ?? ''}
+          </Badge>
+        ) : null}
         <button type="button" onClick={() => setInfoOpen((open) => !open)} className="min-w-0 flex-1 truncate text-left text-[13px] font-medium text-ink hover:underline">
           {task.title}
         </button>
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {!task.raceGroup && ['todo', 'failed', 'closed'].includes(task.phase) ? (
+            <Button variant="ghost" size="sm" onClick={() => setRaceOpen(true)}>
+              <Swords className="h-3.5 w-3.5" />
+              {t('task.race')}
+            </Button>
+          ) : null}
+          {task.raceGroup && (task.phase === 'confirm' || task.phase === 'review') ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={chooseRace.isPending}
+              onClick={() =>
+                chooseRace.mutate(task.id, {
+                  onSuccess: () => toast.success(t('task.raceChosen')),
+                  onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                })
+              }
+            >
+              {t('task.raceChoose')}
+            </Button>
+          ) : null}
           {task.reviewing ? (
             <Badge tone="review" className="animate-pulse">
               <Loader2 className="h-2.5 w-2.5 animate-spin" />
@@ -540,6 +571,7 @@ export function TaskPage() {
 
       {doneOpen ? <DoneDialog task={task} open={doneOpen} onOpenChange={setDoneOpen} onDone={(merge) => doneTask.mutate({ id: task.id, merge }, { onSuccess: () => setDoneOpen(false) })} /> : null}
       <StartDialog task={task} open={startOpen} onOpenChange={setStartOpen} />
+      <RaceDialog task={task} open={raceOpen} onOpenChange={setRaceOpen} />
     </div>
   );
 }

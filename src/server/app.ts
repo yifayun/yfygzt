@@ -335,6 +335,65 @@ export function createApp(ctx: AppContext): FastifyInstance {
     }
   });
 
+  app.post('/api/tasks/:id/race', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { agentIds?: string[]; mode?: 'plan' | 'run' };
+    const base = repo.getTask(id);
+    if (!base) return reply.code(404).send({ error: '任务不存在' });
+    if (!['todo', 'failed', 'closed'].includes(base.phase)) {
+      return reply.code(409).send({ error: '任务已经开始，请先新建一个任务再发起竞速' });
+    }
+    const agentIds = [...new Set((body.agentIds ?? []).filter(Boolean))].slice(0, 3);
+    if (agentIds.length < 2) return reply.code(400).send({ error: '至少选择两个 Agent' });
+    const labels = ['A', 'B', 'C'];
+    const group = `race_${crypto.randomUUID()}`;
+    const mode = body.mode === 'run' ? 'run' : 'plan';
+    repo.updateTask(id, { raceGroup: group, raceLabel: labels[0], agentId: agentIds[0] });
+    const tasks = [repo.getTask(id)!];
+    for (let index = 1; index < agentIds.length; index += 1) {
+      tasks.push(
+        repo.createTask({
+          projectId: base.projectId,
+          title: `${base.title} · 方案${labels[index]}`,
+          spec: base.spec,
+          agentId: agentIds[index],
+          machineId: base.machineId,
+          raceGroup: group,
+          raceLabel: labels[index],
+        }),
+      );
+    }
+    const errors: string[] = [];
+    for (const task of tasks) {
+      try {
+        await orchestrator.start(task.id, { mode, agentId: task.agentId });
+      } catch (error) {
+        errors.push(`${task.raceLabel}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return { group, tasks, errors };
+  });
+
+  app.post('/api/tasks/:id/race/choose', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const task = repo.getTask(id);
+    if (!task) return reply.code(404).send({ error: '任务不存在' });
+    if (!task.raceGroup) return reply.code(400).send({ error: '这个任务不在竞速组里' });
+    const siblings = repo.listTasks({ projectId: task.projectId }).filter((item) => item.raceGroup === task.raceGroup && item.id !== id);
+    const closed: string[] = [];
+    for (const sibling of siblings) {
+      try {
+        if (['queued', 'planning', 'building'].includes(sibling.phase)) orchestrator.stop(sibling.id);
+      } catch {
+        // already stopped
+      }
+      repo.updateTask(sibling.id, { phase: 'closed', lastError: `竞速未采用（采用方案 ${task.raceLabel ?? ''}）` });
+      closed.push(sibling.id);
+    }
+    bus.publish({ type: 'task.update', taskId: id, payload: { raceChosen: true } });
+    return { ok: true, closed };
+  });
+
   app.get('/api/tasks/:id/diff', async (request, reply) => {
     const { id } = request.params as { id: string };
     const query = request.query as Record<string, string | undefined>;

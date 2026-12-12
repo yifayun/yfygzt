@@ -651,3 +651,20 @@ export function usePushTaskBranch() {
     mutationFn: (id: string) => api.post<{ ok: boolean; branch: string; output: string }>(`/api/tasks/${id}/push`),
   });
 }
+
+export function useStartRace() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, agentIds, mode }: { id: string; agentIds: string[]; mode: 'plan' | 'run' }) =>
+      api.post<{ group: string; tasks: Task[]; errors: string[] }>(`/api/tasks/${id}/race`, { agentIds, mode }),
+    onSuccess: () => invalidate(['tasks'], ['bootstrap']),
+  });
+}
+
+export function useChooseRace() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ ok: boolean; closed: string[] }>(`/api/tasks/${id}/race/choose`, {}),
+    onSuccess: () => invalidate(['tasks'], ['bootstrap', 'task']),
+  });
+}

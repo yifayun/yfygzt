@@ -116,6 +116,27 @@ describe('API integration', () => {
     expect(kinds).toContain('merge:done');
   }, 120_000);
 
+  it('races agents and closes the losing attempts', async () => {
+    const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
+    const project = bootstrap.projects[0]!;
+    const agents = bootstrap.agents.filter((agent) => agent.runtime === 'mock').slice(0, 3);
+    expect(agents.length).toBeGreaterThanOrEqual(2);
+    const task = await api<{ id: string }>('POST', '/api/tasks', { projectId: project.id, title: '竞速测试任务', spec: 'README 增加说明' });
+    const race = await api<{ group: string; tasks: { id: string; raceLabel: string }[] }>('POST', `/api/tasks/${task.id}/race`, {
+      agentIds: agents.map((agent) => agent.id),
+      mode: 'plan',
+    });
+    expect(race.tasks).toHaveLength(agents.length);
+    await api('POST', `/api/tasks/${race.tasks[0]!.id}/race/choose`, {});
+    const tasks = await api<{ tasks: { id: string; raceGroup: string | null; phase: string }[] } | { id: string; raceGroup: string | null; phase: string }[]>('GET', '/api/tasks');
+    const list = Array.isArray(tasks) ? tasks : tasks.tasks;
+    const group = list.filter((item) => item.raceGroup === race.group);
+    expect(group).toHaveLength(agents.length);
+    const winner = group.find((item) => item.id === race.tasks[0]!.id)!;
+    expect(winner.phase).not.toBe('closed');
+    expect(group.filter((item) => item.phase === 'closed')).toHaveLength(agents.length - 1);
+  });
+
   it('routes through the decision model when one is configured', async () => {
     const valid = await startMockModel({ tier: 'heavy', runtime: 'mock', thinking: 'high', splitPlanBuild: true, aiReview: true, reason: '模型认为需要深度执行' });
     try {

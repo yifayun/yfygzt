@@ -251,4 +251,8 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE projects ADD COLUMN cli_placement TEXT NOT NULL DEFAULT 'remote';
   `,
+  `
+  ALTER TABLE tasks ADD COLUMN race_group TEXT;
+  ALTER TABLE tasks ADD COLUMN race_label TEXT;
+  `,
 ];

@@ -211,8 +211,17 @@ function applyAgentPreference(route: RouteDecision, input: RouteInput): RouteDec
   const apiReady = input.available.api && input.available.providerCount > 0;
   let next: RouteDecision = route;
 
-  if (preferred && preferred !== 'mock') {
-    if (preferred.startsWith('cli:') && usableCli.includes(preferred) && preferred !== route.runtime) {
+  if (preferred) {
+    if (preferred === 'mock' && route.runtime !== 'mock') {
+      next = {
+        ...route,
+        runtime: 'mock',
+        executor: 'mock',
+        model: null,
+        reasonCode: 'agent-prefer',
+        reason: '优先采用 Agent 绑定的内置模拟器',
+      };
+    } else if (preferred.startsWith('cli:') && usableCli.includes(preferred) && preferred !== route.runtime) {
       next = {
         ...route,
         runtime: preferred as RuntimeId,

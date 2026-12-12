@@ -199,7 +199,7 @@ describe('decision provider selection', () => {
 });
 
 describe('agent runtime preference', () => {
-  it('treats mock binding as no preference so a verified CLI can still win', () => {
+  it('honours a mock binding over a verified CLI', () => {
     const route = decideRoute({
       ...base,
       preferredRuntime: 'mock',
@@ -207,9 +207,9 @@ describe('agent runtime preference', () => {
       available: { mock: true, claude: true, codex: true, api: false, providerCount: 0, cliRuntimes: ['cli:claude', 'cli:codex'] },
       machine: { ...base.machine!, claude: true, codex: true, cliRuntimes: ['cli:claude', 'cli:codex'] },
     });
-    expect(route.runtime).toBe('cli:claude');
+    expect(route.runtime).toBe('mock');
     expect(route.thinking).toBe('high');
-    expect(route.reasonCode).toBe('light-fast');
+    expect(route.reasonCode).toBe('agent-prefer');
   });
 
   it('prefers the agent-bound CLI when it is verified on the machine', () => {

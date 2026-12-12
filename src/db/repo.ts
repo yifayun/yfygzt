@@ -86,6 +86,8 @@ export interface TaskInput {
   createdBy?: Task['createdBy'];
   origin?: string;
   tagIds?: string[];
+  raceGroup?: string | null;
+  raceLabel?: string | null;
 }
 
 export class Repo {
@@ -115,7 +117,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.5.3',
+      version: '0.6.0',
     };
     return { ...defaults, ...parseJson<Partial<AppSettings>>(raw, {}) };
   }
@@ -603,8 +605,8 @@ export class Repo {
     const owner = this.getOwner();
     const machineId = input.machineId ?? this.getProject(input.projectId)?.machineId ?? null;
     this.db.run(
-      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at)
-       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL)`,
+      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at, race_group, race_label)
+       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?)`,
       [
         id,
         input.projectId,
@@ -619,17 +621,19 @@ export class Repo {
         input.origin ?? 'ui',
         now(),
         now(),
+        input.raceGroup ?? null,
+        input.raceLabel ?? null,
       ],
     );
     if (input.tagIds?.length) this.setTaskTags(id, input.tagIds);
     return this.getTask(id)!;
   }
 
-  updateTask(id: string, patch: Partial<Pick<Task, 'title' | 'spec' | 'phase' | 'gate' | 'reviewing' | 'agentId' | 'machineId' | 'route' | 'tokens' | 'gateSince' | 'archivedAt'>> & { lastError?: string | null; tagIds?: string[] }): Task {
+  updateTask(id: string, patch: Partial<Pick<Task, 'title' | 'spec' | 'phase' | 'gate' | 'reviewing' | 'agentId' | 'machineId' | 'route' | 'tokens' | 'gateSince' | 'archivedAt' | 'raceGroup' | 'raceLabel'>> & { lastError?: string | null; tagIds?: string[] }): Task {
     const current = this.getTask(id);
     if (!current) throw new Error('任务不存在');
     this.db.run(
-      `UPDATE tasks SET title = ?, spec = ?, phase = ?, gate = ?, reviewing = ?, agent_id = ?, machine_id = ?, route = ?, tokens = ?, last_error = ?, updated_at = ?, gate_since = ?, archived_at = ? WHERE id = ?`,
+      `UPDATE tasks SET title = ?, spec = ?, phase = ?, gate = ?, reviewing = ?, agent_id = ?, machine_id = ?, route = ?, tokens = ?, last_error = ?, updated_at = ?, gate_since = ?, archived_at = ?, race_group = ?, race_label = ? WHERE id = ?`,
       [
         patch.title ?? current.title,
         patch.spec ?? current.spec,
@@ -644,6 +648,8 @@ export class Repo {
         now(),
         patch.gateSince === undefined ? current.gateSince : patch.gateSince,
         patch.archivedAt === undefined ? current.archivedAt : patch.archivedAt,
+        patch.raceGroup === undefined ? current.raceGroup ?? null : patch.raceGroup,
+        patch.raceLabel === undefined ? current.raceLabel ?? null : patch.raceLabel,
         id,
       ],
     );
@@ -698,6 +704,8 @@ export class Repo {
       updatedAt: Number(row.updated_at),
       gateSince: row.gate_since == null ? null : Number(row.gate_since),
       archivedAt: row.archived_at == null ? null : Number(row.archived_at),
+      raceGroup: (row.race_group as string | null) ?? null,
+      raceLabel: (row.race_label as string | null) ?? null,
     };
   }
 

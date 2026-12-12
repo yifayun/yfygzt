@@ -188,6 +188,8 @@ export interface Task {
   updatedAt: number;
   gateSince: number | null;
   archivedAt: number | null;
+  raceGroup?: string | null;
+  raceLabel?: string | null;
 }
 
 export interface Run {

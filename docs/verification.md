@@ -441,3 +441,13 @@ resources.pak / *.dll / locales / …
 - 变更页顶部 Git 栏：分支名、head sha、复制分支名、推送分支（POST /api/tasks/:id/push）
 - 推送：本地 CLI 模式从 worktree 推 HEAD 到 origin；远端模式从仓库推 branch，无远端时返回清晰错误
 - 测试：61 个全绿；UI 截图 `docs/screenshots/diff-annotations.png`
+
+
+## 42. Agent 并行竞速（0.6.0）
+
+- 任务新增 `raceGroup` / `raceLabel`（迁移 v6）；`POST /api/tasks/:id/race` 用 2–3 个 Agent 克隆同一任务并各自启动，`POST /api/tasks/:id/race/choose` 采用一个、关闭其余
+- 任务页：todo/failed/closed 状态显示「并行竞速」；竞速任务显示「方案 X」徽标；confirm/review 显示「采用此方案」
+- 竞速对话框：选择 2–3 个 Agent、先规划或直接构建；同一任务独立 worktree 执行
+- 修复 `updateTask` SQL 未包含 race 字段导致的 column index 错误；mock Agent 现在会真正走内置模拟器（不再被误路由到 CLI）
+- 测试：api-flow 新增竞速用例；全套 62 个通过
+- 截图：`docs/screenshots/race-dialog.png`
