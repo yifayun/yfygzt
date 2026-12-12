@@ -347,7 +347,7 @@ export function Board({ onToggleBoard }: { onToggleBoard: () => void }) {
                 if (task) onDrop(column.id, task);
               }}
               className={cn(
-                'flex min-w-0 flex-1 basis-0 flex-col rounded-2xl border bg-raised/30 transition-colors',
+                'flex min-w-[260px] flex-1 basis-0 flex-col rounded-2xl border bg-raised/30 transition-colors',
                 dropTarget === column.id ? 'border-brand/40 bg-brand/[0.04]' : 'border-line/70',
               )}
             >

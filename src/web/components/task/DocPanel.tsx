@@ -224,7 +224,7 @@ function DiffView({
   );
 }
 
-export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail: TaskDetail; onSendFeedback?: (text: string) => void }) {
+export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Task; detail: TaskDetail; onSendFeedback?: (text: string) => void ; onClose?: () => void }) {
   const t = useT();
   const language = useAppStore((state) => state.language);
   const [tab, setTab] = useState<DocTab>('plan');
@@ -320,8 +320,13 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
   });
 
   return (
-    <div className={cn('flex min-h-0 flex-col border-l border-line bg-surface', expanded ? 'fixed inset-0 z-40' : 'w-[46%] min-w-[380px]')}>
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
+    <div className={cn('flex min-h-0 flex-col border-l border-line bg-surface max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:w-full max-lg:min-w-0', expanded ? 'fixed inset-0 z-40' : 'w-[46%] min-w-[380px]')}>
+      <div className="flex h-10 shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-2 scroll-thin">
+        {onClose ? (
+          <button type="button" className="mr-1 rounded p-1 text-muted lg:hidden" onClick={onClose} aria-label="close">
+            <X className="h-4 w-4" />
+          </button>
+        ) : null}
         <Tabs value={tab} onValueChange={(value) => setTab(value as DocTab)} className="flex items-center">
           <TabsList className="border-0">
             <TabsTrigger value="plan">
@@ -348,7 +353,7 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
           </TabsList>
         </Tabs>
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           {tab === 'plan' && plans.length > 1 ? (
             <select
               value={plan?.version ?? 1}
@@ -400,7 +405,7 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
       </div>
 
       {tab === 'changes' && buildRun?.branch ? (
-        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-line px-2 text-[10.5px] text-faint">
+        <div className="flex h-8 shrink-0 items-center gap-2 overflow-x-auto border-b border-line px-2 text-[10.5px] text-faint scroll-thin">
           <GitBranch className="h-3 w-3 text-brand" />
           <span className="font-mono text-muted">{buildRun.branch}</span>
           {buildRun.headSha ? <span className="font-mono">{buildRun.headSha.slice(0, 7)}</span> : null}
@@ -501,8 +506,8 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
           )}
         </div>
       ) : tab === 'changes' ? (
-        <div className="flex min-h-0 flex-1">
-          <div className="flex w-[212px] shrink-0 flex-col border-r border-line">
+        <div className="flex min-h-0 flex-1 max-lg:flex-col">
+          <div className="flex w-[212px] shrink-0 flex-col border-r border-line max-lg:w-full max-lg:max-h-[32%] max-lg:flex-none max-lg:border-b max-lg:border-r-0">
             <div className="border-b border-line p-1.5">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-1.5 top-1/2 h-3 w-3 -translate-y-1/2 text-faint" />

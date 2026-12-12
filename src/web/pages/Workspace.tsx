@@ -48,14 +48,21 @@ export function Workspace() {
     };
   }, [setSplitRatio]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia('(max-width: 1023px)').matches && boardVisible) toggleBoard();
+    // only on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (!data?.projects.length) {
     return <Welcome />;
   }
 
   return (
-    <div ref={containerRef} className="flex h-full min-h-0">
+    <div ref={containerRef} className="relative flex h-full min-h-0">
       <section
-        className="flex min-w-0 flex-col"
+        className="flex min-w-0 flex-col max-lg:!w-full"
         style={{ width: boardVisible ? `${Math.round(splitRatio * 100)}%` : '100%' }}
       >
         <ChiefChat topicId={topicId} />
@@ -65,11 +72,13 @@ export function Workspace() {
         <>
           <div
             id="yfy-split-handle"
-            className="w-[3px] shrink-0 cursor-col-resize bg-line/70 transition-colors hover:bg-brand/50"
+            className="w-[3px] shrink-0 cursor-col-resize bg-line/70 transition-colors hover:bg-brand/50 max-lg:hidden"
             role="separator"
             aria-orientation="vertical"
           />
-          <Board onToggleBoard={toggleBoard} />
+          <div className="flex min-w-0 flex-1 max-lg:fixed max-lg:inset-0 max-lg:z-40 max-lg:w-full">
+            <Board onToggleBoard={toggleBoard} />
+          </div>
         </>
       ) : (
         <div className="pointer-events-none absolute right-4 top-3">

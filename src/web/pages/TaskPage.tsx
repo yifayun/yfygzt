@@ -287,7 +287,7 @@ export function TaskPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface/60 px-3 backdrop-blur">
+      <header className="flex h-12 shrink-0 items-center gap-2 overflow-x-auto border-b border-line bg-surface/60 px-3 backdrop-blur scroll-thin">
         <IconButton onClick={() => navigate('/')} aria-label={t('common.back')}>
           <ArrowLeft className="h-4 w-4" />
         </IconButton>
@@ -590,7 +590,7 @@ export function TaskPage() {
           </div>
         </div>
 
-        {panelOpen ? <DocPanel task={task} detail={detail} onSendFeedback={(text) => sendMessage.mutate({ id: task.id, text })} /> : null}
+        {panelOpen ? <DocPanel task={task} detail={detail} onClose={() => setPanelOpen(false)} onSendFeedback={(text) => sendMessage.mutate({ id: task.id, text })} /> : null}
       </div>
 
       <RunTerminal

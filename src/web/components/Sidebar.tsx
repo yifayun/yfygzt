@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, ChevronRight, FolderGit2, MessageSquare, PanelLeftClose, Plus, Radio, Trash2 } from 'lucide-react';
 import { useBootstrap, useCreateTopic, useDeleteTopic, useTasks } from '../lib/hooks';
@@ -19,6 +19,13 @@ export function Sidebar() {
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [topicsOpen, setTopicsOpen] = useState(true);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia('(max-width: 1023px)').matches && !sidebarCollapsed) toggleSidebar();
+    // only react to route changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
+
   if (sidebarCollapsed) return null;
 
   const projects = data?.projects ?? [];
@@ -28,7 +35,7 @@ export function Sidebar() {
   const taskCount = (projectId: string) => (tasks ?? []).filter((task) => task.projectId === projectId && task.phase !== 'done').length;
 
   return (
-    <aside className="flex w-[236px] shrink-0 flex-col border-r border-line bg-canvas">
+    <aside className="flex w-[236px] shrink-0 flex-col border-r border-line bg-canvas max-lg:fixed max-lg:inset-y-0 max-lg:left-[52px] max-lg:z-40 max-lg:shadow-[var(--shadow-pop)]">
       <div className="flex h-12 items-center justify-between gap-2 border-b border-line px-3">
         <button type="button" onClick={() => navigate('/settings')} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
           <span className="min-w-0 truncate text-[12px] font-semibold text-ink">{data?.team.name ?? 'YFY'}</span>
