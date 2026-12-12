@@ -31,7 +31,20 @@ function resolveToken(): string {
   const bridge = window.yfy;
   if (bridge?.token) return bridge.token;
   const params = new URLSearchParams(window.location.search);
-  return params.get('t') ?? '';
+  const fromUrl = params.get('t') ?? params.get('token');
+  if (fromUrl) {
+    try {
+      localStorage.setItem('yfy.token', fromUrl);
+    } catch {
+      // storage unavailable
+    }
+    return fromUrl;
+  }
+  try {
+    return localStorage.getItem('yfy.token') ?? '';
+  } catch {
+    return '';
+  }
 }
 
 const TOKEN = resolveToken();

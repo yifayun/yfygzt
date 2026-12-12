@@ -57,7 +57,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     secrets,
     token: options.token ?? null,
     staticDir: options.staticDir ?? null,
-    version: options.version ?? '0.8.6',
+    version: options.version ?? '0.8.7',
   });
 
   const port = options.port ?? 8787;
@@ -91,10 +91,12 @@ if (isMain) {
   const arg = (name: string) => process.argv.find((item) => item.startsWith(`--${name}=`))?.split('=')[1];
   const port = Number(process.env.YFY_PORT ?? arg('port') ?? 8787);
   const dataDir = process.env.YFY_DATA_DIR ?? arg('data') ?? path.resolve(process.cwd(), 'data');
+  const host = process.env.YFY_HOST ?? arg('host') ?? '127.0.0.1';
+  const token = process.env.YFY_TOKEN ?? arg('token') ?? null;
   const rootDir = path.resolve(__dirname, '..', '..');
-  startServer({ dataDir, port, staticDir: path.join(rootDir, 'dist', 'web') })
+  startServer({ dataDir, port, host, token, staticDir: path.join(rootDir, 'dist', 'web') })
     .then((server) => {
-      console.log(`易付云工作台已启动：http://127.0.0.1:${server.port}  (data: ${dataDir})`);
+      console.log(`易付云工作台已启动：http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${server.port}${token ? `/?t=${token}` : ''}  (data: ${dataDir})`);
       const shutdown = () => {
         void server.close().then(() => process.exit(0));
       };

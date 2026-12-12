@@ -575,3 +575,13 @@ resources.pak / *.dll / locales / …
 - 支持 `--url` / `--token` / `--data-dir`，环境变量 YFY_URL / YFY_TOKEN / YFY_DATA_DIR
 - 实测：`node bin/yfy.mjs status --url http://127.0.0.1:8787` 返回团队/项目/任务统计
 - 说明：测试环境因沙箱禁止捕获子进程 stdio，CLI 未纳入 vitest，采用手动实测
+
+
+## 56. 远程/局域网访问与移动端 Web（0.8.7）
+
+- server 支持 `--host`/`YFY_HOST` 与 `--token`/`YFY_TOKEN`，可绑定 0.0.0.0 供局域网访问
+- Web 端支持 `/?t=<token>`：写入 localStorage、后续 API/SSE 自动带 token；`/api/usage?t=` 验证可用
+- 设置新增「远程访问」：展示局域网地址 + token 链接、复制、启动命令
+- 手机/其他电脑用浏览器打开即用（同一 Web UI）；Electron 桌面端不受影响
+- 测试：临时启动带 token 的服务，未授权 401、带 token 200、首页 200；全套 73 个测试通过
+- 截图：`docs/screenshots/remote-access.png`

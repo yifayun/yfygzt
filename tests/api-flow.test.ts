@@ -515,6 +515,24 @@ describe('API integration', () => {
     expect((await api<{ schedules: { id: string }[] }>('GET', '/api/schedules')).schedules.some((item) => item.id === schedule.id)).toBe(false);
   }, 60_000);
 
+  it('serves the web UI remotely with token authentication', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-remote-'));
+    const remote = await startServer({ dataDir, port: 0, token: 'remote-secret', seed: false, staticDir: path.join(process.cwd(), 'dist', 'web') });
+    try {
+      const base = `http://127.0.0.1:${remote.port}`;
+      const denied = await fetch(`${base}/api/usage`);
+      expect(denied.status).toBe(401);
+      const allowed = await fetch(`${base}/api/usage?t=remote-secret`);
+      expect(allowed.status).toBe(200);
+      const page = await fetch(`${base}/?t=remote-secret`);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain('<div id="root"');
+    } finally {
+      await remote.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

@@ -895,3 +895,11 @@ export function useRunDueSchedules() {
     onSuccess: () => invalidate(['tasks'], ['schedules']),
   });
 }
+
+export function useNetwork() {
+  return useQuery({
+    queryKey: ['network'],
+    queryFn: () => api.get<{ port: number | null; addresses: string[] }>('/api/network'),
+    staleTime: 30_000,
+  });
+}

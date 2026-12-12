@@ -8,6 +8,20 @@ import './styles.css';
 const container = document.getElementById('root');
 if (!container) throw new Error('缺少 #root 容器');
 
+const bootParams = new URLSearchParams(window.location.search);
+const bootToken = bootParams.get('t') ?? bootParams.get('token');
+if (bootToken) {
+  try {
+    localStorage.setItem('yfy.token', bootToken);
+  } catch {
+    // storage unavailable
+  }
+  bootParams.delete('t');
+  bootParams.delete('token');
+  const rest = bootParams.toString();
+  window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
+}
+
 createRoot(container).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>

@@ -18,6 +18,7 @@ import {
   useSyncConnectors,
   useSchedules,
   useSyncGithubIssues,
+  useNetwork,
   useUpdateSchedule,
   useUsageSummary,
   useSaveGithubToken,
@@ -80,6 +81,7 @@ export function SettingsPage() {
   const [jiraToken, setJiraToken] = useState('');
   const [jiraJql, setJiraJql] = useState('');
   const usage = useUsageSummary();
+  const network = useNetwork();
   const [restoreSession, setRestoreSession] = useState(true);
   const [quotaEnabled, setQuotaEnabled] = useState(false);
   const [dailyTokens, setDailyTokens] = useState('0');
@@ -492,6 +494,36 @@ export function SettingsPage() {
                 {t('settings.addAutomation')}
               </Button>
             </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 className="text-[13px] font-semibold text-ink">{t('settings.remoteAccess')}</h2>
+            <p className="mt-1.5 text-[11px] text-faint">{t('settings.remoteHint')}</p>
+            <div className="mt-2 space-y-1 text-[11px]">
+              {(network.data?.addresses ?? []).map((address) => {
+                const token = window.yfy?.token ?? '';
+                const url = `http://${address}:${network.data?.port ?? 8787}/${token ? `?t=${token}` : ''}`;
+                return (
+                  <div key={address} className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5">
+                    <span className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-muted">{url}</span>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(url).catch(() => undefined);
+                        toast.success(t('common.copied'));
+                      }}
+                    >
+                      {t('common.copy')}
+                    </Button>
+                  </div>
+                );
+              })}
+              {!network.data?.addresses.length ? <div className="text-faint">{t('settings.remoteNone')}</div> : null}
+            </div>
+            <pre className="mt-2 overflow-x-auto rounded-lg bg-canvas px-2.5 py-2 text-[10.5px] text-muted scroll-thin">
+{`node dist/server/index.js --host=0.0.0.0 --port=8787 --token=<token>`}
+            </pre>
           </section>
 
           <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">

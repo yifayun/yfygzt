@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import cookie from '@fastify/cookie';
@@ -112,7 +113,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
     if (!request.url.startsWith('/api/')) return;
     if (request.url.startsWith('/api/hooks/external')) return;
     const query = request.query as Record<string, unknown> | undefined;
-    const provided = request.headers['x-yfy-token'] ?? (query ? query.token : undefined);
+    const provided = request.headers['x-yfy-token'] ?? (query ? query.token : undefined) ?? (query ? query.t : undefined);
     if (provided !== token) {
       reply.code(401).send({ error: 'unauthorized' });
     }
@@ -1195,6 +1196,14 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const force = (request.query as { force?: string }).force === '1';
     return runDueSchedules(force);
   });
+
+  app.get('/api/network', async (request) => ({
+    port: request.socket.localPort ?? null,
+    addresses: Object.values(os.networkInterfaces())
+      .flatMap((items) => items ?? [])
+      .filter((item) => item.family === 'IPv4' && !item.internal)
+      .map((item) => item.address),
+  }));
 
   app.get('/api/usage', async () => ({ ...summarizeUsage(repo), ...usageSnapshot() }));
 
