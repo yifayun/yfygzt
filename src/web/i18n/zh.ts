@@ -561,6 +561,7 @@ export const zh = {
     done: '已完成',
   },
   settings: {
+    subtitle: '外观、模型、机器与集成',
     title: '设置',
     general: '通用',
     appearance: '外观',

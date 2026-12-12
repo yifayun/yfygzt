@@ -76,14 +76,15 @@ export function SettingsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
-        <span className="text-[13px] font-medium text-ink">{t('settings.title')}</span>
+      <header className="flex h-14 shrink-0 flex-col justify-center border-b border-line px-5">
+        <span className="text-[14px] font-semibold tracking-tight text-ink">{t('settings.title')}</span>
+        <span className="text-[10.5px] text-faint">{t('settings.subtitle')}</span>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 scroll-thin">
-        <div className="mx-auto max-w-[760px] space-y-4">
-          <section className="rounded-xl border border-line bg-surface p-4">
-            <h2 className="text-[12px] font-semibold text-ink">{t('settings.appearance')}</h2>
+      <div className="min-h-0 flex-1 overflow-y-auto p-5 scroll-thin">
+        <div className="mx-auto max-w-[860px] space-y-4">
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 className="text-[13px] font-semibold text-ink">{t('settings.appearance')}</h2>
             <div className="mt-3 flex items-center justify-between text-[12px] text-muted">
               <span>{t('settings.theme')}</span>
               <div className="flex items-center gap-1 rounded-lg border border-line p-0.5">
@@ -124,8 +125,8 @@ export function SettingsPage() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-line bg-surface p-4">
-            <h2 className="text-[12px] font-semibold text-ink">{t('settings.router')}</h2>
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 className="text-[13px] font-semibold text-ink">{t('settings.router')}</h2>
             <p className="mt-1.5 text-[11px] leading-5 text-faint">{t('settings.routerHint')}</p>
             <div className="mt-2 space-y-2 text-[12px] text-muted">
               <div className="flex items-center justify-between">
@@ -163,8 +164,8 @@ export function SettingsPage() {
           </section>
 
           {license ? (
-            <section className="rounded-xl border border-line bg-surface p-4">
-              <h2 className="text-[12px] font-semibold text-ink">{t('license.status')}</h2>
+            <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+              <h2 className="text-[13px] font-semibold text-ink">{t('license.status')}</h2>
               <div className="mt-2 space-y-2 text-[12px] text-muted">
                 <div className="flex items-center justify-between gap-3">
                   <span>{license.bypass ? '开发模式' : license.valid ? (license.sponsor ? t('license.sponsorActive') : t('license.valid')) : '未授权'}</span>
@@ -192,9 +193,9 @@ export function SettingsPage() {
             </section>
           ) : null}
 
-          <section className="rounded-xl border border-line bg-surface p-4">
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
             <div className="flex items-center gap-2">
-              <h2 className="text-[12px] font-semibold text-ink">{t('task.github')}</h2>
+              <h2 className="text-[13px] font-semibold text-ink">{t('task.github')}</h2>
               <span className={cn('rounded-full px-1.5 py-[1px] text-[9.5px]', github.data?.configured ? 'bg-success/15 text-success' : 'bg-raised text-faint')}>
                 {github.data?.configured ? t('task.githubConfigured') : t('task.githubNotConfigured')}
               </span>
@@ -208,23 +209,6 @@ export function SettingsPage() {
                 placeholder="ghp_…"
                 autoComplete="off"
               />
-              <Button
-                variant="secondary"
-                size="sm"
-                className="shrink-0 whitespace-nowrap"
-                disabled={!githubToken.trim() || saveGithubToken.isPending}
-                onClick={() =>
-                  saveGithubToken.mutate(githubToken.trim(), {
-                    onSuccess: () => {
-                      setGithubToken('');
-                      toast.success(t('task.githubConfigured'));
-                    },
-                    onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
-                  })
-                }
-              >
-                {t('task.saveGithubToken')}
-              </Button>
               <Button
                 variant="secondary"
                 size="sm"
@@ -291,8 +275,8 @@ export function SettingsPage() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-line bg-surface p-4">
-            <h2 className="text-[12px] font-semibold text-ink">{t('settings.general')}</h2>
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 className="text-[13px] font-semibold text-ink">{t('settings.general')}</h2>
             <div className="mt-3 space-y-2 text-[12px] text-muted">
               <div className="flex items-center justify-between gap-3">
                 <span className="shrink-0">{t('settings.dataDir')}</span>
@@ -318,10 +302,10 @@ export function SettingsPage() {
 
           <YunapiPanel />
 
-          <section className="rounded-xl border border-line bg-surface p-4">
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
             <div className="flex items-center gap-2">
               <KeyRound className="h-3.5 w-3.5 text-brand" />
-              <h2 className="text-[12px] font-semibold text-ink">{t('settings.providers')}</h2>
+              <h2 className="text-[13px] font-semibold text-ink">{t('settings.providers')}</h2>
               <Badge tone={providers.length ? 'success' : 'neutral'}>{providers.length}</Badge>
               <div className="ml-auto">
                 <Button
@@ -381,10 +365,10 @@ export function SettingsPage() {
 
           </section>
 
-          <section className="rounded-xl border border-line bg-surface p-4">
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
             <div className="flex items-center gap-2">
               <Plug className="h-3.5 w-3.5 text-brand" />
-              <h2 className="text-[12px] font-semibold text-ink">{t('settings.mcp')}</h2>
+              <h2 className="text-[13px] font-semibold text-ink">{t('settings.mcp')}</h2>
               <Badge tone="success">HTTP</Badge>
               <span className="ml-auto text-[10px] text-faint">MCP {mcp.data?.protocolVersion ?? ''}</span>
             </div>
@@ -434,10 +418,10 @@ export function SettingsPage() {
 
           <ProviderDialog open={providerOpen} provider={editingProvider} onOpenChange={setProviderOpen} />
 
-          <section className="rounded-xl border border-line bg-surface p-4">
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
             <div className="flex items-center gap-2">
               <Plug className="h-3.5 w-3.5 text-brand" />
-              <h2 className="text-[12px] font-semibold text-ink">{t('settings.connections')}</h2>
+              <h2 className="text-[13px] font-semibold text-ink">{t('settings.connections')}</h2>
               <Badge tone="neutral">{connections.length}</Badge>
             </div>
             <p className="mt-1.5 text-[11px] leading-5 text-faint">{t('settings.connectionsHint')}</p>

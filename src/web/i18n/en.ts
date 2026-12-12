@@ -561,6 +561,7 @@ export const en = {
     done: 'Done',
   },
   settings: {
+    subtitle: 'Appearance, models, machines and integrations',
     title: 'Settings',
     general: 'General',
     appearance: 'Appearance',

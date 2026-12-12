@@ -122,7 +122,7 @@ function TaskCard({
       onDragStart={onDragStart}
       onClick={onOpen}
       className={cn(
-        'group relative cursor-pointer rounded-xl border bg-surface p-2.5 pr-2 transition-colors hover:border-line-strong',
+        'group relative cursor-pointer rounded-xl border bg-surface p-2.5 pr-2 shadow-[var(--shadow-card)] transition-all duration-150 hover:-translate-y-[1px] hover:border-line-strong hover:shadow-[var(--shadow-pop)]',
         waiting ? 'border-waiting/35' : 'border-line',
         failed && 'border-danger/30',
       )}
@@ -346,13 +346,13 @@ export function Board({ onToggleBoard }: { onToggleBoard: () => void }) {
                 if (task) onDrop(column.id, task);
               }}
               className={cn(
-                'flex min-w-0 flex-1 basis-0 flex-col rounded-xl border bg-raised/25 transition-colors',
+                'flex min-w-0 flex-1 basis-0 flex-col rounded-2xl border bg-raised/30 transition-colors',
                 dropTarget === column.id ? 'border-brand/40 bg-brand/[0.04]' : 'border-line/70',
               )}
             >
-              <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line/60 px-2.5">
+              <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line/60 px-3">
                 <span className={cn('h-1.5 w-1.5 rounded-full', PHASE_META[column.id === 'backlog' ? 'todo' : column.id === 'confirm' ? 'confirm' : column.id === 'progress' ? 'building' : 'done'].dot)} />
-                <span className="text-[11.5px] font-medium text-ink">{t(column.titleKey)}</span>
+                <span className="text-[12px] font-medium text-ink">{t(column.titleKey)}</span>
                 <span className="text-[10.5px] text-faint">{items.length}</span>
                 {column.id === 'done' ? <span className="ml-auto text-[9.5px] text-faint">{t('workspace.last7days')}</span> : null}
                 {column.id !== 'progress' ? (

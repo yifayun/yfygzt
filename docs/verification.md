@@ -498,3 +498,12 @@ resources.pak / *.dll / locales / …
 - 编排器按任务仓库解析 repoPath/baseBranch/remoteUrl：worktree、diff、合并、推送、检查点、PR 均落到所选仓库
 - 实测：新增 repo2 → 用其创建任务 → mock 计划 baseSha 等于 repo2 HEAD → 构建/合并后 repo2 出现 Merge 提交，主仓库未变
 - 测试：api-flow 新增「secondary repository」全链路；全套 66 个通过
+
+
+## 48. 视觉刷新（0.7.0）
+
+- 设计令牌：新增 `--shadow-card` / `--shadow-pop`，body 加入品牌色径向渐变，面板统一圆角与阴影
+- 看板：任务卡 hover 抬升 + 阴影、列容器圆角/底色、列头高度与字号统一
+- 设置页：双行页头（标题 + 副标题）、860px 内容宽度、卡片 p-5/rounded-2xl/阴影、统一 13px 小节标题
+- 修复 GitHub 设置里「保存 Token」按钮重复渲染的问题
+- 截图：`docs/screenshots/ui-refresh-dark.png`、`ui-refresh-light.png`、`ui-refresh-settings.png`

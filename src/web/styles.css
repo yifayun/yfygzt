@@ -41,6 +41,8 @@
   --info: #6ea8fe;
   --font-sans: 'Inter var', Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px -22px rgba(0, 0, 0, 0.75);
+  --shadow-pop: 0 20px 56px -24px rgba(0, 0, 0, 0.8);
   color-scheme: dark;
 }
 
@@ -63,6 +65,8 @@
   --info: #1d4ed8;
   --font-sans: 'Inter var', Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 32px -24px rgba(15, 23, 42, 0.18);
+  --shadow-pop: 0 20px 56px -28px rgba(15, 23, 42, 0.22);
   color-scheme: light;
 }
 
@@ -85,6 +89,8 @@
   --info: #2f6fdb;
   --font-sans: 'Inter var', Inter, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, 'Courier New', monospace;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 32px -24px rgba(15, 23, 42, 0.18);
+  --shadow-pop: 0 20px 56px -28px rgba(15, 23, 42, 0.22);
   color-scheme: light;
 }
 
@@ -100,7 +106,11 @@ body,
 
 body {
   margin: 0;
-  background: var(--canvas);
+  background:
+    radial-gradient(1200px 620px at 18% -12%, color-mix(in srgb, var(--brand) 7%, transparent), transparent 62%),
+    radial-gradient(900px 520px at 100% -8%, color-mix(in srgb, var(--info) 4%, transparent), transparent 58%),
+    var(--canvas);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 13px;
@@ -162,7 +172,8 @@ select {
   .panel {
     background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: 14px;
+    box-shadow: var(--shadow-card);
   }
 
   .scroll-thin {

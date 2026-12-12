@@ -282,7 +282,7 @@ export function TaskPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface/60 px-3 backdrop-blur">
         <IconButton onClick={() => navigate('/')} aria-label={t('common.back')}>
           <ArrowLeft className="h-4 w-4" />
         </IconButton>
