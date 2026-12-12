@@ -14,6 +14,11 @@ interface YfyBridge {
   licenseActivate?: (code: string) => Promise<{ valid: boolean; expiresAt: string | null; sponsor: boolean }>;
   licenseClaim?: () => Promise<{ valid: boolean; expiresAt: string | null; sponsor: boolean } | null>;
   licenseReset?: () => Promise<{ valid: boolean; deviceCode: string | null; expiresAt: string | null; sponsor: boolean }>;
+  terminalStart?: (id: string, cwd: string) => Promise<{ ok: boolean; shell?: string; error?: string }>;
+  terminalWrite?: (id: string, data: string) => Promise<boolean>;
+  terminalKill?: (id: string) => Promise<boolean>;
+  onTerminalData?: (callback: (payload: { id: string; data: string }) => void) => () => void;
+  onTerminalExit?: (callback: (payload: { id: string; code: number | null }) => void) => () => void;
 }
 
 declare global {

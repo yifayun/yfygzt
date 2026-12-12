@@ -18,6 +18,19 @@ contextBridge.exposeInMainWorld('yfy', {
   licenseActivate: (code: string) => ipcRenderer.invoke('yfy:license-activate', code),
   licenseClaim: () => ipcRenderer.invoke('yfy:license-claim'),
   licenseReset: () => ipcRenderer.invoke('yfy:license-reset'),
+  terminalStart: (id: string, cwd: string) => ipcRenderer.invoke('yfy:terminal-start', id, cwd),
+  terminalWrite: (id: string, data: string) => ipcRenderer.invoke('yfy:terminal-write', id, data),
+  terminalKill: (id: string) => ipcRenderer.invoke('yfy:terminal-kill', id),
+  onTerminalData: (callback: (payload: { id: string; data: string }) => void) => {
+    const handler = (_event: unknown, payload: { id: string; data: string }) => callback(payload);
+    ipcRenderer.on('yfy:terminal-data', handler);
+    return () => ipcRenderer.removeListener('yfy:terminal-data', handler);
+  },
+  onTerminalExit: (callback: (payload: { id: string; code: number | null }) => void) => {
+    const handler = (_event: unknown, payload: { id: string; code: number | null }) => callback(payload);
+    ipcRenderer.on('yfy:terminal-exit', handler);
+    return () => ipcRenderer.removeListener('yfy:terminal-exit', handler);
+  },
   setMenuLanguage: (language: string) => ipcRenderer.invoke('yfy:set-menu-language', language),
   onCommand: (callback: (command: string) => void) => {
     const handler = (_event: unknown, command: string) => callback(command);

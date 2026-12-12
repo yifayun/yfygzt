@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'electron';
 import { buildMenuTemplate } from './menu';
 import { LicenseManager } from './license';
+import { TerminalManager } from './terminal';
 
 const DEV_URL = process.env.YFY_WEB_URL ?? null;
 const DATA_ROOT = process.env.YFY_DATA_DIR ?? path.join(app.getPath('userData'), 'data');
@@ -36,6 +37,7 @@ function log(line: string): void {
 let mainWindow: BrowserWindow | null = null;
 let menuLanguage = 'zh-CN';
 let licenseManager: LicenseManager | null = null;
+let terminalManager: TerminalManager | null = null;
 
 function installMenu(): void {
   const template = buildMenuTemplate(menuLanguage, {
@@ -101,6 +103,7 @@ async function boot(): Promise<void> {
   installMenu();
   await mainWindow.loadURL(url);
   mainWindow.on('closed', () => {
+    terminalManager?.killAll();
     mainWindow = null;
   });
 }
@@ -139,6 +142,19 @@ app.whenReady().then(async () => {
   }));
 
   licenseManager = new LicenseManager(DATA_ROOT, safeStorage);
+  terminalManager = new TerminalManager((channel, payload) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.send(channel, payload);
+  });
+  ipcMain.handle('yfy:terminal-start', (_event, id: string, cwd: string) => terminalManager!.start(String(id), String(cwd)));
+  ipcMain.handle('yfy:terminal-write', (_event, id: string, data: string) => {
+    terminalManager!.write(String(id), String(data));
+    return true;
+  });
+  ipcMain.handle('yfy:terminal-kill', (_event, id: string) => {
+    terminalManager!.kill(String(id));
+    return true;
+  });
   ipcMain.handle('yfy:license-status', async () => licenseManager!.status());
   ipcMain.handle('yfy:license-register', async () => licenseManager!.register());
   ipcMain.handle('yfy:license-activate', async (_event, code: string) => licenseManager!.activate(code));

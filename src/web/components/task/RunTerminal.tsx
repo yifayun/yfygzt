@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, FolderOpen, TerminalSquare, X } from 'lucide-react';
 import type { Run, Task } from '../../../shared/types';
 import type { LiveEvent } from '../../store/events';
 import { useT } from '../../i18n';
+import { ShellTerminal } from './ShellTerminal';
 import { toast } from 'sonner';
 
 function eventLine(event: LiveEvent): { text: string; tone: string } | null {
@@ -44,14 +45,17 @@ export function RunTerminal({
   events,
   run,
   task,
+  shellCwd,
 }: {
   open: boolean;
   onClose: () => void;
   events: LiveEvent[];
   run: Run | null;
   task: Task;
+  shellCwd?: string | null;
 }) {
   const t = useT();
+  const [mode, setMode] = useState<'agent' | 'shell'>('agent');
   const bottomRef = useRef<HTMLDivElement>(null);
   const lines = useMemo(
     () => events.map((event) => ({ event, line: eventLine(event) })).filter((item) => item.line !== null),
@@ -72,6 +76,22 @@ export function RunTerminal({
       <header className="flex h-8 shrink-0 items-center gap-2 border-b border-white/5 px-3 text-[10.5px] text-slate-400">
         <TerminalSquare className="h-3.5 w-3.5 text-brand" />
         <span className="text-slate-200">{t('task.terminal')}</span>
+        <div className="ml-2 flex items-center gap-0.5 rounded border border-white/10 p-0.5">
+          <button
+            type="button"
+            className={`rounded px-1.5 py-0.5 text-[10px] ${mode === 'agent' ? 'bg-white/10 text-slate-100' : 'text-slate-500 hover:text-slate-300'}`}
+            onClick={() => setMode('agent')}
+          >
+            {t('task.agentOutput')}
+          </button>
+          <button
+            type="button"
+            className={`rounded px-1.5 py-0.5 text-[10px] ${mode === 'shell' ? 'bg-white/10 text-slate-100' : 'text-slate-500 hover:text-slate-300'}`}
+            onClick={() => setMode('shell')}
+          >
+            {t('task.shell')}
+          </button>
+        </div>
         {run ? (
           <span className="font-mono text-[10px] text-slate-500">
             {run.runtime} · {task.title}
@@ -79,17 +99,19 @@ export function RunTerminal({
         ) : null}
         {worktree ? <span className="hidden min-w-0 truncate font-mono text-[10px] text-slate-600 md:inline">{worktree}</span> : null}
         <div className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            className="rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-white/5 hover:text-slate-200"
-            onClick={async () => {
-              await navigator.clipboard.writeText(plain).catch(() => undefined);
-              toast.success(t('common.copied'));
-            }}
-          >
-            <Copy className="mr-1 inline h-3 w-3" />
-            {t('common.copy')}
-          </button>
+          {mode === 'agent' ? (
+            <button
+              type="button"
+              className="rounded px-1.5 py-0.5 text-[10px] text-slate-400 hover:bg-white/5 hover:text-slate-200"
+              onClick={async () => {
+                await navigator.clipboard.writeText(plain).catch(() => undefined);
+                toast.success(t('common.copied'));
+              }}
+            >
+              <Copy className="mr-1 inline h-3 w-3" />
+              {t('common.copy')}
+            </button>
+          ) : null}
           {worktree ? (
             <button
               type="button"
@@ -105,6 +127,11 @@ export function RunTerminal({
           </button>
         </div>
       </header>
+      {mode === 'shell' ? (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <ShellTerminal id={`task-${task.id}`} cwd={shellCwd ?? null} />
+        </div>
+      ) : (
       <div className="min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-[11px] leading-5 scroll-thin">
         {lines.length === 0 ? (
           <div className="text-slate-500">{run ? t('task.terminalWaiting') : t('task.terminalEmpty')}</div>
@@ -118,6 +145,7 @@ export function RunTerminal({
         )}
         <div ref={bottomRef} />
       </div>
+      )}
     </section>
   );
 }

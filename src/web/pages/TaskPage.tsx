@@ -218,6 +218,12 @@ export function TaskPage() {
   const events = runningRun ? (live[runningRun.id] ?? []) : [];
   const displayRun = runningRun ?? detail?.runs[0] ?? null;
   const terminalEvents = displayRun ? (live[displayRun.id] ?? []) : [];
+  const buildRun = [...(detail?.runs ?? [])].reverse().find((run) => run.kind === 'build');
+  const projectMachine = bootstrap?.machines.find((machine) => machine.id === detail?.project?.machineId);
+  const shellCwd =
+    detail?.project && (projectMachine?.kind === 'local' || detail?.project?.cliPlacement === 'local')
+      ? buildRun?.worktree ?? detail.project.repoPath
+      : null;
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -567,6 +573,7 @@ export function TaskPage() {
         events={terminalEvents}
         run={displayRun}
         task={task}
+        shellCwd={shellCwd}
       />
 
       {doneOpen ? <DoneDialog task={task} open={doneOpen} onOpenChange={setDoneOpen} onDone={(merge) => doneTask.mutate({ id: task.id, merge }, { onSuccess: () => setDoneOpen(false) })} /> : null}

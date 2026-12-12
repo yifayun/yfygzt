@@ -451,3 +451,12 @@ resources.pak / *.dll / locales / …
 - 修复 `updateTask` SQL 未包含 race 字段导致的 column index 错误；mock Agent 现在会真正走内置模拟器（不再被误路由到 CLI）
 - 测试：api-flow 新增竞速用例；全套 62 个通过
 - 截图：`docs/screenshots/race-dialog.png`
+
+
+## 43. 交互式 Shell 终端（0.6.1）
+
+- 主进程新增 `TerminalManager`：在任务 worktree 中启动本地 shell（Windows cmd / Unix bash），stdout/stderr 通过 IPC 推送，支持写入与关闭
+- 任务终端面板新增「Agent 输出 / Shell」切换；Shell 使用 xterm.js（@xterm/xterm + fit addon），支持真实输入、颜色与尺寸自适应
+- 仅本机/本机 CLI 模式可打开（远端 SSH worktree 不在本机文件系统）
+- 测试：`tests/terminal.test.ts` 启动 shell → echo → 校验输出 → kill；全套 63 个通过
+- 截图：`docs/screenshots/task-shell.png`
