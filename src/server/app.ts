@@ -461,7 +461,8 @@ export function createApp(ctx: AppContext): FastifyInstance {
       return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
     }
     try {
-      const response = await fetch(`https://api.github.com/repos/${owner}/${repoName}/pulls`, {
+      const apiBase = (process.env.GITHUB_API_BASE ?? 'https://api.github.com').replace(/\/+$/, '');
+      const response = await fetch(`${apiBase}/repos/${owner}/${repoName}/pulls`, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${token}`,

@@ -250,6 +250,70 @@ describe('API integration', () => {
     expect(log).toContain('Merge branch');
   }, 120_000);
 
+  it('pushes a branch and creates a pull request through the GitHub API', async () => {
+    const git = await resolveLocalGit();
+    expect(git).toBeTruthy();
+    const bare = path.join(dataDir, 'bare.git');
+    const work = path.join(dataDir, 'pr-work');
+    execFileSync(git!, ['init', '--bare', bare], { stdio: 'pipe' });
+    fs.mkdirSync(work, { recursive: true });
+    const run = (...args: string[]) => execFileSync(git!, args, { cwd: work, stdio: 'pipe' });
+    run('init', '-b', 'main');
+    fs.writeFileSync(path.join(work, 'README.md'), 'pr base');
+    run('add', '-A');
+    run('-c', 'user.name=Test', '-c', 'user.email=test@yfy.local', 'commit', '-m', 'base');
+    run('remote', 'add', 'origin', bare);
+    run('push', '-u', 'origin', 'main');
+
+    const prServer = http.createServer((request, response) => {
+      if ((request.url ?? '').includes('/pulls')) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ html_url: 'https://github.com/acme/demo/pull/9', number: 9 }));
+        return;
+      }
+      response.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => prServer.listen(0, '127.0.0.1', () => resolve()));
+    process.env.GITHUB_API_BASE = `http://127.0.0.1:${(prServer.address() as AddressInfo).port}`;
+    try {
+      const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+      const project = bootstrap.projects[0]!;
+      await api('PATCH', `/api/projects/${project.id}`, { remoteUrl: 'https://github.com/acme/demo' });
+      await api('PUT', '/api/github/config', { token: 'ghp_pr_test_token' });
+      const repo = await api<{ id: string }>('POST', `/api/projects/${project.id}/repos`, {
+        name: 'pr-work',
+        repoPath: work,
+        baseBranch: 'main',
+      });
+      const task = await api<{ id: string }>('POST', '/api/tasks', {
+        projectId: project.id,
+        title: 'pull request task',
+        spec: 'README 增加说明',
+        repoId: repo.id,
+      });
+      await api('POST', `/api/tasks/${task.id}/start`, {
+        mode: 'plan',
+        route: { executor: 'mock', runtime: 'mock', tier: 'standard', thinking: 'medium', model: null, signals: [] },
+      });
+      await waitForPhase(task.id, ['confirm']);
+      await api('POST', `/api/tasks/${task.id}/confirm`, {});
+      await waitForPhase(task.id, ['review']);
+
+      const pr = await api<{ ok: boolean; url: string; number: number }>('POST', `/api/tasks/${task.id}/pr`, {
+        title: 'PR from test',
+        body: 'body',
+      });
+      expect(pr.ok).toBe(true);
+      expect(pr.number).toBe(9);
+      const branches = execFileSync(git!, ['--git-dir', bare, 'branch', '--format=%(refname:short)'], { stdio: 'pipe' }).toString();
+      expect(branches).toContain('yfw/');
+    } finally {
+      delete process.env.GITHUB_API_BASE;
+      await api('DELETE', '/api/github/config').catch(() => undefined);
+      prServer.close();
+    }
+  }, 120_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

@@ -217,6 +217,7 @@ export class Orchestrator {
     const project = this.requireProject(task.projectId);
     const config = this.repoConfig(task, project);
     if (config.remoteUrl) return config.remoteUrl;
+    if (project.remoteUrl) return project.remoteUrl;
     const machine = this.requireMachine(task.machineId ?? project.machineId);
     const host = await this.deps.hosts.get(machine.id);
     const result = await host.exec(['git', '-C', config.repoPath, 'remote', 'get-url', 'origin'], { timeoutMs: 30_000 });
