@@ -696,3 +696,29 @@ export function useCreatePr() {
       api.post<{ ok: boolean; url: string; number: number; branch: string }>(`/api/tasks/${id}/pr`, { title, body }),
   });
 }
+
+export function useCheckpoints(taskId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['checkpoints', taskId],
+    queryFn: () => api.get<{ checkpoints: { id: string; sha: string; message: string; createdAt: number }[] }>(`/api/tasks/${taskId}/checkpoints`),
+    enabled,
+  });
+}
+
+export function useCreateCheckpoint() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, message }: { id: string; message: string }) =>
+      api.post<{ ok: boolean; checkpoint: { id: string; sha: string; message: string } }>(`/api/tasks/${id}/checkpoints`, { message }),
+    onSuccess: (_data, variables) => invalidate(['checkpoints', variables.id]),
+  });
+}
+
+export function useRestoreCheckpoint() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, checkpointId }: { id: string; checkpointId: string }) =>
+      api.post<{ ok: boolean; headSha: string }>(`/api/tasks/${id}/checkpoints/${checkpointId}/restore`, {}),
+    onSuccess: (_data, variables) => invalidate(['checkpoints', variables.id], ['task', variables.id], ['diff']),
+  });
+}

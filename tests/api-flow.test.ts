@@ -131,6 +131,15 @@ describe('API integration', () => {
     expect(amended.headSha).toBeTruthy();
     expect(amended.branch).toContain('yfw/');
 
+    const created = await api<{ ok: boolean; checkpoint: { id: string; sha: string } }>('POST', `/api/tasks/${task.id}/checkpoints`, {
+      message: 'before test',
+    });
+    expect(created.ok).toBe(true);
+    const listed = await api<{ checkpoints: { id: string; sha: string; message: string }[] }>('GET', `/api/tasks/${task.id}/checkpoints`);
+    expect(listed.checkpoints.some((item) => item.id === created.checkpoint.id)).toBe(true);
+    const restored = await api<{ ok: boolean; headSha: string }>('POST', `/api/tasks/${task.id}/checkpoints/${created.checkpoint.id}/restore`, {});
+    expect(restored.headSha).toBe(created.checkpoint.sha);
+
     const initial = await api<{ configured: boolean }>('GET', '/api/github/config');
     expect(initial.configured).toBe(false);
     await api('PUT', '/api/github/config', { token: 'ghp_integration_test_token' });

@@ -394,6 +394,35 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return { ok: true, closed };
   });
 
+  app.get('/api/tasks/:id/checkpoints', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    try {
+      return { checkpoints: await orchestrator.listCheckpoints(id) };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.post('/api/tasks/:id/checkpoints', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { message?: string };
+    const message = (body.message ?? '').trim() || 'checkpoint';
+    try {
+      return { ok: true, checkpoint: await orchestrator.createCheckpoint(id, message) };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.post('/api/tasks/:id/checkpoints/:checkpointId/restore', async (request, reply) => {
+    const { id, checkpointId } = request.params as { id: string; checkpointId: string };
+    try {
+      return { ok: true, ...(await orchestrator.restoreCheckpoint(id, checkpointId)) };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
   app.post('/api/tasks/:id/commit-message', async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { message?: string };

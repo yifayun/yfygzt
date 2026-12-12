@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Download, Expand, FileDiff, FileText, Filter, GitBranch, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { Artifact, ChangeFile, ChangesMeta, Task } from '../../../shared/types';
 import type { TaskDetail } from '../../lib/hooks';
-import { useAmendCommit, useCreatePr, useDiff, usePushTaskBranch } from '../../lib/hooks';
+import { useAmendCommit, useCheckpoints, useCreateCheckpoint, useCreatePr, useDiff, usePushTaskBranch, useRestoreCheckpoint } from '../../lib/hooks';
 import { useT } from '../../i18n';
 import { useAppStore } from '../../store/app';
 import { Badge, Button, Dialog, DialogContent, EmptyState, Field, IconButton, Input, Spinner, Tabs, TabsList, TabsTrigger, cn } from '../ui';
@@ -246,6 +246,8 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
   const push = usePushTaskBranch();
   const amend = useAmendCommit();
   const createPr = useCreatePr();
+  const createCheckpoint = useCreateCheckpoint();
+  const restoreCheckpoint = useRestoreCheckpoint();
   const buildRun = [...detail.runs].reverse().find((run) => run.kind === 'build' && run.branch);
   const [notes, setNotes] = useState<DiffNote[]>([]);
   const [commitOpen, setCommitOpen] = useState(false);
@@ -254,6 +256,9 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
   const [prTitle, setPrTitle] = useState('');
   const [prBody, setPrBody] = useState('');
   const [prUrl, setPrUrl] = useState<string | null>(null);
+  const [checkpointOpen, setCheckpointOpen] = useState(false);
+  const [checkpointMessage, setCheckpointMessage] = useState('');
+  const checkpoints = useCheckpoints(task.id, checkpointOpen);
   const notesKey = changeArtifact ? `yfy.diff-notes.${task.id}.${changeArtifact.id}` : '';
   const notesLoaded = useRef('');
 
@@ -445,6 +450,9 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
                 PR
               </button>
             ) : null}
+            <Button size="xs" variant="ghost" onClick={() => setCheckpointOpen(true)}>
+              {t('task.checkpoints')}
+            </Button>
           </div>
         </div>
       ) : null}
@@ -590,6 +598,78 @@ export function DocPanel({ task, detail, onSendFeedback }: { task: Task; detail:
           )}
         </div>
       )}
+
+      <Dialog open={checkpointOpen} onOpenChange={setCheckpointOpen}>
+        <DialogContent
+          title={t('task.checkpoints')}
+          description={t('task.checkpointHint')}
+          width="w-[560px]"
+          footer={
+            <Button variant="ghost" size="sm" onClick={() => setCheckpointOpen(false)}>
+              {t('common.close')}
+            </Button>
+          }
+        >
+          <div className="space-y-3">
+            <div className="flex items-center gap-1.5">
+              <Input
+                value={checkpointMessage}
+                onChange={(event) => setCheckpointMessage(event.target.value)}
+                placeholder={t('task.checkpointPlaceholder')}
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                className="shrink-0 whitespace-nowrap"
+                disabled={createCheckpoint.isPending}
+                onClick={() =>
+                  createCheckpoint.mutate(
+                    { id: task.id, message: checkpointMessage.trim() || 'checkpoint' },
+                    {
+                      onSuccess: () => {
+                        setCheckpointMessage('');
+                        toast.success(t('task.checkpointCreated'));
+                      },
+                      onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                    },
+                  )
+                }
+              >
+                {t('task.createCheckpoint')}
+              </Button>
+            </div>
+            <div className="max-h-[280px] space-y-1 overflow-y-auto scroll-thin">
+              {checkpoints.data?.checkpoints.length ? (
+                checkpoints.data.checkpoints.map((checkpoint) => (
+                  <div key={checkpoint.id} className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px]">
+                    <span className="min-w-0 flex-1 truncate text-ink">{checkpoint.message}</span>
+                    <span className="font-mono text-[10px] text-faint">{checkpoint.sha.slice(0, 7)}</span>
+                    <span className="text-[10px] text-faint">{formatRelative(checkpoint.createdAt, language)}</span>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={restoreCheckpoint.isPending}
+                      onClick={() =>
+                        restoreCheckpoint.mutate(
+                          { id: task.id, checkpointId: checkpoint.id },
+                          {
+                            onSuccess: () => toast.success(t('task.checkpointRestored')),
+                            onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                          },
+                        )
+                      }
+                    >
+                      {t('task.restoreCheckpoint')}
+                    </Button>
+                  </div>
+                ))
+              ) : (
+                <div className="py-3 text-center text-[11px] text-faint">{t('task.noCheckpoints')}</div>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={commitOpen} onOpenChange={setCommitOpen}>
         <DialogContent

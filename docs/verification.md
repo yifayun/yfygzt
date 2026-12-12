@@ -470,3 +470,12 @@ resources.pak / *.dll / locales / …
 - 实测：amend 成功（head 变化）；无 Token 时 PR 返回 409；GitHub Token 配置读写/清除通过；完整 PR 创建需真实 Token，未联网实测
 - 测试：api-flow 新增 amend/GitHub 配置用例；全套 64 个通过
 - 截图：`docs/screenshots/commit-dialog.png`、`pr-dialog.png`
+
+
+## 45. Worktree 检查点与回滚（0.6.3）
+
+- 任务 Git 栏新增「检查点」：GET/POST `/api/tasks/:id/checkpoints`，把当前 worktree 状态写成 commit 并保存在 `refs/yfy/checkpoints/<task>/<id>`
+- POST `/api/tasks/:id/checkpoints/:id/restore`：`git reset --hard` 到检查点，更新 run.headSha
+- 实测：创建检查点 → 修改 README 制造脏改动 → 回滚后 head 等于检查点、脏改动消失；UI 弹窗创建成功
+- 测试：api-flow 扩展检查点创建/列表/回滚断言；全套 64 个通过
+- 截图：`docs/screenshots/checkpoints.png`

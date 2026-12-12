@@ -116,6 +116,72 @@ export class Orchestrator {
     return updated;
   }
 
+  private async worktreeContext(taskId: string): Promise<{ host: Awaited<ReturnType<HostRegistry['get']>>; worktree: string; run: Run }> {
+    const task = this.requireTask(taskId);
+    const project = this.requireProject(task.projectId);
+    const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const run = [...this.deps.repo.listRuns(taskId)].reverse().find((item) => item.kind === 'build' && item.worktree);
+    if (!run?.worktree) throw new HostError('还没有构建结果', '先完成一次构建再操作 worktree');
+    const host =
+      project.cliPlacement === 'local'
+        ? await this.deps.hosts.get((this.deps.repo.listMachines().find((item) => item.kind === 'local') ?? machine).id)
+        : await this.deps.hosts.get(machine.id);
+    return { host, worktree: run.worktree, run };
+  }
+
+  async listCheckpoints(taskId: string): Promise<{ id: string; sha: string; message: string; createdAt: number }[]> {
+    const { host, worktree } = await this.worktreeContext(taskId);
+    const result = await host.exec(
+      ['git', '-C', worktree, 'for-each-ref', '--format=%(refname)|%(objectname)|%(committerdate:unix)|%(subject)', `refs/yfy/checkpoints/${taskId}/`],
+      { timeoutMs: 30_000 },
+    );
+    if (result.code !== 0) return [];
+    return result.stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [ref, sha, date, ...message] = line.split('|');
+        return {
+          id: (ref ?? '').split('/').pop() ?? '',
+          sha: sha ?? '',
+          message: message.join('|'),
+          createdAt: Number(date ?? 0) * 1000,
+        };
+      })
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  async createCheckpoint(taskId: string, message: string): Promise<{ id: string; sha: string; message: string; createdAt: number }> {
+    const { host, worktree } = await this.worktreeContext(taskId);
+    await host.exec(['git', '-C', worktree, 'add', '-A'], { timeoutMs: 60_000 });
+    const tree = await host.exec(['git', '-C', worktree, 'write-tree'], { timeoutMs: 60_000 });
+    if (tree.code !== 0) throw new HostError('创建检查点失败', (tree.stderr || tree.stdout).trim().slice(0, 500));
+    const commit = await host.exec(
+      ['git', '-C', worktree, '-c', 'user.name=YFY Agent', '-c', 'user.email=agent@yfy.local', 'commit-tree', tree.stdout.trim(), '-p', 'HEAD', '-m', message],
+      { timeoutMs: 60_000 },
+    );
+    if (commit.code !== 0) throw new HostError('创建检查点失败', (commit.stderr || commit.stdout).trim().slice(0, 500));
+    const sha = commit.stdout.trim();
+    const id = `${Date.now()}`;
+    const ref = `refs/yfy/checkpoints/${taskId}/${id}`;
+    const update = await host.exec(['git', '-C', worktree, 'update-ref', ref, sha], { timeoutMs: 30_000 });
+    if (update.code !== 0) throw new HostError('保存检查点失败', (update.stderr || update.stdout).trim().slice(0, 500));
+    return { id, sha, message, createdAt: Date.now() };
+  }
+
+  async restoreCheckpoint(taskId: string, id: string): Promise<{ headSha: string }> {
+    const { host, worktree, run } = await this.worktreeContext(taskId);
+    const checkpoints = await this.listCheckpoints(taskId);
+    const checkpoint = checkpoints.find((item) => item.id === id || item.sha === id);
+    if (!checkpoint) throw new HostError('检查点不存在');
+    const reset = await host.exec(['git', '-C', worktree, 'reset', '--hard', checkpoint.sha], { timeoutMs: 120_000 });
+    if (reset.code !== 0) throw new HostError('回滚失败', (reset.stderr || reset.stdout).trim().slice(0, 500));
+    const headSha = await currentSha(host, worktree, 'HEAD');
+    this.deps.repo.updateRun(run.id, { headSha });
+    return { headSha };
+  }
+
   /** Rewrite the build commit message (the agent commit is local to the worktree). */
   async amendCommitMessage(taskId: string, message: string): Promise<{ headSha: string; branch: string }> {
     const task = this.requireTask(taskId);
