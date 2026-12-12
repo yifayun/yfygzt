@@ -86,6 +86,7 @@ async function boot(): Promise<void> {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      webviewTag: true,
       additionalArguments: [`--yfy-token=${DEV_URL ? '' : token}`, `--yfy-data-dir=${DATA_ROOT}`],
     },
   });

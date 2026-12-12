@@ -518,3 +518,13 @@ resources.pak / *.dll / locales / …
 - 实测：README 读取、新建 editor-test.md 并回读一致；UI 文件树与 Monaco 渲染通过
 - 测试：api-flow 扩展文件树/读取/写入断言；全套 67 个通过
 - 截图：`docs/screenshots/file-explorer.png`
+
+
+## 50. 每个 worktree 的内置浏览器与设计模式（0.8.1）
+
+- 任务页新增「浏览器」：右侧面板，URL 栏、前进/后退/刷新、外部打开
+- 每个任务独立 `persist:yfy-task-<id>` 会话分区，URL 按任务持久化
+- 设计模式：注入页面 hover 高亮与点击拦截，生成 CSS 选择器/文本/HTML，一键把元素信息发到任务对话
+- Electron 开启 `webviewTag`；仅桌面版可用（浏览器 dev 模式提示）
+- 实测：面板打开、URL 导航、webview 渲染；Design Mode 的元素点选需 Electron 手动验证（360 阻止自动化启动）
+- 截图：`docs/screenshots/task-browser.png`

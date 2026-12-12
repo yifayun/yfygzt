@@ -8,6 +8,7 @@ import {
   Cpu,
   FileText,
   GitBranch,
+  Globe,
   History,
   Loader2,
   MoreHorizontal,
@@ -41,6 +42,7 @@ import { Avatar, Badge, Button, Checkbox, Dialog, DialogContent, Dropdown, Dropd
 import { Markdown } from '../components/Markdown';
 import { DocPanel } from '../components/task/DocPanel';
 import { RaceDialog } from '../components/dialogs/RaceDialog';
+import { TaskBrowser } from '../components/task/TaskBrowser';
 import { RunTerminal } from '../components/task/RunTerminal';
 import { StartDialog } from '../components/dialogs/StartDialog';
 import { toast } from 'sonner';
@@ -208,6 +210,7 @@ export function TaskPage() {
   const [panelOpen, setPanelOpen] = useState(true);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [raceOpen, setRaceOpen] = useState(false);
+  const [browserOpen, setBrowserOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
   const live = useLiveStore((state) => state.byRun);
@@ -361,6 +364,11 @@ export function TaskPage() {
               </span>
             </Tip>
           ) : null}
+          <Tip label={t('task.browser')} side="bottom">
+            <IconButton aria-label={t('task.browser')} title={t('task.browser')} onClick={() => setBrowserOpen((open) => !open)}>
+              <Globe className={browserOpen ? 'h-3.5 w-3.5 text-brand' : 'h-3.5 w-3.5'} />
+            </IconButton>
+          </Tip>
           <Tip label={t('task.terminal')} side="bottom">
             <IconButton aria-label={t('task.terminal')} title={t('task.terminal')} onClick={() => setTerminalOpen((open) => !open)}>
               <TerminalSquare className={terminalOpen ? 'h-3.5 w-3.5 text-brand' : 'h-3.5 w-3.5'} />
@@ -579,6 +587,12 @@ export function TaskPage() {
       {doneOpen ? <DoneDialog task={task} open={doneOpen} onOpenChange={setDoneOpen} onDone={(merge) => doneTask.mutate({ id: task.id, merge }, { onSuccess: () => setDoneOpen(false) })} /> : null}
       <StartDialog task={task} open={startOpen} onOpenChange={setStartOpen} />
       <RaceDialog task={task} open={raceOpen} onOpenChange={setRaceOpen} />
+      <TaskBrowser
+        task={task}
+        open={browserOpen}
+        onClose={() => setBrowserOpen(false)}
+        onSend={(text) => sendMessage.mutate({ id: task.id, text })}
+      />
     </div>
   );
 }
