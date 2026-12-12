@@ -1,6 +1,6 @@
 {
   "name": "yifuyun-workspace",
-  "version": "0.8.7",
+  "version": "0.8.8",
   "private": true,
   "description": "易付云工作台 — the task-driven workspace for humans and agents",
   "author": "yifayun",
@@ -37,6 +37,7 @@
     },
     "files": [
       "dist/**/*",
+      "plugins/**/*",
       "package.json",
       "!**/*.map"
     ],

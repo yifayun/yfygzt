@@ -26,6 +26,7 @@ import { readSshSuggestions } from './ssh-suggestions';
 import { browseDirectories } from './browse';
 import { syncGithubIssues } from './github-issues';
 import { syncConnectors } from './connectors';
+import { PluginService } from './plugins';
 import { cliSummarize, compactTopic, llmSummary, taskJson, taskMarkdown, topicJson, topicMarkdown, type Summarizer } from './conversation';
 
 export interface AppContext {
@@ -106,6 +107,8 @@ export function createApp(ctx: AppContext): FastifyInstance {
     }
     done(null, Object.fromEntries(new URLSearchParams(text)));
   });
+
+  const pluginService = new PluginService(ctx.dataDir);
 
   const token = ctx.token;
   app.addHook('onRequest', async (request, reply) => {
@@ -615,6 +618,39 @@ export function createApp(ctx: AppContext): FastifyInstance {
   });
 
   // ------------------------------------------------------------------- agents
+
+  app.get('/api/plugins', async () => ({ installed: pluginService.list(), catalog: pluginService.catalog() }));
+  app.get('/api/plugins/templates', async () => ({ templates: pluginService.templates() }));
+
+  app.post('/api/plugins/install', async (request, reply) => {
+    const body = (request.body ?? {}) as { id?: string };
+    if (!body.id) return reply.code(400).send({ error: '缺少插件 ID' });
+    try {
+      return pluginService.install(body.id);
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.patch('/api/plugins/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { enabled?: boolean };
+    try {
+      return pluginService.setEnabled(id, body.enabled !== false);
+    } catch (error) {
+      return reply.code(404).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.delete('/api/plugins/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    try {
+      pluginService.uninstall(id);
+      return { ok: true };
+    } catch (error) {
+      return reply.code(404).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
 
   app.get('/api/agents', async () => repo.listAgents());
 

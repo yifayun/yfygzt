@@ -903,3 +903,49 @@ export function useNetwork() {
     staleTime: 30_000,
   });
 }
+
+export interface PluginItem {
+  id: string;
+  name: string;
+  version: string;
+  description?: string;
+  author?: string;
+  enabled?: boolean;
+  builtin?: boolean;
+  templates?: { id: string; name: string; title: string; spec: string; description?: string }[];
+}
+
+export function usePlugins() {
+  return useQuery({ queryKey: ['plugins'], queryFn: () => api.get<{ installed: PluginItem[]; catalog: PluginItem[] }>('/api/plugins') });
+}
+
+export function useInstallPlugin() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.post<PluginItem>('/api/plugins/install', { id }),
+    onSuccess: () => invalidate(['plugins'], ['plugin-templates']),
+  });
+}
+
+export function useSetPluginEnabled() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.patch<PluginItem>(`/api/plugins/${id}`, { enabled }),
+    onSuccess: () => invalidate(['plugins'], ['plugin-templates']),
+  });
+}
+
+export function useUninstallPlugin() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/plugins/${id}`),
+    onSuccess: () => invalidate(['plugins'], ['plugin-templates']),
+  });
+}
+
+export function usePluginTemplates() {
+  return useQuery({
+    queryKey: ['plugin-templates'],
+    queryFn: () => api.get<{ templates: { id: string; name: string; title: string; spec: string; description?: string }[] }>('/api/plugins/templates'),
+  });
+}

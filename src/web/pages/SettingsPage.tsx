@@ -18,7 +18,11 @@ import {
   useSyncConnectors,
   useSchedules,
   useSyncGithubIssues,
+  useInstallPlugin,
   useNetwork,
+  usePlugins,
+  useSetPluginEnabled,
+  useUninstallPlugin,
   useUpdateSchedule,
   useUsageSummary,
   useSaveGithubToken,
@@ -82,6 +86,10 @@ export function SettingsPage() {
   const [jiraJql, setJiraJql] = useState('');
   const usage = useUsageSummary();
   const network = useNetwork();
+  const plugins = usePlugins();
+  const installPlugin = useInstallPlugin();
+  const setPluginEnabled = useSetPluginEnabled();
+  const uninstallPlugin = useUninstallPlugin();
   const [restoreSession, setRestoreSession] = useState(true);
   const [quotaEnabled, setQuotaEnabled] = useState(false);
   const [dailyTokens, setDailyTokens] = useState('0');
@@ -493,6 +501,35 @@ export function SettingsPage() {
               >
                 {t('settings.addAutomation')}
               </Button>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 className="text-[13px] font-semibold text-ink">{t('settings.plugins')}</h2>
+            <p className="mt-1.5 text-[11px] text-faint">{t('settings.pluginsHint')}</p>
+            <div className="mt-2 space-y-1">
+              {(plugins.data?.installed ?? []).map((plugin) => (
+                <div key={plugin.id} className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px]">
+                  <span className="min-w-0 flex-1 truncate text-ink">{plugin.name}</span>
+                  <span className="text-[10px] text-faint">v{plugin.version}</span>
+                  <Button variant="ghost" size="xs" onClick={() => setPluginEnabled.mutate({ id: plugin.id, enabled: !plugin.enabled })}>
+                    {plugin.enabled ? t('settings.pluginEnabled') : t('settings.pluginDisabled')}
+                  </Button>
+                  <button type="button" className="text-faint hover:text-danger" onClick={() => uninstallPlugin.mutate(plugin.id)}>
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+              {!plugins.data?.installed.length ? <div className="py-1 text-[11px] text-faint">{t('settings.pluginNone')}</div> : null}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {(plugins.data?.catalog ?? [])
+                .filter((item) => !(plugins.data?.installed ?? []).some((installed) => installed.id === item.id))
+                .map((item) => (
+                  <Button key={item.id} variant="secondary" size="sm" disabled={installPlugin.isPending} onClick={() => installPlugin.mutate(item.id, { onSuccess: () => toast.success(t('settings.pluginInstalled')), onError: (error) => toast.error(error instanceof Error ? error.message : String(error)) })}>
+                    + {item.name}
+                  </Button>
+                ))}
             </div>
           </section>
 

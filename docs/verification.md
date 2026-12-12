@@ -585,3 +585,14 @@ resources.pak / *.dll / locales / …
 - 手机/其他电脑用浏览器打开即用（同一 Web UI）；Electron 桌面端不受影响
 - 测试：临时启动带 token 的服务，未授权 401、带 token 200、首页 200；全套 73 个测试通过
 - 截图：`docs/screenshots/remote-access.png`
+
+
+## 57. 插件市场（0.8.8）
+
+- 本地插件目录 `$DATA_DIR/plugins`，manifest `plugin.json`（id/name/version/templates）
+- 内置目录 `plugins/catalog`（前端工坊、后端排障），API `/api/plugins` 安装/启停/卸载、`/api/plugins/templates`
+- 设置「插件市场」：安装内置目录、启停、卸载
+- 新建任务「模板」下拉：选择后自动填充标题与描述
+- 打包将 `plugins/**` 纳入 asar
+- 测试：目录可见、安装、模板出现、停用后模板为空、卸载；全套 74 个测试通过
+- 截图：`docs/screenshots/plugins.png`

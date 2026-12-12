@@ -533,6 +533,23 @@ describe('API integration', () => {
     }
   }, 60_000);
 
+  it('installs plugins and exposes their templates', async () => {
+    const initial = await api<{ installed: unknown[]; catalog: { id: string }[] }>('GET', '/api/plugins');
+    expect(initial.installed).toHaveLength(0);
+    expect(initial.catalog.map((item) => item.id)).toEqual(expect.arrayContaining(['frontend-pack', 'backend-pack']));
+
+    const installed = await api<{ id: string; enabled: boolean; templates: { title: string }[] }>('POST', '/api/plugins/install', { id: 'frontend-pack' });
+    expect(installed.enabled).toBe(true);
+    expect(installed.templates.length).toBeGreaterThan(0);
+    expect((await api<{ templates: unknown[] }>('GET', '/api/plugins/templates')).templates.length).toBeGreaterThan(0);
+
+    await api('PATCH', '/api/plugins/frontend-pack', { enabled: false });
+    expect((await api<{ templates: unknown[] }>('GET', '/api/plugins/templates')).templates).toHaveLength(0);
+
+    await api('DELETE', '/api/plugins/frontend-pack', undefined);
+    expect((await api<{ installed: unknown[] }>('GET', '/api/plugins')).installed).toHaveLength(0);
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

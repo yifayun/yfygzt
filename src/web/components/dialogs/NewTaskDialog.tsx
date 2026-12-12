@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Hash, Plus, Sparkles } from 'lucide-react';
 import type { Task } from '../../../shared/types';
-import { useBootstrap, useCreateTask, useProjectRepos, useTasks } from '../../lib/hooks';
+import { useBootstrap, useCreateTask, usePluginTemplates, useProjectRepos, useTasks } from '../../lib/hooks';
 import { useAppStore } from '../../store/app';
 import { useT } from '../../i18n';
 import { startDialogTarget } from '../../lib/dialog-bus';
@@ -23,6 +23,8 @@ export function NewTaskDialog() {
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [repoId, setRepoId] = useState('');
   const [crossRepo, setCrossRepo] = useState(false);
+  const [templateId, setTemplateId] = useState('');
+  const templates = usePluginTemplates();
   const repos = useProjectRepos(projectId || null);
 
   const projects = bootstrap.data?.projects ?? [];
@@ -125,6 +127,29 @@ export function NewTaskDialog() {
         }
       >
         <div className="space-y-4">
+          {(templates.data?.templates?.length ?? 0) > 0 ? (
+            <div className="flex items-center gap-2 text-[11px] text-faint">
+              <span>{t('newTask.template')}</span>
+              <Select
+                className="h-7 w-[220px] text-[11px]"
+                value={templateId}
+                onChange={(event) => {
+                  const id = event.target.value;
+                  setTemplateId(id);
+                  const template = (templates.data?.templates ?? []).find((item) => item.id === id);
+                  if (template) {
+                    setTitle(template.title);
+                    setSpec(template.spec);
+                  }
+                }}
+              >
+                <option value="">—</option>
+                {(templates.data?.templates ?? []).map((template) => (
+                  <option key={template.id} value={template.id}>{template.name}</option>
+                ))}
+              </Select>
+            </div>
+          ) : null}
           <input
             autoFocus
             value={title}
