@@ -391,6 +391,10 @@ export function useUsageSummary() {
         taskCount: number;
         runCount: number;
         byAgent: { id: string; name: string; tokens: number }[];
+        today: { tokens: number; runs: number };
+        month: { tokens: number; runs: number };
+        quota: { enabled: boolean; daily: number; monthly: number };
+        blocked: boolean;
       }>('/api/usage'),
     staleTime: 15_000,
   });

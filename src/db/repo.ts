@@ -119,9 +119,23 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.8.2',
+      version: '0.8.3',
+      restoreSession: true,
+      usageQuotaEnabled: false,
+      usageDailyTokens: 0,
+      usageMonthlyTokens: 0,
     };
     return { ...defaults, ...parseJson<Partial<AppSettings>>(raw, {}) };
+  }
+
+  usageSince(since: number): { tokens: number; runs: number } {
+    const rows = this.db.all<Row>('SELECT usage FROM runs WHERE started_at >= ?', [since]);
+    let tokens = 0;
+    for (const row of rows) {
+      const usage = parseJson<{ tokens?: number }>(row.usage as string | null, {});
+      tokens += Number(usage.tokens ?? 0);
+    }
+    return { tokens, runs: rows.length };
   }
 
   saveSettings(patch: Partial<AppSettings>): AppSettings {

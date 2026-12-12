@@ -537,3 +537,13 @@ resources.pak / *.dll / locales / …
 - 拉取条目按 `slack:<channel>:<ts>`、`linear:<identifier>`、`jira:<key>` 去重建任务；后台每 2 分钟轮询（GitHub Issue 与三个连接器）
 - 测试：mock Slack/Linear/Jira 服务，验证三类各创建 1 个任务、二次同步跳过；全套 68 个通过
 - 截图：`docs/screenshots/connectors.png`
+
+
+## 52. 会话恢复与用量配额（0.8.3）
+
+- 设置新增「用量与恢复」：恢复上次页面开关、用量配额开关、每日/每月 token 上限、今日/本月用量
+- 启动或回到首页时自动打开上次任务/项目（localStorage + settings.restoreSession）
+- `/api/usage` 返回 today/month/quota/blocked；启动任务前校验配额，超额返回 409
+- 实测：任务页 → 首页自动跳回该任务；配额=1 时启动被拒；全套 69 个测试通过
+- 说明：Agent 均为一次运行进程，无长驻会话，休眠不适用；此处以会话恢复 + 运行用量配额覆盖
+- 截图：`docs/screenshots/usage-settings.png`

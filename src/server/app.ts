@@ -156,7 +156,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
   app.patch('/api/settings', async (request) => {
     const patch = (request.body ?? {}) as Record<string, unknown>;
     const allowed: Record<string, unknown> = {};
-    for (const key of ['theme', 'language', 'chiefAgentId', 'routerMode', 'routerProviderId', 'tourCompleted']) {
+    for (const key of ['theme', 'language', 'chiefAgentId', 'routerMode', 'routerProviderId', 'tourCompleted', 'restoreSession', 'usageQuotaEnabled', 'usageDailyTokens', 'usageMonthlyTokens']) {
       if (patch[key] !== undefined) allowed[key] = patch[key];
     }
     return repo.saveSettings(allowed);
@@ -254,9 +254,29 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return { ok: true };
   });
 
+  const usageSnapshot = () => {
+    const now = new Date();
+    const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const settings = repo.getSettings();
+    const today = repo.usageSince(dayStart);
+    const month = repo.usageSince(monthStart);
+    const dailyLimit = Number(settings.usageDailyTokens ?? 0);
+    const monthlyLimit = Number(settings.usageMonthlyTokens ?? 0);
+    const enabled = Boolean(settings.usageQuotaEnabled);
+    const blocked = enabled && ((dailyLimit > 0 && today.tokens >= dailyLimit) || (monthlyLimit > 0 && month.tokens >= monthlyLimit));
+    return { today, month, quota: { enabled, daily: dailyLimit, monthly: monthlyLimit }, blocked };
+  };
+
   app.post('/api/tasks/:id/start', async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { mode?: 'plan' | 'run'; agentId?: string | null; route?: Route | null; machineId?: string | null };
+    const quota = usageSnapshot();
+    if (quota.blocked) {
+      return reply.code(409).send({
+        error: `用量配额已用尽（今日 ${quota.today.tokens}/${quota.quota.daily} · 本月 ${quota.month.tokens}/${quota.quota.monthly}）`,
+      });
+    }
     if (body.route) body.route.decidedBy = 'user';
     const task = await orchestrator.start(id, {
       mode: body.mode === 'run' ? 'run' : 'plan',
@@ -1090,7 +1110,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
     };
   });
 
-  app.get('/api/usage', async () => summarizeUsage(repo));
+  app.get('/api/usage', async () => ({ ...summarizeUsage(repo), ...usageSnapshot() }));
 
   app.post('/api/providers', async (request, reply) => {
     const body = (request.body ?? {}) as { name?: string; baseUrl?: string; model?: string; apiKey?: string };

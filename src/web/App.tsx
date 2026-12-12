@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { TooltipProvider } from './components/ui';
 import { Rail } from './components/Rail';
 import { Sidebar } from './components/Sidebar';
@@ -26,6 +26,39 @@ import { useT } from './i18n';
 import { Toaster } from 'sonner';
 import { Tour } from './components/Tour';
 import { ActivationGate } from './components/ActivationGate';
+
+function SessionRestore() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const bootstrap = useBootstrap();
+  const restored = useRef(false);
+  const restoreEnabled = bootstrap.data?.settings.restoreSession !== false;
+
+  useEffect(() => {
+    if (!location.pathname.startsWith('/t/') && !location.pathname.startsWith('/p/')) return;
+    try {
+      localStorage.setItem('yfy.lastRoute', `${location.pathname}${location.search}`);
+    } catch {
+      // storage unavailable
+    }
+  }, [location]);
+
+  useEffect(() => {
+    if (restored.current || !bootstrap.data) return;
+    restored.current = true;
+    if (!restoreEnabled || location.pathname !== '/') return;
+    let last: string | null = null;
+    try {
+      last = localStorage.getItem('yfy.lastRoute');
+    } catch {
+      last = null;
+    }
+    if (!last || !last.startsWith('/')) return;
+    if (last.startsWith('/t/') || last.startsWith('/p/')) navigate(last, { replace: true });
+  }, [bootstrap.data, location.pathname, navigate, restoreEnabled]);
+
+  return null;
+}
 
 function Shortcuts() {
   const navigate = useNavigate();
@@ -218,6 +251,7 @@ export function App() {
   return (
     <TooltipProvider delayDuration={250}>
       <BrowserRouter>
+        <SessionRestore />
         <Shortcuts />
         <LicenseGate>
           <Layout />

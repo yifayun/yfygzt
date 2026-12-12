@@ -304,6 +304,10 @@ export interface AppSettings {
   routerProviderId?: string | null;
   dataDir: string;
   version: string;
+  restoreSession?: boolean;
+  usageQuotaEnabled?: boolean;
+  usageDailyTokens?: number;
+  usageMonthlyTokens?: number;
 }
 
 export interface Team {

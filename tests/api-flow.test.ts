@@ -407,6 +407,27 @@ describe('API integration', () => {
     }
   }, 60_000);
 
+  it('reports usage and blocks starts over quota', async () => {
+    const usage = await api<{ today: { tokens: number }; month: { tokens: number }; quota: { enabled: boolean } }>('GET', '/api/usage');
+    expect(usage.today).toBeTruthy();
+    expect(usage.today.tokens).toBeGreaterThan(0);
+
+    const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+    const project = bootstrap.projects[0]!;
+    const task = await api<{ id: string }>('POST', '/api/tasks', { projectId: project.id, title: 'quota task', spec: 'README' });
+    await api('PATCH', '/api/settings', { usageQuotaEnabled: true, usageDailyTokens: 1 });
+    let blocked = false;
+    try {
+      await api('POST', `/api/tasks/${task.id}/start`, { mode: 'plan' });
+    } catch {
+      blocked = true;
+    }
+    expect(blocked).toBe(true);
+
+    await api('PATCH', '/api/settings', { usageQuotaEnabled: false, usageDailyTokens: 0 });
+    expect((await api<{ quota: { enabled: boolean } }>('GET', '/api/usage')).quota.enabled).toBe(false);
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

@@ -14,6 +14,7 @@ import {
   useSaveGithubIssueConfig,
   useSyncConnectors,
   useSyncGithubIssues,
+  useUsageSummary,
   useSaveGithubToken,
   useRotateMcp,
   useSaveSettings,
@@ -73,6 +74,20 @@ export function SettingsPage() {
   const [jiraEmail, setJiraEmail] = useState('');
   const [jiraToken, setJiraToken] = useState('');
   const [jiraJql, setJiraJql] = useState('');
+  const usage = useUsageSummary();
+  const [restoreSession, setRestoreSession] = useState(true);
+  const [quotaEnabled, setQuotaEnabled] = useState(false);
+  const [dailyTokens, setDailyTokens] = useState('0');
+  const [monthlyTokens, setMonthlyTokens] = useState('0');
+
+  useEffect(() => {
+    const settings = data?.settings;
+    if (!settings) return;
+    setRestoreSession(settings.restoreSession !== false);
+    setQuotaEnabled(Boolean(settings.usageQuotaEnabled));
+    setDailyTokens(String(settings.usageDailyTokens ?? 0));
+    setMonthlyTokens(String(settings.usageMonthlyTokens ?? 0));
+  }, [data?.settings]);
 
   useEffect(() => {
     if (!connectors.data) return;
@@ -388,6 +403,63 @@ export function SettingsPage() {
               >
                 {t('settings.syncConnectors')}
               </Button>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 className="text-[13px] font-semibold text-ink">{t('settings.usage')}</h2>
+            <p className="mt-1.5 text-[11px] text-faint">{t('settings.usageHint')}</p>
+            <div className="mt-3 grid grid-cols-[160px_1fr] items-center gap-x-3 gap-y-2 text-[11.5px]">
+              <span className="text-muted">{t('settings.restoreSession')}</span>
+              <label className="flex items-center gap-1.5 text-[11px] text-muted">
+                <input
+                  type="checkbox"
+                  checked={restoreSession}
+                  onChange={(event) => {
+                    setRestoreSession(event.target.checked);
+                    saveSettings.mutate({ restoreSession: event.target.checked });
+                  }}
+                />
+                {t('settings.restoreSessionHint')}
+              </label>
+              <span className="text-muted">{t('settings.quotaEnabled')}</span>
+              <label className="flex items-center gap-1.5 text-[11px] text-muted">
+                <input
+                  type="checkbox"
+                  checked={quotaEnabled}
+                  onChange={(event) => {
+                    setQuotaEnabled(event.target.checked);
+                    saveSettings.mutate({ usageQuotaEnabled: event.target.checked });
+                  }}
+                />
+                {t('settings.quotaEnabledHint')}
+              </label>
+              <span className="text-muted">{t('settings.dailyTokens')}</span>
+              <Input
+                type="number"
+                min={0}
+                value={dailyTokens}
+                onChange={(event) => setDailyTokens(event.target.value)}
+                onBlur={() => saveSettings.mutate({ usageDailyTokens: Math.max(0, Number(dailyTokens) || 0) })}
+                className="h-7 w-[160px] text-[11px]"
+              />
+              <span className="text-muted">{t('settings.monthlyTokens')}</span>
+              <Input
+                type="number"
+                min={0}
+                value={monthlyTokens}
+                onChange={(event) => setMonthlyTokens(event.target.value)}
+                onBlur={() => saveSettings.mutate({ usageMonthlyTokens: Math.max(0, Number(monthlyTokens) || 0) })}
+                className="h-7 w-[160px] text-[11px]"
+              />
+              <span className="text-muted">{t('settings.todayUsage')}</span>
+              <span className={cn('text-[11.5px]', usage.data?.blocked ? 'text-danger' : 'text-ink')}>
+                {usage.data?.today.tokens ?? 0} tokens · {usage.data?.today.runs ?? 0} runs
+              </span>
+              <span className="text-muted">{t('settings.monthUsage')}</span>
+              <span className={cn('text-[11.5px]', usage.data?.blocked ? 'text-danger' : 'text-ink')}>
+                {usage.data?.month.tokens ?? 0} tokens · {usage.data?.month.runs ?? 0} runs
+              </span>
             </div>
           </section>
 
