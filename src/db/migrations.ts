@@ -255,4 +255,22 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE tasks ADD COLUMN race_group TEXT;
   ALTER TABLE tasks ADD COLUMN race_label TEXT;
   `,
+  `
+  CREATE TABLE IF NOT EXISTS project_repos (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    machine_id TEXT NOT NULL,
+    repo_path TEXT NOT NULL,
+    remote_url TEXT,
+    base_branch TEXT NOT NULL DEFAULT 'main',
+    is_primary INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  INSERT INTO project_repos (id, project_id, name, machine_id, repo_path, remote_url, base_branch, is_primary, created_at)
+  SELECT 'repo_' || id, id, name, machine_id, repo_path, remote_url, base_branch, 1, created_at FROM projects
+  WHERE NOT EXISTS (SELECT 1 FROM project_repos WHERE project_id = projects.id AND is_primary = 1);
+  ALTER TABLE tasks ADD COLUMN repo_id TEXT;
+  UPDATE tasks SET repo_id = (SELECT id FROM project_repos WHERE project_id = tasks.project_id AND is_primary = 1) WHERE repo_id IS NULL;
+  `,
 ];

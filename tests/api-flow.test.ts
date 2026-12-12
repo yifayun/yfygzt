@@ -1,10 +1,12 @@
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startServer, type RunningServer } from '../src/server/index';
+import { resolveLocalGit } from '../src/host/local';
 
 let server: RunningServer;
 let base: string;
@@ -206,6 +208,46 @@ describe('API integration', () => {
       failed = true;
     }
     expect(failed).toBe(true);
+  }, 120_000);
+
+  it('runs and merges a task against a secondary repository', async () => {
+    const git = await resolveLocalGit();
+    expect(git).toBeTruthy();
+    const repoPath = path.join(dataDir, 'secondary-repo');
+    fs.mkdirSync(repoPath, { recursive: true });
+    const run = (...args: string[]) => execFileSync(git!, args, { cwd: repoPath, stdio: 'pipe' });
+    run('init', '-b', 'main');
+    fs.writeFileSync(path.join(repoPath, 'README.md'), 'secondary base');
+    run('add', '-A');
+    run('-c', 'user.name=Test', '-c', 'user.email=test@yfy.local', 'commit', '-m', 'base');
+
+    const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+    const project = bootstrap.projects[0]!;
+    const secondary = await api<{ id: string; isPrimary: boolean }>('POST', `/api/projects/${project.id}/repos`, {
+      name: 'secondary',
+      repoPath,
+      baseBranch: 'main',
+    });
+    expect(secondary.isPrimary).toBe(false);
+    const task = await api<{ id: string }>('POST', '/api/tasks', {
+      projectId: project.id,
+      title: 'secondary repo task',
+      spec: 'README 增加说明',
+      repoId: secondary.id,
+    });
+    await api('POST', `/api/tasks/${task.id}/start`, {
+      mode: 'plan',
+      route: { executor: 'mock', runtime: 'mock', tier: 'standard', thinking: 'medium', model: null, signals: [] },
+    });
+    await waitForPhase(task.id, ['confirm']);
+    await api('POST', `/api/tasks/${task.id}/confirm`, {});
+    await waitForPhase(task.id, ['review']);
+    const detail = await api<{ changes: unknown[] }>('GET', `/api/tasks/${task.id}`);
+    expect(detail.changes.length).toBeGreaterThan(0);
+    await api('POST', `/api/tasks/${task.id}/done`, { merge: true });
+    await waitForPhase(task.id, ['done']);
+    const log = execFileSync(git!, ['log', '--oneline'], { cwd: repoPath, stdio: 'pipe' }).toString();
+    expect(log).toContain('Merge branch');
   }, 120_000);
 
   it('races agents and closes the losing attempts', async () => {

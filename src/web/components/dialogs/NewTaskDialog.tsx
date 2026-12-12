@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Hash, Plus, Sparkles } from 'lucide-react';
 import type { Task } from '../../../shared/types';
-import { useBootstrap, useCreateTask, useTasks } from '../../lib/hooks';
+import { useBootstrap, useCreateTask, useProjectRepos, useTasks } from '../../lib/hooks';
 import { useAppStore } from '../../store/app';
 import { useT } from '../../i18n';
 import { startDialogTarget } from '../../lib/dialog-bus';
@@ -21,6 +21,8 @@ export function NewTaskDialog() {
   const [spec, setSpec] = useState('');
   const [agentId, setAgentId] = useState('');
   const [tagIds, setTagIds] = useState<string[]>([]);
+  const [repoId, setRepoId] = useState('');
+  const repos = useProjectRepos(projectId || null);
 
   const projects = bootstrap.data?.projects ?? [];
   const agents = bootstrap.data?.agents ?? [];
@@ -32,7 +34,16 @@ export function NewTaskDialog() {
     setTagIds([]);
     setAgentId('');
     setProjectId(composeProjectId ?? projects[0]?.id ?? '');
+    setRepoId('');
   }, [composeOpen, composeProjectId, projects]);
+
+  useEffect(() => {
+    const list = repos.data?.repos ?? [];
+    if (!list.length) return;
+    if (!repoId || !list.some((item) => item.id === repoId)) {
+      setRepoId((list.find((item) => item.isPrimary) ?? list[0]).id);
+    }
+  }, [repos.data, repoId]);
 
   const tags = bootstrap.data?.tags ?? [];
   const projectTags = tags.filter((tag) => tag.projectId === projectId);
@@ -45,7 +56,7 @@ export function NewTaskDialog() {
     }
     if (!title.trim()) return;
     createTask.mutate(
-      { projectId, title: title.trim(), spec, agentId: agentId || null, tagIds },
+      { projectId, title: title.trim(), spec, agentId: agentId || null, tagIds, repoId: repoId || null },
       {
         onSuccess: (task: Task) => {
           closeCompose();
@@ -73,7 +84,7 @@ export function NewTaskDialog() {
             <div className="flex items-center gap-2 text-[11px] text-faint">
               <Hash className="h-3 w-3" />
               {t('newTask.project')}
-              <Select className="h-7 w-[190px] text-[11.5px]" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+              <Select className="h-7 w-[190px] text-[11.5px]" value={projectId} onChange={(event) => { setProjectId(event.target.value); setRepoId(''); }}>
                 {!projects.length ? <option value="">{t('newTask.needProject')}</option> : null}
                 {projects.map((project) => (
                   <option key={project.id} value={project.id}>
@@ -81,6 +92,15 @@ export function NewTaskDialog() {
                   </option>
                 ))}
               </Select>
+              {(repos.data?.repos?.length ?? 0) > 1 ? (
+                <Select className="h-7 w-[150px] text-[11.5px]" value={repoId} onChange={(event) => setRepoId(event.target.value)}>
+                  {(repos.data?.repos ?? []).map((repo) => (
+                    <option key={repo.id} value={repo.id}>
+                      {repo.name}
+                    </option>
+                  ))}
+                </Select>
+              ) : null}
             </div>
             <div className="flex items-center gap-2">
               <Button variant="ghost" size="sm" onClick={() => submit(false)} disabled={createTask.isPending || !projects.length}>

@@ -116,6 +116,14 @@ export class Orchestrator {
     return updated;
   }
 
+  private repoConfig(task: Task, project: Project): { repoPath: string; baseBranch: string; remoteUrl: string | null } {
+    const repos = this.deps.repo.listProjectRepos(project.id);
+    const chosen = repos.find((item) => item.id === task.repoId) ?? repos.find((item) => item.isPrimary);
+    return chosen
+      ? { repoPath: chosen.repoPath, baseBranch: chosen.baseBranch, remoteUrl: chosen.remoteUrl }
+      : { repoPath: project.repoPath, baseBranch: project.baseBranch, remoteUrl: project.remoteUrl };
+  }
+
   private async worktreeContext(taskId: string): Promise<{ host: Awaited<ReturnType<HostRegistry['get']>>; worktree: string; run: Run }> {
     const task = this.requireTask(taskId);
     const project = this.requireProject(task.projectId);
@@ -207,10 +215,11 @@ export class Orchestrator {
   async taskRemoteUrl(taskId: string): Promise<string | null> {
     const task = this.requireTask(taskId);
     const project = this.requireProject(task.projectId);
-    if (project.remoteUrl) return project.remoteUrl;
+    const config = this.repoConfig(task, project);
+    if (config.remoteUrl) return config.remoteUrl;
     const machine = this.requireMachine(task.machineId ?? project.machineId);
     const host = await this.deps.hosts.get(machine.id);
-    const result = await host.exec(['git', '-C', project.repoPath, 'remote', 'get-url', 'origin'], { timeoutMs: 30_000 });
+    const result = await host.exec(['git', '-C', config.repoPath, 'remote', 'get-url', 'origin'], { timeoutMs: 30_000 });
     return result.code === 0 ? result.stdout.trim() || null : null;
   }
 
@@ -233,7 +242,7 @@ export class Orchestrator {
         timeoutMs: 300_000,
       });
     } else {
-      result = await host.exec(['git', '-C', project.repoPath, 'push', 'origin', `${branch}:${branch}`], { timeoutMs: 300_000 });
+      result = await host.exec(['git', '-C', this.repoConfig(task, project).repoPath, 'push', 'origin', `${branch}:${branch}`], { timeoutMs: 300_000 });
     }
     if (result.code !== 0) {
       throw new HostError('推送分支失败', (result.stderr || result.stdout).trim().slice(0, 800));
@@ -508,6 +517,7 @@ export class Orchestrator {
     const repo = this.deps.repo;
     const project = this.requireProject(task.projectId);
     const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const repoConfig = this.repoConfig(task, project);
     const agent = this.resolveAgent(task.agentId);
     const route = task.route ?? (await this.routeService.route(task, project, machine, { agentId: agent?.id ?? null }));
     const controller = new AbortController();
@@ -550,25 +560,25 @@ export class Orchestrator {
     try {
       if (useLocalCli) {
         host = await this.deps.hosts.get(localMachine!.id);
-        const clone = await ensureLocalClone(host, project, machine, this.deps.dataDir);
+        const clone = await ensureLocalClone(host, { ...project, slug: `${project.slug}-${task.repoId ?? 'primary'}`, repoPath: repoConfig.repoPath, remoteUrl: repoConfig.remoteUrl }, machine, this.deps.dataDir);
         clonePath = clone.clonePath;
         gitEnv = clone.env;
-        const baseRef = `origin/${project.baseBranch}`;
+        const baseRef = `origin/${repoConfig.baseBranch}`;
         baseSha = await currentSha(host, clonePath, baseRef);
         if (!(await host.exists(worktree))) {
           emit('log', { text: `创建本机 worktree ${worktree}` });
           await addWorktree(host, clonePath, worktree, branch, baseRef);
         }
-        emit('log', { text: `本机 CLI 模式：操作远端仓库 ${project.repoPath}` });
+        emit('log', { text: `本机 CLI 模式：操作远端仓库 ${repoConfig.repoPath}` });
       } else {
         host = await this.deps.hosts.get(machine.id);
-        if (!(await isRepo(host, project.repoPath))) {
-          throw new EngineError('项目仓库不可用', `在 ${machine.name} 上找不到 git 仓库：${project.repoPath}`);
+        if (!(await isRepo(host, repoConfig.repoPath))) {
+          throw new EngineError('项目仓库不可用', `在 ${machine.name} 上找不到 git 仓库：${repoConfig.repoPath}`);
         }
-        baseSha = await currentSha(host, project.repoPath, project.baseBranch);
+        baseSha = await currentSha(host, repoConfig.repoPath, repoConfig.baseBranch);
         if (!(await host.exists(worktree))) {
           emit('log', { text: `创建 worktree ${worktree}` });
-          await addWorktree(host, project.repoPath, worktree, branch, project.baseBranch);
+          await addWorktree(host, repoConfig.repoPath, worktree, branch, repoConfig.baseBranch);
         }
       }
       repo.updateRun(run.id, { baseSha, branch, worktree });
@@ -619,7 +629,7 @@ export class Orchestrator {
       if (useLocalCli) {
         await pushBranch(host, worktree, branch, gitEnv);
       }
-      const meta: ChangesMeta = await diffMeta(host, useLocalCli ? clonePath : project.repoPath, baseSha, headSha);
+      const meta: ChangesMeta = await diffMeta(host, useLocalCli ? clonePath : repoConfig.repoPath, baseSha, headSha);
       const artifact = repo.addArtifact({
         taskId: task.id,
         runId: run.id,
@@ -681,6 +691,7 @@ export class Orchestrator {
     const repo = this.deps.repo;
     const project = this.requireProject(task.projectId);
     const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const repoConfig = this.repoConfig(task, project);
     const branch = this.branchFor(task);
     const run = repo.createRun({
       taskId: task.id,
@@ -696,7 +707,7 @@ export class Orchestrator {
     try {
       const host = await this.deps.hosts.get(machine.id);
       const result = await this.withProjectLock(`merge:${project.id}`, () =>
-        mergeBranch(host, project.repoPath, project.baseBranch, branch, project.mergeStrategy),
+        mergeBranch(host, repoConfig.repoPath, repoConfig.baseBranch, branch, project.mergeStrategy),
       );
       if (!result.ok) {
         repo.updateRun(run.id, { status: 'failed', endedAt: Date.now(), error: result.detail });
@@ -705,7 +716,7 @@ export class Orchestrator {
           const content = [
             '# 合并冲突',
             '',
-            `任务分支 \`${branch}\` 与基线 \`${project.baseBranch}\` 改了同一批文件，自动合并失败。`,
+            `任务分支 \`${branch}\` 与基线 \`${repoConfig.baseBranch}\` 改了同一批文件，自动合并失败。`,
             '',
             '## 冲突文件',
             '',
@@ -714,7 +725,7 @@ export class Orchestrator {
             '## 处理方式',
             '',
             `1. 在工作区解决：\`${this.worktreePath(machine, project, task)}\``,
-            '2. 在该目录执行 `git rebase ' + project.baseBranch + '`，解决冲突后 `git add -A && git rebase --continue`',
+            '2. 在该目录执行 `git rebase ' + repoConfig.baseBranch + '`，解决冲突后 `git add -A && git rebase --continue`',
             '3. 回到任务页点「完成并合并」重试',
             '',
             '> 两个 Agent 各自在独立 worktree 工作，构建阶段不会互相踩；冲突只发生在合并回基线时。合并已按项目串行执行，后合并的任务需要先对齐基线。',
@@ -736,8 +747,8 @@ export class Orchestrator {
       this.publishTask(done);
       const worktree = this.worktreePath(machine, project, task);
       if (project.deleteBranchOnDone) {
-        await removeWorktree(host, project.repoPath, worktree).catch(() => undefined);
-        await deleteBranch(host, project.repoPath, branch).catch(() => undefined);
+        await removeWorktree(host, repoConfig.repoPath, worktree).catch(() => undefined);
+        await deleteBranch(host, repoConfig.repoPath, branch).catch(() => undefined);
       }
       if (project.cliPlacement === 'local') {
         const localMachine = repo.listMachines().find((item) => item.kind === 'local');

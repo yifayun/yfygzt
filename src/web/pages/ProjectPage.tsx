@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, FolderGit2, Plus, Settings2, Trash2 } from 'lucide-react';
-import { useBootstrap, useDeleteProject, useRepoInfo, useTasks, useUpdateProject } from '../lib/hooks';
+import { useBootstrap, useDeleteProject, useRepoInfo, useTasks, useUpdateProject, useCreateProjectRepo, useDeleteProjectRepo, useProjectRepos } from '../lib/hooks';
 import { useT } from '../i18n';
 import { useAppStore } from '../store/app';
 import { Badge, Button, EmptyState, Field, Input, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger, cn } from '../components/ui';
@@ -27,6 +27,12 @@ export function ProjectPage() {
   const [mergeStrategy, setMergeStrategy] = useState<'merge' | 'squash'>('merge');
   const [deleteBranch, setDeleteBranch] = useState(true);
   const [cliPlacement, setCliPlacement] = useState<'remote' | 'local'>('remote');
+  const repos = useProjectRepos(project?.id ?? null);
+  const createRepo = useCreateProjectRepo();
+  const deleteRepo = useDeleteProjectRepo();
+  const [repoName, setRepoName] = useState('');
+  const [repoPath, setRepoPath] = useState('');
+  const [repoBase, setRepoBase] = useState('');
   const deleteProject = useDeleteProject();
 
   useEffect(() => {
@@ -175,6 +181,59 @@ export function ProjectPage() {
                     <option value="local">{t('project.cliLocal')}</option>
                   </Select>
                 </Field>
+
+                <Field label={t('project.repos')} hint={t('project.reposHint')}>
+                  <div className="space-y-1">
+                    {(repos.data?.repos ?? []).map((repo) => (
+                      <div key={repo.id} className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px]">
+                        <span className="min-w-0 flex-1 truncate text-ink">{repo.name}</span>
+                        <span className="max-w-[220px] truncate font-mono text-[10px] text-faint">{repo.repoPath}</span>
+                        <span className="shrink-0 text-[10px] text-faint">{repo.baseBranch}</span>
+                        {repo.isPrimary ? <span className="shrink-0 rounded bg-brand/10 px-1 text-[9.5px] text-brand">{t('project.primaryRepo')}</span> : (
+                          <button
+                            type="button"
+                            className="shrink-0 text-faint hover:text-danger"
+                            onClick={() =>
+                              deleteRepo.mutate(
+                                { projectId: project.id, repoId: repo.id },
+                                { onError: (error) => toast.error(error instanceof Error ? error.message : String(error)) },
+                              )
+                            }
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </Field>
+                <div className="grid grid-cols-[1fr_1.4fr_90px_auto] items-center gap-1.5">
+                  <Input value={repoName} onChange={(event) => setRepoName(event.target.value)} placeholder={t('project.repoName')} />
+                  <Input value={repoPath} onChange={(event) => setRepoPath(event.target.value)} placeholder={t('project.repoPath')} />
+                  <Input value={repoBase} onChange={(event) => setRepoBase(event.target.value)} placeholder={t('project.repoBase')} />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="shrink-0 whitespace-nowrap"
+                    disabled={!repoPath.trim() || createRepo.isPending}
+                    onClick={() =>
+                      createRepo.mutate(
+                        { projectId: project.id, name: repoName.trim() || repoPath.trim().split(/[\\/]/).pop() || 'repo', repoPath: repoPath.trim(), baseBranch: repoBase.trim() || 'main' },
+                        {
+                          onSuccess: () => {
+                            setRepoName('');
+                            setRepoPath('');
+                            setRepoBase('');
+                            toast.success(t('project.repoAdded'));
+                          },
+                          onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                        },
+                      )
+                    }
+                  >
+                    {t('project.addRepo')}
+                  </Button>
+                </div>
 
                 <div className="mt-4 rounded-lg border border-danger/25 bg-danger/[0.04] p-3">
                   <div className="text-[11.5px] text-danger">{t('project.deleteConfirm')}</div>

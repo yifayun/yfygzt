@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid';
 import type {
+  ProjectRepo,
   Agent,
   AppSettings,
   Artifact,
@@ -88,6 +89,7 @@ export interface TaskInput {
   tagIds?: string[];
   raceGroup?: string | null;
   raceLabel?: string | null;
+  repoId?: string | null;
 }
 
 export class Repo {
@@ -117,7 +119,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.6.4',
+      version: '0.6.5',
     };
     return { ...defaults, ...parseJson<Partial<AppSettings>>(raw, {}) };
   }
@@ -502,6 +504,15 @@ export class Repo {
         now(),
       ],
     );
+    this.createProjectRepo({
+      projectId: id,
+      name: input.name,
+      machineId: input.machineId,
+      repoPath: input.repoPath,
+      remoteUrl: input.remoteUrl ?? null,
+      baseBranch: input.baseBranch ?? 'main',
+      isPrimary: true,
+    });
     return this.getProject(id)!;
   }
 
@@ -521,6 +532,14 @@ export class Repo {
         id,
       ],
     );
+    const primary = this.listProjectRepos(id).find((item) => item.isPrimary);
+    if (primary) {
+      this.updateProjectRepo(primary.id, {
+        name: patch.name ?? current.name,
+        baseBranch: patch.baseBranch ?? current.baseBranch,
+        remoteUrl: patch.remoteUrl === undefined ? current.remoteUrl : patch.remoteUrl,
+      });
+    }
     return this.getProject(id)!;
   }
 
@@ -606,8 +625,8 @@ export class Repo {
     const owner = this.getOwner();
     const machineId = input.machineId ?? this.getProject(input.projectId)?.machineId ?? null;
     this.db.run(
-      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at, race_group, race_label)
-       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?)`,
+      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at, race_group, race_label, repo_id)
+       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?, ?)`,
       [
         id,
         input.projectId,
@@ -624,10 +643,49 @@ export class Repo {
         now(),
         input.raceGroup ?? null,
         input.raceLabel ?? null,
+        input.repoId ?? this.listProjectRepos(input.projectId).find((item) => item.isPrimary)?.id ?? null,
       ],
     );
     if (input.tagIds?.length) this.setTaskTags(id, input.tagIds);
     return this.getTask(id)!;
+  }
+
+  // ---------- project repos ----------
+
+  listProjectRepos(projectId: string): ProjectRepo[] {
+    return this.db
+      .all<Row>('SELECT * FROM project_repos WHERE project_id = ? ORDER BY is_primary DESC, created_at ASC', [projectId])
+      .map(mapProjectRepo);
+  }
+
+  createProjectRepo(input: { projectId: string; name: string; machineId: string; repoPath: string; remoteUrl?: string | null; baseBranch?: string; isPrimary?: boolean }): ProjectRepo {
+    const id = input.isPrimary ? `repo_${input.projectId}` : `repo_${nanoid(10)}`;
+    this.db.run(
+      'INSERT INTO project_repos (id, project_id, name, machine_id, repo_path, remote_url, base_branch, is_primary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, input.projectId, input.name, input.machineId, input.repoPath, input.remoteUrl ?? null, input.baseBranch ?? 'main', input.isPrimary ? 1 : 0, now()],
+    );
+    return this.listProjectRepos(input.projectId).find((item) => item.id === id)!;
+  }
+
+  updateProjectRepo(id: string, patch: Partial<Pick<ProjectRepo, 'name' | 'repoPath' | 'remoteUrl' | 'baseBranch'>>): ProjectRepo {
+    const row = this.db.get<Row>('SELECT * FROM project_repos WHERE id = ?', [id]);
+    if (!row) throw new Error('仓库不存在');
+    const current = mapProjectRepo(row);
+    this.db.run('UPDATE project_repos SET name = ?, repo_path = ?, remote_url = ?, base_branch = ? WHERE id = ?', [
+      patch.name ?? current.name,
+      patch.repoPath ?? current.repoPath,
+      patch.remoteUrl === undefined ? current.remoteUrl : patch.remoteUrl,
+      patch.baseBranch ?? current.baseBranch,
+      id,
+    ]);
+    return this.listProjectRepos(current.projectId).find((item) => item.id === id)!;
+  }
+
+  deleteProjectRepo(id: string): void {
+    const row = this.db.get<Row>('SELECT * FROM project_repos WHERE id = ?', [id]);
+    if (!row) return;
+    if (Number(row.is_primary) === 1) throw new Error('主仓库不能删除');
+    this.db.run('DELETE FROM project_repos WHERE id = ?', [id]);
   }
 
   updateTask(id: string, patch: Partial<Pick<Task, 'title' | 'spec' | 'phase' | 'gate' | 'reviewing' | 'agentId' | 'machineId' | 'route' | 'tokens' | 'gateSince' | 'archivedAt' | 'raceGroup' | 'raceLabel'>> & { lastError?: string | null; tagIds?: string[] }): Task {
@@ -712,6 +770,7 @@ export class Repo {
       archivedAt: row.archived_at == null ? null : Number(row.archived_at),
       raceGroup: (row.race_group as string | null) ?? null,
       raceLabel: (row.race_label as string | null) ?? null,
+      repoId: (row.repo_id as string | null) ?? null,
     };
   }
 
@@ -1058,6 +1117,20 @@ function mapMachine(row: Row): Machine {
     concurrency: Number(row.concurrency ?? 3),
     hasSecret: Boolean(row.secret_cipher || row.passphrase_cipher),
     fingerprint: (row.fingerprint as string | null) ?? null,
+    createdAt: Number(row.created_at),
+  };
+}
+
+function mapProjectRepo(row: Row): ProjectRepo {
+  return {
+    id: String(row.id),
+    projectId: String(row.project_id),
+    name: String(row.name),
+    machineId: String(row.machine_id),
+    repoPath: String(row.repo_path),
+    remoteUrl: (row.remote_url as string | null) ?? null,
+    baseBranch: String(row.base_branch ?? 'main'),
+    isPrimary: Boolean(row.is_primary),
     createdAt: Number(row.created_at),
   };
 }

@@ -120,7 +120,7 @@ function useInvalidate() {
 export function useCreateTask() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (body: { projectId: string; title: string; spec?: string; tagIds?: string[]; agentId?: string | null }) =>
+    mutationFn: (body: { projectId: string; title: string; spec?: string; tagIds?: string[]; agentId?: string | null; repoId?: string | null }) =>
       api.post<Task>('/api/tasks', body),
     onSuccess: () => invalidate(['tasks'], ['bootstrap']),
   });
@@ -744,5 +744,30 @@ export function useSyncGithubIssues() {
   return useMutation({
     mutationFn: () => api.post<{ created: number; skipped: number; error?: string; tasks: { id: string; title: string }[] }>('/api/github/issues/sync', {}),
     onSuccess: () => invalidate(['tasks'], ['bootstrap']),
+  });
+}
+
+export function useProjectRepos(projectId: string | null) {
+  return useQuery({
+    queryKey: ['project-repos', projectId],
+    queryFn: () => api.get<{ repos: { id: string; name: string; repoPath: string; baseBranch: string; isPrimary: boolean; remoteUrl: string | null }[] }>(`/api/projects/${projectId}/repos`),
+    enabled: Boolean(projectId),
+  });
+}
+
+export function useCreateProjectRepo() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ projectId, name, repoPath, baseBranch }: { projectId: string; name: string; repoPath: string; baseBranch: string }) =>
+      api.post(`/api/projects/${projectId}/repos`, { name, repoPath, baseBranch }),
+    onSuccess: (_data, variables) => invalidate(['project-repos', variables.projectId]),
+  });
+}
+
+export function useDeleteProjectRepo() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ projectId, repoId }: { projectId: string; repoId: string }) => api.del(`/api/projects/${projectId}/repos/${repoId}`),
+    onSuccess: (_data, variables) => invalidate(['project-repos', variables.projectId]),
   });
 }

@@ -489,3 +489,12 @@ resources.pak / *.dll / locales / …
 - 项目设置支持更新 remoteUrl（GitHub 导入依赖）
 - 测试：mock GitHub API 验证导入 1 条、二次同步去重、外部 webhook 建任务；全套 65 个通过
 - 截图：`docs/screenshots/github-issues-settings.png`
+
+
+## 47. 多仓库项目（0.6.5）
+
+- 迁移新增 `project_repos` 表并为历史项目回填主仓库；任务新增 `repoId`（默认主仓库）
+- 项目设置可添加/删除额外仓库（校验 git 仓库根目录）；新建任务可选择仓库
+- 编排器按任务仓库解析 repoPath/baseBranch/remoteUrl：worktree、diff、合并、推送、检查点、PR 均落到所选仓库
+- 实测：新增 repo2 → 用其创建任务 → mock 计划 baseSha 等于 repo2 HEAD → 构建/合并后 repo2 出现 Merge 提交，主仓库未变
+- 测试：api-flow 新增「secondary repository」全链路；全套 66 个通过

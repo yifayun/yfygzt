@@ -159,6 +159,18 @@ export interface Project {
   createdAt: number;
 }
 
+export interface ProjectRepo {
+  id: string;
+  projectId: string;
+  name: string;
+  machineId: string;
+  repoPath: string;
+  remoteUrl: string | null;
+  baseBranch: string;
+  isPrimary: boolean;
+  createdAt: number;
+}
+
 export interface Tag {
   id: string;
   projectId: string;
@@ -190,6 +202,7 @@ export interface Task {
   archivedAt: number | null;
   raceGroup?: string | null;
   raceLabel?: string | null;
+  repoId?: string | null;
 }
 
 export interface Run {

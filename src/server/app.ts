@@ -61,6 +61,7 @@ const taskSchema = z.object({
   agentId: z.string().nullish(),
   tagIds: z.array(z.string()).optional(),
   machineId: z.string().nullish(),
+  repoId: z.string().nullish(),
 });
 
 const projectSchema = z.object({
@@ -215,6 +216,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
       agentId: parsed.data.agentId ?? null,
       machineId: parsed.data.machineId ?? project.machineId,
       tagIds: parsed.data.tagIds ?? [],
+      repoId: parsed.data.repoId ?? null,
       createdBy: 'human',
       origin: 'ui',
     });
@@ -360,6 +362,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
           spec: base.spec,
           agentId: agentIds[index],
           machineId: base.machineId,
+          repoId: base.repoId ?? null,
           raceGroup: group,
           raceLabel: labels[index],
         }),
@@ -500,7 +503,8 @@ export function createApp(ctx: AppContext): FastifyInstance {
     if (!project) return reply.code(404).send({ error: '项目不存在' });
     try {
       const host = await hosts.get(project.machineId);
-      const patch = await diffPatch(host, project.repoPath, meta.baseSha, meta.headSha, query.file);
+      const taskRepo = repo.listProjectRepos(project.id).find((item) => item.id === task.repoId) ?? repo.listProjectRepos(project.id).find((item) => item.isPrimary);
+    const patch = await diffPatch(host, taskRepo?.repoPath ?? project.repoPath, meta.baseSha, meta.headSha, query.file);
       const limit = 400_000;
       return {
         patch: patch.length > limit ? patch.slice(0, limit) : patch,
@@ -524,7 +528,8 @@ export function createApp(ctx: AppContext): FastifyInstance {
     if (!ref) return reply.code(400).send({ error: '缺少 ref' });
     const project = repo.getProject(task.projectId)!;
     const host = await hosts.get(project.machineId);
-    return { ref, files: await listFilesAt(host, project.repoPath, ref) };
+    const taskRepo = repo.listProjectRepos(project.id).find((item) => item.id === task.repoId) ?? repo.listProjectRepos(project.id).find((item) => item.isPrimary);
+    return { ref, files: await listFilesAt(host, taskRepo?.repoPath ?? project.repoPath, ref) };
   });
 
   app.get('/api/tasks/:id/blob', async (request, reply) => {
@@ -538,7 +543,8 @@ export function createApp(ctx: AppContext): FastifyInstance {
     if (!ref || !query.path) return reply.code(400).send({ error: '缺少 ref 或 path' });
     const project = repo.getProject(task.projectId)!;
     const host = await hosts.get(project.machineId);
-    const content = await showFile(host, project.repoPath, ref, query.path);
+    const taskRepo = repo.listProjectRepos(project.id).find((item) => item.id === task.repoId) ?? repo.listProjectRepos(project.id).find((item) => item.isPrimary);
+    const content = await showFile(host, taskRepo?.repoPath ?? project.repoPath, ref, query.path);
     if (content.length > 300_000) return reply.code(413).send({ error: '文件过大，无法在面板中预览' });
     return { ref, path: query.path, content };
   });
@@ -777,6 +783,61 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const project = repo.getProject(id);
     if (!project) return reply.code(404).send({ error: '项目不存在' });
     return repo.updateProject(id, body);
+  });
+
+  app.get('/api/projects/:id/repos', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!repo.getProject(id)) return reply.code(404).send({ error: '项目不存在' });
+    return { repos: repo.listProjectRepos(id) };
+  });
+
+  app.post('/api/projects/:id/repos', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const project = repo.getProject(id);
+    if (!project) return reply.code(404).send({ error: '项目不存在' });
+    const body = (request.body ?? {}) as { name?: string; repoPath?: string; baseBranch?: string; remoteUrl?: string };
+    if (!body.repoPath?.trim()) return reply.code(400).send({ error: '仓库路径不能为空' });
+    try {
+      const host = await hosts.get(project.machineId);
+      if (!(await isRepo(host, body.repoPath.trim()))) {
+        return reply.code(400).send({ error: `不是 git 仓库根目录：${body.repoPath.trim()}` });
+      }
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+    return repo.createProjectRepo({
+      projectId: id,
+      name: body.name?.trim() || body.repoPath.trim().split(/[\\/]/).pop() || 'repo',
+      machineId: project.machineId,
+      repoPath: body.repoPath.trim(),
+      baseBranch: body.baseBranch?.trim() || project.baseBranch,
+      remoteUrl: body.remoteUrl?.trim() || null,
+    });
+  });
+
+  app.patch('/api/projects/:id/repos/:repoId', async (request, reply) => {
+    const { repoId } = request.params as { id: string; repoId: string };
+    const body = (request.body ?? {}) as { name?: string; repoPath?: string; baseBranch?: string; remoteUrl?: string | null };
+    try {
+      return repo.updateProjectRepo(repoId, {
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.repoPath !== undefined ? { repoPath: body.repoPath } : {}),
+        ...(body.baseBranch !== undefined ? { baseBranch: body.baseBranch } : {}),
+        ...(body.remoteUrl !== undefined ? { remoteUrl: body.remoteUrl } : {}),
+      });
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.delete('/api/projects/:id/repos/:repoId', async (request, reply) => {
+    const { repoId } = request.params as { id: string; repoId: string };
+    try {
+      repo.deleteProjectRepo(repoId);
+      return { ok: true };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   app.delete('/api/projects/:id', async (request, reply) => {
