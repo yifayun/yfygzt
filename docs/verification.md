@@ -479,3 +479,13 @@ resources.pak / *.dll / locales / …
 - 实测：创建检查点 → 修改 README 制造脏改动 → 回滚后 head 等于检查点、脏改动消失；UI 弹窗创建成功
 - 测试：api-flow 扩展检查点创建/列表/回滚断言；全套 64 个通过
 - 截图：`docs/screenshots/checkpoints.png`
+
+
+## 46. GitHub Issue 导入与外部入口（0.6.4）
+
+- 新增 `syncGithubIssues`：按设置的项目 remote + GitHub Token 拉取 open issues（可标签过滤），按 `github:<issue_url>` 去重后建任务
+- 设置新增 Issue 配置：归属项目、标签过滤、自动同步开关（后台每 2 分钟轮询）、立即同步
+- 外部入口：`POST /api/hooks/external`（header `x-yfy-secret`，Secret 在 `/api/hooks/config` 配置），可从 Slack/Linear/自定义系统建任务；该路由豁免本地 API token
+- 项目设置支持更新 remoteUrl（GitHub 导入依赖）
+- 测试：mock GitHub API 验证导入 1 条、二次同步去重、外部 webhook 建任务；全套 65 个通过
+- 截图：`docs/screenshots/github-issues-settings.png`

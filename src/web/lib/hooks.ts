@@ -722,3 +722,27 @@ export function useRestoreCheckpoint() {
     onSuccess: (_data, variables) => invalidate(['checkpoints', variables.id], ['task', variables.id], ['diff']),
   });
 }
+
+export function useGithubIssueConfig() {
+  return useQuery({
+    queryKey: ['github-issue-config'],
+    queryFn: () => api.get<{ projectId: string; label: string; enabled: boolean; tokenConfigured: boolean }>('/api/github/issues/config'),
+  });
+}
+
+export function useSaveGithubIssueConfig() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (patch: { projectId?: string; label?: string; enabled?: boolean }) =>
+      api.put<{ projectId: string; label: string; enabled: boolean }>('/api/github/issues/config', patch),
+    onSuccess: () => invalidate(['github-issue-config']),
+  });
+}
+
+export function useSyncGithubIssues() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: () => api.post<{ created: number; skipped: number; error?: string; tasks: { id: string; title: string }[] }>('/api/github/issues/sync', {}),
+    onSuccess: () => invalidate(['tasks'], ['bootstrap']),
+  });
+}

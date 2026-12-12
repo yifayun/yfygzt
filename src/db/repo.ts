@@ -117,7 +117,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.6.3',
+      version: '0.6.4',
     };
     return { ...defaults, ...parseJson<Partial<AppSettings>>(raw, {}) };
   }
@@ -509,7 +509,7 @@ export class Repo {
     const current = this.getProject(id);
     if (!current) throw new Error('项目不存在');
     this.db.run(
-      'UPDATE projects SET name = ?, icon = ?, base_branch = ?, merge_strategy = ?, delete_branch_on_done = ?, cli_placement = ? WHERE id = ?',
+      'UPDATE projects SET name = ?, icon = ?, base_branch = ?, merge_strategy = ?, delete_branch_on_done = ?, cli_placement = ?, remote_url = ? WHERE id = ?',
       [
         patch.name ?? current.name,
         patch.icon ?? current.icon,
@@ -517,6 +517,7 @@ export class Repo {
         patch.mergeStrategy ?? current.mergeStrategy,
         (patch.deleteBranchOnDone ?? current.deleteBranchOnDone) ? 1 : 0,
         patch.cliPlacement ?? current.cliPlacement,
+        patch.remoteUrl === undefined ? current.remoteUrl : patch.remoteUrl,
         id,
       ],
     );
@@ -671,6 +672,11 @@ export class Repo {
     for (const tagId of tagIds) {
       this.db.run('INSERT INTO task_tags (task_id, tag_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [taskId, tagId]);
     }
+  }
+
+  findTaskByOrigin(origin: string): Task | null {
+    const row = this.db.get<Row>('SELECT * FROM tasks WHERE origin = ? LIMIT 1', [origin]);
+    return row ? this.mapTask(row) : null;
   }
 
   private mapTask(row: Row): Task {

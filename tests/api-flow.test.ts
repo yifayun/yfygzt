@@ -116,6 +116,57 @@ describe('API integration', () => {
     expect(kinds).toContain('merge:done');
   }, 120_000);
 
+  it('imports GitHub issues and accepts external webhook tasks', async () => {
+    const issueServer = http.createServer((request, response) => {
+      if ((request.url ?? '').includes('/issues')) {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify([
+            { number: 7, title: 'GitHub issue task', body: 'from issue', html_url: 'https://github.com/acme/demo/issues/7', labels: [] },
+          ]),
+        );
+        return;
+      }
+      response.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => issueServer.listen(0, '127.0.0.1', () => resolve()));
+    const port = (issueServer.address() as AddressInfo).port;
+    process.env.GITHUB_API_BASE = `http://127.0.0.1:${port}`;
+    try {
+      const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+      const project = bootstrap.projects[0]!;
+      await api('PATCH', `/api/projects/${project.id}`, { remoteUrl: 'https://github.com/acme/demo' });
+      await api('PUT', '/api/github/config', { token: 'ghp_issue_test_token' });
+      await api('PUT', '/api/github/issues/config', { projectId: project.id, label: '', enabled: false });
+
+      const synced = await api<{ created: number; skipped: number; error?: string }>('POST', '/api/github/issues/sync', {});
+      expect(synced.error).toBeUndefined();
+      expect(synced.created).toBe(1);
+      const tasks = await api<{ tasks: { id: string; origin: string }[] } | { id: string; origin: string }[]>('GET', '/api/tasks');
+      const list = Array.isArray(tasks) ? tasks : tasks.tasks;
+      const imported = list.find((item) => item.origin === 'github:https://github.com/acme/demo/issues/7');
+      expect(imported).toBeTruthy();
+
+      const again = await api<{ created: number; skipped: number }>('POST', '/api/github/issues/sync', {});
+      expect(again.created).toBe(0);
+      expect(again.skipped).toBeGreaterThanOrEqual(1);
+
+      await api('PUT', '/api/hooks/config', { secret: 'integration-secret' });
+      const hook = await fetch(`${base}/api/hooks/external`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-yfy-secret': 'integration-secret' },
+        body: JSON.stringify({ projectId: project.id, title: 'Task from webhook', spec: 'external' }),
+      });
+      expect(hook.ok).toBe(true);
+      const payload = (await hook.json()) as { ok: boolean; task?: { title: string } };
+      expect(payload.task?.title).toBe('Task from webhook');
+    } finally {
+      delete process.env.GITHUB_API_BASE;
+      await api('DELETE', '/api/github/config').catch(() => undefined);
+      issueServer.close();
+    }
+  }, 60_000);
+
   it('amends the build commit message and stores a github token', async () => {
     const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;
@@ -140,6 +191,7 @@ describe('API integration', () => {
     const restored = await api<{ ok: boolean; headSha: string }>('POST', `/api/tasks/${task.id}/checkpoints/${created.checkpoint.id}/restore`, {});
     expect(restored.headSha).toBe(created.checkpoint.sha);
 
+    await api('DELETE', '/api/github/config').catch(() => undefined);
     const initial = await api<{ configured: boolean }>('GET', '/api/github/config');
     expect(initial.configured).toBe(false);
     await api('PUT', '/api/github/config', { token: 'ghp_integration_test_token' });

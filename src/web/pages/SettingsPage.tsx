@@ -7,7 +7,10 @@ import {
   useDeleteConnection,
   useDeleteProvider,
   useGithubConfig,
+  useGithubIssueConfig,
   useMcpConfig,
+  useSaveGithubIssueConfig,
+  useSyncGithubIssues,
   useSaveGithubToken,
   useRotateMcp,
   useSaveSettings,
@@ -51,6 +54,14 @@ export function SettingsPage() {
   const github = useGithubConfig();
   const saveGithubToken = useSaveGithubToken();
   const [githubToken, setGithubToken] = useState('');
+  const issueConfig = useGithubIssueConfig();
+  const saveIssueConfig = useSaveGithubIssueConfig();
+  const syncIssues = useSyncGithubIssues();
+  const [issueLabel, setIssueLabel] = useState('');
+
+  useEffect(() => {
+    if (issueConfig.data) setIssueLabel(issueConfig.data.label);
+  }, [issueConfig.data]);
 
   useEffect(() => {
     void window.yfy?.licenseStatus?.().then(setLicense).catch(() => undefined);
@@ -214,6 +225,69 @@ export function SettingsPage() {
               >
                 {t('task.saveGithubToken')}
               </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="shrink-0 whitespace-nowrap"
+                disabled={!githubToken.trim() || saveGithubToken.isPending}
+                onClick={() =>
+                  saveGithubToken.mutate(githubToken.trim(), {
+                    onSuccess: () => {
+                      setGithubToken('');
+                      toast.success(t('task.githubConfigured'));
+                    },
+                    onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                  })
+                }
+              >
+                {t('task.saveGithubToken')}
+              </Button>
+            </div>
+            <div className="mt-3 border-t border-line pt-3">
+              <div className="text-[11px] text-faint">{t('task.githubIssuesHint')}</div>
+              <div className="mt-1.5 flex items-center gap-1.5">
+                <Select
+                  className="h-7 flex-1 text-[11px]"
+                  value={issueConfig.data?.projectId ?? ''}
+                  onChange={(event) => saveIssueConfig.mutate({ projectId: event.target.value })}
+                >
+                  <option value="">{t('task.githubIssueProject')}</option>
+                  {(data?.projects ?? []).map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  value={issueLabel}
+                  onChange={(event) => setIssueLabel(event.target.value)}
+                  onBlur={() => saveIssueConfig.mutate({ label: issueLabel.trim() })}
+                  placeholder={t('task.githubIssueLabel')}
+                  className="h-7 w-[120px] text-[11px]"
+                />
+                <label className="flex shrink-0 items-center gap-1 text-[11px] text-muted">
+                  <input
+                    type="checkbox"
+                    checked={issueConfig.data?.enabled ?? false}
+                    onChange={(event) => saveIssueConfig.mutate({ enabled: event.target.checked })}
+                  />
+                  {t('task.githubIssueEnabled')}
+                </label>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={syncIssues.isPending}
+                  onClick={() =>
+                    syncIssues.mutate(undefined, {
+                      onSuccess: (result) =>
+                        result.error ? toast.error(result.error) : toast.success(t('task.issuesSynced', { created: result.created, skipped: result.skipped })),
+                      onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                    })
+                  }
+                >
+                  {t('task.syncIssues')}
+                </Button>
+              </div>
             </div>
           </section>
 

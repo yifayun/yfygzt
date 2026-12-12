@@ -23,6 +23,7 @@ import { YUNAPI, findYunapiProvider } from '../shared/yunapi';
 import { seedDemo } from './seed';
 import { readSshSuggestions } from './ssh-suggestions';
 import { browseDirectories } from './browse';
+import { syncGithubIssues } from './github-issues';
 import { cliSummarize, compactTopic, llmSummary, taskJson, taskMarkdown, topicJson, topicMarkdown, type Summarizer } from './conversation';
 
 export interface AppContext {
@@ -106,6 +107,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
   app.addHook('onRequest', async (request, reply) => {
     if (!token) return;
     if (!request.url.startsWith('/api/')) return;
+    if (request.url.startsWith('/api/hooks/external')) return;
     const query = request.query as Record<string, unknown> | undefined;
     const provided = request.headers['x-yfy-token'] ?? (query ? query.token : undefined);
     if (provided !== token) {
@@ -822,6 +824,59 @@ export function createApp(ctx: AppContext): FastifyInstance {
   });
 
   // ---------------------------------------------------------------- providers
+
+  const issueConfig = () => ({
+    projectId: repo.getMeta('github_issue_project') ?? '',
+    label: repo.getMeta('github_issue_label') ?? '',
+    enabled: repo.getMeta('github_issue_enabled') === '1',
+    tokenConfigured: Boolean(repo.getMeta('github_token')),
+  });
+
+  app.get('/api/github/issues/config', async () => issueConfig());
+
+  app.put('/api/github/issues/config', async (request) => {
+    const body = (request.body ?? {}) as { projectId?: string; label?: string; enabled?: boolean };
+    if (body.projectId !== undefined) repo.setMeta('github_issue_project', String(body.projectId));
+    if (body.label !== undefined) repo.setMeta('github_issue_label', String(body.label));
+    if (body.enabled !== undefined) repo.setMeta('github_issue_enabled', body.enabled ? '1' : '0');
+    return issueConfig();
+  });
+
+  app.post('/api/github/issues/sync', async (request, reply) => {
+    try {
+      const result = await syncGithubIssues(repo, ctx.secrets);
+      for (const task of result.tasks) bus.publish({ type: 'task.update', taskId: task.id, payload: { githubIssue: true } });
+      return result;
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.get('/api/hooks/config', async () => ({ configured: Boolean(repo.getMeta('external_webhook_secret')) }));
+
+  app.put('/api/hooks/config', async (request, reply) => {
+    const body = (request.body ?? {}) as { secret?: string };
+    const secret = (body.secret ?? '').trim();
+    if (secret.length < 8) return reply.code(400).send({ error: 'Secret 至少 8 位' });
+    repo.setMeta('external_webhook_secret', secret);
+    return { configured: true };
+  });
+
+  app.post('/api/hooks/external', async (request, reply) => {
+    const expected = repo.getMeta('external_webhook_secret');
+    if (!expected) return reply.code(404).send({ error: '未配置外部入口' });
+    if (String(request.headers['x-yfy-secret'] ?? '') !== expected) return reply.code(401).send({ error: 'unauthorized' });
+    const body = (request.body ?? {}) as { projectId?: string; title?: string; spec?: string; origin?: string };
+    const projectId = body.projectId || repo.getMeta('github_issue_project') || repo.listProjects()[0]?.id;
+    const project = projectId ? repo.getProject(projectId) : null;
+    const title = (body.title ?? '').trim();
+    if (!project || !title) return reply.code(400).send({ error: 'projectId 与 title 必填' });
+    const origin = body.origin?.trim() || `webhook:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+    if (repo.findTaskByOrigin(origin)) return { ok: true, duplicate: true };
+    const task = repo.createTask({ projectId: project.id, title, spec: body.spec ?? '', origin, createdBy: 'mcp' });
+    bus.publish({ type: 'task.update', taskId: task.id, payload: { external: true } });
+    return { ok: true, task };
+  });
 
   app.get('/api/github/config', async () => ({ configured: Boolean(repo.getMeta('github_token')) }));
 
