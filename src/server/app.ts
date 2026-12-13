@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
@@ -115,6 +116,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
     if (!token) return;
     if (!request.url.startsWith('/api/')) return;
     if (request.url.startsWith('/api/hooks/external')) return;
+    if (request.url.startsWith('/api/oauth/') && request.url.includes('/callback')) return;
     const query = request.query as Record<string, unknown> | undefined;
     const provided = request.headers['x-yfy-token'] ?? (query ? query.token : undefined) ?? (query ? query.t : undefined);
     if (provided !== token) {
@@ -1272,6 +1274,150 @@ export function createApp(ctx: AppContext): FastifyInstance {
       return { ok: true, version: health.version ?? null };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  const OAUTH_PROVIDERS: Record<string, { name: string; authUrl: string; tokenUrl: string; scopes: string; style: 'body' | 'basic' }> = {
+    linear: { name: 'Linear', authUrl: 'https://linear.app/oauth/authorize', tokenUrl: 'https://api.linear.app/oauth/token', scopes: 'read,write', style: 'body' },
+    slack: { name: 'Slack', authUrl: 'https://slack.com/oauth/v2/authorize', tokenUrl: 'https://slack.com/api/oauth.v2.access', scopes: 'channels:history,channels:read,chat:write', style: 'body' },
+    notion: { name: 'Notion', authUrl: 'https://api.notion.com/v1/oauth/authorize', tokenUrl: 'https://api.notion.com/v1/oauth/token', scopes: '', style: 'basic' },
+    github: { name: 'GitHub', authUrl: 'https://github.com/login/oauth/authorize', tokenUrl: 'https://github.com/login/oauth/access_token', scopes: 'repo read:user', style: 'body' },
+  };
+  const oauthStates = new Map<string, { provider: string; redirectUri: string; createdAt: number }>();
+  const oauthConfig = (provider: string) => {
+    try {
+      return JSON.parse(repo.getMeta(`oauth_app_${provider}`) ?? '{}') as { clientId?: string; authUrl?: string; tokenUrl?: string; redirectBase?: string; scopes?: string };
+    } catch {
+      return {};
+    }
+  };
+
+  app.get('/api/oauth/providers', async () => {
+    const connections = repo.oauthConnections();
+    return {
+      providers: Object.entries(OAUTH_PROVIDERS).map(([id, definition]) => {
+        const config = oauthConfig(id);
+        const connection = connections.find((item) => item.provider === id);
+        return {
+          id,
+          name: definition.name,
+          scopes: config.scopes ?? definition.scopes,
+          configured: Boolean(config.clientId && repo.getMeta(`oauth_secret_${id}`)),
+          connected: Boolean(connection),
+          account: connection?.account ?? null,
+          expiresAt: connection?.expiresAt ?? null,
+          redirectBase: config.redirectBase ?? null,
+        };
+      }),
+    };
+  });
+
+  app.put('/api/oauth/providers/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!OAUTH_PROVIDERS[id]) return reply.code(404).send({ error: '不支持的 OAuth 提供方' });
+    const body = (request.body ?? {}) as { clientId?: string; clientSecret?: string; authUrl?: string; tokenUrl?: string; redirectBase?: string; scopes?: string };
+    const current = oauthConfig(id);
+    repo.setMeta(`oauth_app_${id}`, JSON.stringify({
+      clientId: body.clientId?.trim() || current.clientId,
+      authUrl: body.authUrl?.trim() || current.authUrl,
+      tokenUrl: body.tokenUrl?.trim() || current.tokenUrl,
+      redirectBase: body.redirectBase?.trim() || current.redirectBase,
+      scopes: body.scopes?.trim() || current.scopes,
+    }));
+    if (body.clientSecret?.trim()) repo.setMeta(`oauth_secret_${id}`, await ctx.secrets.encrypt(body.clientSecret.trim()));
+    return { ok: true };
+  });
+
+  app.get('/api/oauth/connections', async () => {
+    return {
+      connections: repo.oauthConnections().map((item) => ({
+        id: item.id,
+        provider: item.provider,
+        account: item.account,
+        expiresAt: item.expiresAt,
+        scopes: item.scopes,
+        updatedAt: item.updatedAt,
+      })),
+    };
+  });
+
+  app.delete('/api/oauth/connections/:provider', async (request) => {
+    repo.deleteOAuthConnection((request.params as { provider: string }).provider);
+    return { ok: true };
+  });
+
+  app.get('/api/oauth/:provider/start', async (request, reply) => {
+    const { provider } = request.params as { provider: string };
+    const definition = OAUTH_PROVIDERS[provider];
+    if (!definition) return reply.code(404).send({ error: '不支持的 OAuth 提供方' });
+    const config = oauthConfig(provider);
+    if (!config.clientId) return reply.code(409).send({ error: '请先配置 Client ID' });
+    const state = crypto.randomBytes(18).toString('hex');
+    const host = String(request.headers.host ?? '127.0.0.1:8787');
+    const redirectUri = `${config.redirectBase?.replace(/\/+$/, '') ?? `http://${host}`}/api/oauth/${provider}/callback`;
+    oauthStates.set(state, { provider, redirectUri, createdAt: Date.now() });
+    const authUrl = config.authUrl || definition.authUrl;
+    const params = new URLSearchParams({
+      client_id: config.clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      state,
+      ...(config.scopes || definition.scopes ? { scope: config.scopes || definition.scopes } : {}),
+    });
+    if (provider === 'notion') params.set('owner', 'user');
+    return { url: `${authUrl}?${params.toString()}` };
+  });
+
+  app.get('/api/oauth/:provider/callback', async (request, reply) => {
+    const { provider } = request.params as { provider: string };
+    const definition = OAUTH_PROVIDERS[provider];
+    const query = request.query as { code?: string; state?: string; error?: string };
+    const html = (title: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:system-ui;background:#0a0c0f;color:#e8ecf1;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}main{max-width:520px;padding:24px;border:1px solid #232a33;border-radius:16px;background:#11151a}h1{font-size:18px}p{color:#8a94a6;line-height:1.6}</style></head><body><main><h1>${title}</h1><p>${body}</p></main></body></html>`;
+    if (!definition) return reply.code(404).type('text/html').send(html('不支持的提供方', '请回到应用检查配置。'));
+    if (query.error) return reply.type('text/html').send(html('授权被取消', String(query.error)));
+    if (!query.code || !query.state) return reply.code(400).type('text/html').send(html('授权失败', '缺少 code 或 state。'));
+    const pending = oauthStates.get(query.state);
+    oauthStates.delete(query.state);
+    if (!pending || pending.provider !== provider || Date.now() - pending.createdAt > 10 * 60_000) {
+      return reply.code(400).type('text/html').send(html('授权失败', 'state 无效或已过期，请重新发起授权。'));
+    }
+    const config = oauthConfig(provider);
+    if (!config.clientId) return reply.code(409).type('text/html').send(html('未配置', '缺少 Client ID。'));
+    const secretCipher = repo.getMeta(`oauth_secret_${provider}`);
+    const clientSecret = secretCipher ? await ctx.secrets.decrypt(secretCipher) : '';
+    const tokenUrl = config.tokenUrl || definition.tokenUrl;
+    try {
+      const form = new URLSearchParams({ code: query.code, redirect_uri: pending.redirectUri, grant_type: 'authorization_code', client_id: config.clientId });
+      if (definition.style === 'body') {
+        if (clientSecret) form.set('client_secret', clientSecret);
+      }
+      const headers: Record<string, string> = { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' };
+      if (definition.style === 'basic') headers.authorization = `Basic ${Buffer.from(`${config.clientId}:${clientSecret}`).toString('base64')}`;
+      const response = await fetch(tokenUrl, { method: 'POST', headers, body: form.toString(), signal: AbortSignal.timeout(30_000) });
+      const raw = await response.text();
+      let payload: Record<string, unknown> = {};
+      try {
+        payload = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        payload = Object.fromEntries(new URLSearchParams(raw));
+      }
+      const accessToken = String(payload.access_token ?? '');
+      if (!response.ok || !accessToken) {
+        return reply.type('text/html').send(html('授权失败', String(payload.error_description ?? payload.error ?? `HTTP ${response.status}`)));
+      }
+      const refreshToken = payload.refresh_token ? String(payload.refresh_token) : null;
+      const expiresIn = Number(payload.expires_in ?? 0);
+      repo.saveOAuthConnection({
+        provider,
+        account: payload.team ? String((payload.team as { name?: string }).name ?? '') : null,
+        accessCipher: await ctx.secrets.encrypt(accessToken),
+        refreshCipher: refreshToken ? await ctx.secrets.encrypt(refreshToken) : null,
+        expiresAt: expiresIn ? Date.now() + expiresIn * 1000 : null,
+        scopes: payload.scope ? String(payload.scope) : null,
+      });
+      return reply.type('text/html').send(html('授权成功', '可以关闭此页面，回到易付云工作台继续。'));
+    } catch (error) {
+      return reply.type('text/html').send(html('授权失败', error instanceof Error ? error.message : String(error)));
     }
   });
 

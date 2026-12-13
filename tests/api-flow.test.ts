@@ -724,6 +724,45 @@ describe('API integration', () => {
     await api('DELETE', `/api/drive/${folder.id}?forever=1`, undefined);
   }, 60_000);
 
+  it('completes an OAuth connection and stores the token', async () => {
+    const oauthServer = http.createServer((request, response) => {
+      request.on('data', () => undefined);
+      request.on('end', () => {
+        if ((request.url ?? '').startsWith('/token')) {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ access_token: 'oauth-access-token', refresh_token: 'oauth-refresh-token', expires_in: 3600, scope: 'read,write' }));
+          return;
+        }
+        response.writeHead(404).end();
+      });
+    });
+    await new Promise<void>((resolve) => oauthServer.listen(0, '127.0.0.1', () => resolve()));
+    const oauthPort = (oauthServer.address() as AddressInfo).port;
+    try {
+      await api('PUT', '/api/oauth/providers/linear', {
+        clientId: 'client-id',
+        clientSecret: 'client-secret',
+        authUrl: `http://127.0.0.1:${oauthPort}/authorize`,
+        tokenUrl: `http://127.0.0.1:${oauthPort}/token`,
+        redirectBase: base,
+      });
+      const providers = await api<{ providers: { id: string; configured: boolean }[] }>('GET', '/api/oauth/providers');
+      expect(providers.providers.find((item) => item.id === 'linear')?.configured).toBe(true);
+      const started = await api<{ url: string }>('GET', '/api/oauth/linear/start');
+      const state = new URL(started.url).searchParams.get('state');
+      expect(state).toBeTruthy();
+      const callback = await fetch(`${base}/api/oauth/linear/callback?code=test-code&state=${state}`);
+      expect(callback.status).toBe(200);
+      expect(await callback.text()).toContain('授权成功');
+      const connections = await api<{ connections: { provider: string; account: string | null }[] }>('GET', '/api/oauth/connections');
+      expect(connections.connections.some((item) => item.provider === 'linear')).toBe(true);
+      await api('DELETE', '/api/oauth/connections/linear', undefined);
+      expect((await api<{ connections: unknown[] }>('GET', '/api/oauth/connections')).connections).toHaveLength(0);
+    } finally {
+      oauthServer.close();
+    }
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

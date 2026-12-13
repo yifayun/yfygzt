@@ -45,6 +45,7 @@ import { bridge } from '../lib/api';
 import { Badge, Button, CopyButton, Field, Input, Select, cn } from '../components/ui';
 import { RuntimeTemplates } from '../components/RuntimeTemplates';
 import { ProviderDialog } from '../components/dialogs/ProviderDialog';
+import { OAuthSettings } from '../components/OAuthSettings';
 import { YunapiPanel } from '../components/YunapiPanel';
 import { toast } from 'sonner';
 
@@ -385,6 +386,8 @@ export function SettingsPage() {
               </div>
             </div>
           </section>
+
+          <OAuthSettings />
 
           <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
             <h2 className="text-[13px] font-semibold text-ink">{t('settings.connectors')}</h2>

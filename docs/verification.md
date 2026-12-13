@@ -683,3 +683,13 @@ resources.pak / *.dll / locales / …
 - docx-preview 渲染 Word，SheetJS 渲染表格，mermaid 动态加载
 - 实测：drive 上传 flow.mmd 渲染 SVG、scores.xlsx 渲染表格
 - 截图：`docs/screenshots/drive-mermaid.png`、`drive-xlsx.png`
+
+
+## 67. OAuth 2.0 连接（0.9.8）
+
+- 通用 OAuth 框架：Linear / Slack / Notion / GitHub，可配置 Client ID/Secret、回调基地址、自定义 auth/token URL
+- `GET /api/oauth/:provider/start` 返回授权 URL；回调路由豁免本地 token，校验 state 后交换 token 并加密保存
+- 连接管理：列表/断开；Slack/Linear 连接器在未配置手填 Token 时自动使用 OAuth token
+- 设置「OAuth 连接」区块：配置、连接、断开
+- 测试：mock OAuth 服务完成 start→callback→连接保存→断开；全套 82 个测试通过
+- 截图：`docs/screenshots/oauth-settings.png`

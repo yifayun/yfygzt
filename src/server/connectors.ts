@@ -21,6 +21,13 @@ async function readSecret(repo: Repo, secrets: SecretCodec, key: string): Promis
   return cipher ? secrets.decrypt(cipher) : '';
 }
 
+async function oauthAccess(repo: Repo, secrets: SecretCodec, provider: string): Promise<string> {
+  const connection = repo.getOAuthConnection(provider);
+  if (!connection) return '';
+  if (connection.expiresAt && connection.expiresAt < Date.now()) return '';
+  return secrets.decrypt(connection.accessCipher).catch(() => '');
+}
+
 function slackBase(): string {
   return (process.env.SLACK_API_BASE ?? 'https://slack.com/api').replace(/\/+$/, '');
 }
@@ -61,7 +68,7 @@ export async function syncConnectors(repo: Repo, secrets: SecretCodec): Promise<
 
   // Slack: bot token + channel history
   try {
-    const token = await readSecret(repo, secrets, 'connector_slack_token');
+    const token = (await readSecret(repo, secrets, 'connector_slack_token')) || (await oauthAccess(repo, secrets, 'slack'));
     const channel = repo.getMeta('connector_slack_channel') ?? '';
     if (token && channel) {
       const response = await fetch(`${slackBase()}/conversations.history?channel=${encodeURIComponent(channel)}&limit=20`, {
@@ -91,7 +98,7 @@ export async function syncConnectors(repo: Repo, secrets: SecretCodec): Promise<
 
   // Linear: GraphQL issues
   try {
-    const key = await readSecret(repo, secrets, 'connector_linear_key');
+    const key = (await readSecret(repo, secrets, 'connector_linear_key')) || (await oauthAccess(repo, secrets, 'linear'));
     if (key) {
       const response = await fetch(linearBase(), {
         method: 'POST',

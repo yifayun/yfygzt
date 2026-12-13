@@ -1154,3 +1154,39 @@ export function useRenameDriveItem() {
     onSuccess: () => invalidate(['drive']),
   });
 }
+
+export interface OAuthProvider {
+  id: string;
+  name: string;
+  scopes: string;
+  configured: boolean;
+  connected: boolean;
+  account: string | null;
+  expiresAt: number | null;
+  redirectBase: string | null;
+}
+
+export function useOAuthProviders() {
+  return useQuery({ queryKey: ['oauth-providers'], queryFn: () => api.get<{ providers: OAuthProvider[] }>('/api/oauth/providers') });
+}
+
+export function useSaveOAuthProvider() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ provider, body }: { provider: string; body: { clientId?: string; clientSecret?: string; redirectBase?: string } }) =>
+      api.put(`/api/oauth/providers/${provider}`, body),
+    onSuccess: () => invalidate(['oauth-providers']),
+  });
+}
+
+export function useStartOAuth() {
+  return useMutation({ mutationFn: (provider: string) => api.get<{ url: string }>(`/api/oauth/${provider}/start`) });
+}
+
+export function useDisconnectOAuth() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (provider: string) => api.del(`/api/oauth/connections/${provider}`),
+    onSuccess: () => invalidate(['oauth-providers']),
+  });
+}

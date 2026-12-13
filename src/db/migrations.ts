@@ -365,4 +365,17 @@ export const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
+  `
+  CREATE TABLE IF NOT EXISTS oauth_connections (
+    id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    account TEXT,
+    access_cipher TEXT NOT NULL,
+    refresh_cipher TEXT,
+    expires_at INTEGER,
+    scopes TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  `,
 ];

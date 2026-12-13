@@ -127,7 +127,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.9.7',
+      version: '0.9.8',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -676,7 +676,46 @@ export class Repo {
     return this.getTask(id)!;
   }
 
-  // ---------- team drive ----------
+  // ---------- oauth connections ----------
+
+  oauthConnections(): { id: string; provider: string; account: string | null; accessCipher: string; refreshCipher: string | null; expiresAt: number | null; scopes: string | null; createdAt: number; updatedAt: number }[] {
+    return this.db.all<Row>('SELECT * FROM oauth_connections ORDER BY updated_at DESC').map((row) => ({
+      id: String(row.id),
+      provider: String(row.provider),
+      account: (row.account as string | null) ?? null,
+      accessCipher: String(row.access_cipher),
+      refreshCipher: (row.refresh_cipher as string | null) ?? null,
+      expiresAt: row.expires_at == null ? null : Number(row.expires_at),
+      scopes: (row.scopes as string | null) ?? null,
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+    }));
+  }
+
+  getOAuthConnection(provider: string) {
+    return this.oauthConnections().find((item) => item.provider === provider) ?? null;
+  }
+
+  saveOAuthConnection(input: { provider: string; account?: string | null; accessCipher: string; refreshCipher?: string | null; expiresAt?: number | null; scopes?: string | null }): void {
+    this.db.run('DELETE FROM oauth_connections WHERE provider = ?', [input.provider]);
+    this.db.run('INSERT INTO oauth_connections (id, provider, account, access_cipher, refresh_cipher, expires_at, scopes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+      `oauth_${nanoid(10)}`,
+      input.provider,
+      input.account ?? null,
+      input.accessCipher,
+      input.refreshCipher ?? null,
+      input.expiresAt ?? null,
+      input.scopes ?? null,
+      now(),
+      now(),
+    ]);
+  }
+
+  deleteOAuthConnection(provider: string): void {
+    this.db.run('DELETE FROM oauth_connections WHERE provider = ?', [provider]);
+  }
+
+  // ---------- team drive ----------  // ---------- team drive ----------
 
   driveItems(parentId: string | null, trashed = false): { id: string; parentId: string | null; name: string; kind: 'file' | 'folder'; mime: string | null; size: number; storagePath: string | null; trashed: boolean; createdAt: number; updatedAt: number }[] {
     const rows = trashed
