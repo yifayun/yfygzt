@@ -48,6 +48,7 @@ import { ProviderDialog } from '../components/dialogs/ProviderDialog';
 import { OAuthSettings } from '../components/OAuthSettings';
 import { BotSettings } from '../components/BotSettings';
 import { DaemonSettings } from '../components/DaemonSettings';
+import { SecretSettings } from '../components/SecretSettings';
 import { ConnectorDrawer } from '../components/ConnectorDrawer';
 import { YunapiPanel } from '../components/YunapiPanel';
 import { toast } from 'sonner';
@@ -128,6 +129,7 @@ export function SettingsPage() {
   const [scheduleTitle, setScheduleTitle] = useState('');
   const [scheduleSpec, setScheduleSpec] = useState('');
   const [scheduleInterval, setScheduleInterval] = useState('60');
+  const [scheduleDailyTime, setScheduleDailyTime] = useState('');
   const [scheduleMode, setScheduleMode] = useState<'plan' | 'run'>('plan');
   const [scheduleProject, setScheduleProject] = useState('');
 
@@ -391,6 +393,7 @@ export function SettingsPage() {
             </div>
           </section>
 
+          <SecretSettings />
           <DaemonSettings />
           <BotSettings />
           <OAuthSettings />
@@ -509,7 +512,7 @@ export function SettingsPage() {
                     aria-label={schedule.enabled ? 'enabled' : 'disabled'}
                   />
                   <span className="min-w-0 flex-1 truncate text-ink">{schedule.title}</span>
-                  <span className="text-faint">{schedule.intervalMinutes}min · {schedule.mode}</span>
+                  <span className="text-faint">{schedule.dailyTime ? `${schedule.dailyTime} 每日` : `${schedule.intervalMinutes}min`} · {schedule.mode}</span>
                   <span className="text-faint">{new Date(schedule.nextRunAt).toLocaleString()}</span>
                   <button type="button" className="text-faint hover:text-danger" onClick={() => deleteSchedule.mutate(schedule.id)}>
                     <Trash2 className="h-3 w-3" />
@@ -526,7 +529,8 @@ export function SettingsPage() {
               </Select>
               <Input value={scheduleTitle} onChange={(event) => setScheduleTitle(event.target.value)} placeholder={t('settings.automationTitle')} className="h-7 w-[160px] text-[11px]" />
               <Input value={scheduleSpec} onChange={(event) => setScheduleSpec(event.target.value)} placeholder={t('settings.automationSpec')} className="h-7 flex-1 text-[11px]" />
-              <Input value={scheduleInterval} onChange={(event) => setScheduleInterval(event.target.value)} className="h-7 w-[70px] text-[11px]" />
+              <Input type="time" value={scheduleDailyTime} onChange={(event) => setScheduleDailyTime(event.target.value)} className="h-7 w-[100px] text-[11px]" title={t('settings.dailyTime')} />
+              <Input value={scheduleInterval} onChange={(event) => setScheduleInterval(event.target.value)} className="h-7 w-[70px] text-[11px]" disabled={Boolean(scheduleDailyTime)} />
               <Select value={scheduleMode} onChange={(event) => setScheduleMode(event.target.value as 'plan' | 'run')} className="h-7 w-[90px] text-[11px]">
                 <option value="plan">plan</option>
                 <option value="run">run</option>
@@ -541,13 +545,14 @@ export function SettingsPage() {
                       projectId: scheduleProject,
                       title: scheduleTitle.trim(),
                       spec: scheduleSpec,
-                      intervalMinutes: Math.max(1, Number(scheduleInterval) || 60),
+                      ...(scheduleDailyTime ? { dailyTime: scheduleDailyTime } : { intervalMinutes: Math.max(1, Number(scheduleInterval) || 60) }),
                       mode: scheduleMode,
                     },
                     {
                       onSuccess: () => {
                         setScheduleTitle('');
                         setScheduleSpec('');
+                        setScheduleDailyTime('');
                         toast.success(t('settings.automationCreated'));
                       },
                       onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),

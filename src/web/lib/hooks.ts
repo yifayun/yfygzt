@@ -853,6 +853,7 @@ export interface ScheduleItem {
   agentId: string | null;
   mode: 'plan' | 'run';
   intervalMinutes: number;
+  dailyTime?: string | null;
   enabled: boolean;
   lastRunAt: number | null;
   nextRunAt: number;
@@ -866,7 +867,7 @@ export function useSchedules() {
 export function useCreateSchedule() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (body: { projectId: string; title: string; spec?: string; intervalMinutes: number; mode?: 'plan' | 'run' }) =>
+    mutationFn: (body: { projectId: string; title: string; spec?: string; intervalMinutes?: number; dailyTime?: string; mode?: 'plan' | 'run' }) =>
       api.post<ScheduleItem>('/api/schedules', body),
     onSuccess: () => invalidate(['schedules']),
   });
@@ -1330,4 +1331,27 @@ export function useComputerType() {
 
 export function useComputerKey() {
   return useMutation({ mutationFn: (body: { key: string }) => api.post<{ ok: boolean }>('/api/computer/key', body) });
+}
+
+export interface TeamSecretMeta {
+  key: string;
+  note: string | null;
+  updatedAt: number;
+}
+
+export function useSecrets() {
+  return useQuery({ queryKey: ['secrets'], queryFn: () => api.get<{ secrets: TeamSecretMeta[] }>('/api/secrets') });
+}
+
+export function useSaveSecret() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ key, value, note }: { key: string; value: string; note?: string }) => api.put(`/api/secrets/${encodeURIComponent(key)}`, { value, note }),
+    onSuccess: () => invalidate(['secrets']),
+  });
+}
+
+export function useDeleteSecret() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (key: string) => api.del(`/api/secrets/${encodeURIComponent(key)}`), onSuccess: () => invalidate(['secrets']) });
 }

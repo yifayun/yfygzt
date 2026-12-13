@@ -939,6 +939,33 @@ describe('API integration', () => {
     expect(screen.base64.length).toBeGreaterThan(1000);
   }, 60_000);
 
+  it('schedules automations at a wall-clock time', async () => {
+    const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+    const project = bootstrap.projects[0]!;
+    const schedule = await api<{ id: string; dailyTime?: string | null; nextRunAt: number }>('POST', '/api/schedules', {
+      projectId: project.id,
+      title: 'Daily review',
+      spec: 'review yesterday',
+      dailyTime: '09:30',
+      mode: 'plan',
+    });
+    expect(schedule.dailyTime).toBe('09:30');
+    const next = new Date(schedule.nextRunAt);
+    expect(next.getHours()).toBe(9);
+    expect(next.getMinutes()).toBe(30);
+    await api('DELETE', `/api/schedules/${schedule.id}`, undefined);
+  }, 30_000);
+
+  it('stores encrypted team secrets', async () => {
+    await api('PUT', '/api/secrets/DEPLOY_TOKEN', { value: 'super-secret', note: 'deploy' });
+    const listed = await api<{ secrets: { key: string; note: string | null; cipher?: string }[] }>('GET', '/api/secrets');
+    const secret = listed.secrets.find((item) => item.key === 'DEPLOY_TOKEN');
+    expect(secret?.note).toBe('deploy');
+    expect(secret?.cipher).toBeUndefined();
+    await api('DELETE', '/api/secrets/DEPLOY_TOKEN', undefined);
+    expect((await api<{ secrets: { key: string }[] }>('GET', '/api/secrets')).secrets.some((item) => item.key === 'DEPLOY_TOKEN')).toBe(false);
+  }, 30_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

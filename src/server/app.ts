@@ -1442,6 +1442,24 @@ export function createApp(ctx: AppContext): FastifyInstance {
     }
   });
 
+  app.get('/api/secrets', async () => ({
+    secrets: repo.teamSecrets().map((item) => ({ key: item.key, note: item.note, updatedAt: item.updatedAt })),
+  }));
+
+  app.put('/api/secrets/:key', async (request, reply) => {
+    const key = (request.params as { key: string }).key;
+    const body = (request.body ?? {}) as { value?: string; note?: string };
+    if (!/^[A-Za-z0-9_.-]{1,80}$/.test(key)) return reply.code(400).send({ error: 'Secret key 不合法' });
+    if (!body.value) return reply.code(400).send({ error: 'Secret 值不能为空' });
+    repo.saveTeamSecret(key, await ctx.secrets.encrypt(body.value), body.note ?? null);
+    return { ok: true };
+  });
+
+  app.delete('/api/secrets/:key', async (request) => {
+    repo.deleteTeamSecret((request.params as { key: string }).key);
+    return { ok: true };
+  });
+
   app.get('/api/daemons', async () => ({ workers: repo.daemonWorkers(), configured: Boolean(repo.getMeta('daemon_token_cipher')) }));
 
   app.post('/api/daemons/token', async () => {
@@ -1813,9 +1831,11 @@ export function createApp(ctx: AppContext): FastifyInstance {
   app.get('/api/schedules', async () => ({ schedules: repo.listSchedules() }));
 
   app.post('/api/schedules', async (request, reply) => {
-    const body = (request.body ?? {}) as { projectId?: string; title?: string; spec?: string; agentId?: string | null; mode?: 'plan' | 'run'; intervalMinutes?: number };
+    const body = (request.body ?? {}) as { projectId?: string; title?: string; spec?: string; agentId?: string | null; mode?: 'plan' | 'run'; intervalMinutes?: number; dailyTime?: string };
     if (!body.projectId || !body.title?.trim()) return reply.code(400).send({ error: '项目与标题不能为空' });
-    if (!body.intervalMinutes || body.intervalMinutes < 1) return reply.code(400).send({ error: '间隔至少 1 分钟' });
+    const dailyTime = body.dailyTime?.trim() ?? '';
+    if (dailyTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(dailyTime)) return reply.code(400).send({ error: '时间格式应为 HH:MM' });
+    if (!dailyTime && (!body.intervalMinutes || body.intervalMinutes < 1)) return reply.code(400).send({ error: '间隔至少 1 分钟，或设置每日时间' });
     const schedule = repo.createSchedule({
       projectId: body.projectId,
       title: body.title.trim(),
@@ -1823,6 +1843,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
       agentId: body.agentId ?? null,
       mode: body.mode === 'run' ? 'run' : 'plan',
       intervalMinutes: body.intervalMinutes,
+      dailyTime: dailyTime || null,
     });
     return schedule;
   });

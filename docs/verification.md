@@ -789,3 +789,11 @@ resources.pak / *.dll / locales / …
 - 仅 Windows 本机可用；截图不入库
 - 测试：截图接口返回有效尺寸与 base64
 - 安全提示：截图包含桌面内容，不要上传/分享含敏感信息的截图
+
+
+## 79. 墙钟定时与团队 Secret（0.10.10）
+
+- 自动化新增 `dailyTime`（HH:MM，本地时区），到点触发；nextRunAt 按每日时间计算
+- 设置自动化表单支持每日时间；运行列表显示「HH:MM 每日」
+- team_secrets 表 + `/api/secrets` 加密 CRUD，设置页「团队 Secret」
+- 测试：09:30 每日任务 nextRunAt 正确；Secret 保存/列表/删除；全套 91 个测试通过

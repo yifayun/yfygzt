@@ -396,4 +396,15 @@ export const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  `
+  ALTER TABLE task_automations ADD COLUMN daily_time TEXT;
+  `,
+  `
+  CREATE TABLE IF NOT EXISTS team_secrets (
+    key TEXT PRIMARY KEY,
+    cipher TEXT NOT NULL,
+    note TEXT,
+    updated_at INTEGER NOT NULL
+  );
+  `,
 ];

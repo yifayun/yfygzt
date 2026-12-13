@@ -199,6 +199,7 @@ export interface Schedule {
   agentId: string | null;
   mode: 'plan' | 'run';
   intervalMinutes: number;
+  dailyTime?: string | null;
   enabled: boolean;
   lastRunAt: number | null;
   nextRunAt: number;

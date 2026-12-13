@@ -131,7 +131,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.10.9',
+      version: '0.10.10',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -688,7 +688,28 @@ export class Repo {
     return this.getTask(id)!;
   }
 
-  // ---------- daemon workers ----------
+  // ---------- team secrets ----------
+
+  teamSecrets(): { key: string; cipher: string; note: string | null; updatedAt: number }[] {
+    return this.db.all<Row>('SELECT * FROM team_secrets ORDER BY key').map((row) => ({
+      key: String(row.key),
+      cipher: String(row.cipher),
+      note: (row.note as string | null) ?? null,
+      updatedAt: Number(row.updated_at),
+    }));
+  }
+
+  saveTeamSecret(key: string, cipher: string, note?: string | null): void {
+    this.db.run('INSERT INTO team_secrets (key, cipher, note, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET cipher = excluded.cipher, note = excluded.note, updated_at = excluded.updated_at', [
+      key, cipher, note ?? null, now(),
+    ]);
+  }
+
+  deleteTeamSecret(key: string): void {
+    this.db.run('DELETE FROM team_secrets WHERE key = ?', [key]);
+  }
+
+  // ---------- daemon workers ----------  // ---------- daemon workers ----------
 
   daemonWorkers(): { id: string; name: string; hostname: string; runtimes: Record<string, string>; concurrency: number; status: string; lastSeen: number; createdAt: number }[] {
     return this.db.all<Row>('SELECT * FROM daemon_workers ORDER BY last_seen DESC').map((row) => ({
@@ -956,28 +977,35 @@ export class Repo {
     return this.db.all<Row>('SELECT * FROM task_automations ORDER BY created_at DESC').map(mapSchedule);
   }
 
-  createSchedule(input: { projectId: string; title: string; spec?: string; agentId?: string | null; mode?: 'plan' | 'run'; intervalMinutes: number }): Schedule {
+  createSchedule(input: { projectId: string; title: string; spec?: string; agentId?: string | null; mode?: 'plan' | 'run'; intervalMinutes?: number; dailyTime?: string | null }): Schedule {
     const id = `sch_${nanoid(10)}`;
-    const interval = Math.max(1, Math.round(input.intervalMinutes));
+    const interval = Math.max(1, Math.round(input.intervalMinutes ?? 1440));
     const nowTs = now();
+    const nextRunAt = input.dailyTime ? nextDailyRun(input.dailyTime) : nowTs + interval * 60_000;
     this.db.run(
-      'INSERT INTO task_automations (id, project_id, title, spec, agent_id, mode, interval_minutes, enabled, last_run_at, next_run_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)',
-      [id, input.projectId, input.title, input.spec ?? '', input.agentId ?? null, input.mode ?? 'plan', interval, nowTs + interval * 60_000, nowTs],
+      'INSERT INTO task_automations (id, project_id, title, spec, agent_id, mode, interval_minutes, daily_time, enabled, last_run_at, next_run_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)',
+      [id, input.projectId, input.title, input.spec ?? '', input.agentId ?? null, input.mode ?? 'plan', interval, input.dailyTime ?? null, nextRunAt, nowTs],
     );
     return this.listSchedules().find((item) => item.id === id)!;
   }
 
-  updateSchedule(id: string, patch: Partial<Pick<Schedule, 'title' | 'spec' | 'agentId' | 'mode' | 'intervalMinutes' | 'enabled'>>): Schedule {
+  updateSchedule(id: string, patch: Partial<Pick<Schedule, 'title' | 'spec' | 'agentId' | 'mode' | 'intervalMinutes' | 'dailyTime' | 'enabled'>>): Schedule {
     const current = this.listSchedules().find((item) => item.id === id);
     if (!current) throw new Error('自动化任务不存在');
     const interval = patch.intervalMinutes === undefined ? current.intervalMinutes : Math.max(1, Math.round(patch.intervalMinutes));
-    const nextRunAt = patch.intervalMinutes === undefined ? current.nextRunAt : now() + interval * 60_000;
-    this.db.run('UPDATE task_automations SET title = ?, spec = ?, agent_id = ?, mode = ?, interval_minutes = ?, enabled = ?, next_run_at = ? WHERE id = ?', [
+    const dailyTime = patch.dailyTime === undefined ? current.dailyTime : patch.dailyTime;
+    const nextRunAt = dailyTime
+      ? nextDailyRun(dailyTime)
+      : patch.intervalMinutes === undefined && patch.dailyTime === undefined
+        ? current.nextRunAt
+        : now() + interval * 60_000;
+    this.db.run('UPDATE task_automations SET title = ?, spec = ?, agent_id = ?, mode = ?, interval_minutes = ?, daily_time = ?, enabled = ?, next_run_at = ? WHERE id = ?', [
       patch.title ?? current.title,
       patch.spec ?? current.spec,
       patch.agentId === undefined ? current.agentId : patch.agentId,
       patch.mode ?? current.mode,
       interval,
+      dailyTime ?? null,
       (patch.enabled ?? current.enabled) ? 1 : 0,
       nextRunAt,
       id,
@@ -998,7 +1026,7 @@ export class Repo {
   markScheduleRun(id: string, lastRunAt: number): Schedule {
     const current = this.listSchedules().find((item) => item.id === id);
     if (!current) throw new Error('自动化任务不存在');
-    this.db.run('UPDATE task_automations SET last_run_at = ?, next_run_at = ? WHERE id = ?', [lastRunAt, lastRunAt + current.intervalMinutes * 60_000, id]);
+    this.db.run('UPDATE task_automations SET last_run_at = ?, next_run_at = ? WHERE id = ?', [lastRunAt, current.dailyTime ? nextDailyRun(current.dailyTime, lastRunAt + 1000) : lastRunAt + current.intervalMinutes * 60_000, id]);
     return this.listSchedules().find((item) => item.id === id)!;
   }
 
@@ -1512,6 +1540,14 @@ function mapSkill(row: Row): Skill {
   };
 }
 
+function nextDailyRun(dailyTime: string, from = Date.now()): number {
+  const [hours, minutes] = dailyTime.split(':').map((value) => Number(value));
+  const date = new Date(from);
+  date.setHours(Number.isFinite(hours) ? hours! : 9, Number.isFinite(minutes) ? minutes! : 0, 0, 0);
+  if (date.getTime() <= from) date.setDate(date.getDate() + 1);
+  return date.getTime();
+}
+
 function mapSchedule(row: Row): Schedule {
   return {
     id: String(row.id),
@@ -1521,6 +1557,7 @@ function mapSchedule(row: Row): Schedule {
     agentId: (row.agent_id as string | null) ?? null,
     mode: (row.mode as 'plan' | 'run') ?? 'plan',
     intervalMinutes: Number(row.interval_minutes ?? 60),
+    dailyTime: (row.daily_time as string | null) ?? null,
     enabled: Boolean(row.enabled),
     lastRunAt: row.last_run_at === null || row.last_run_at === undefined ? null : Number(row.last_run_at),
     nextRunAt: Number(row.next_run_at ?? 0),
