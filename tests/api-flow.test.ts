@@ -775,6 +775,23 @@ describe('API integration', () => {
     expect(failed.runs.every((run) => run.status === 'failed')).toBe(true);
   }, 30_000);
 
+  it('blocks starts when an agent quota is exhausted', async () => {
+    const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string }[] }>('GET', '/api/bootstrap');
+    const project = bootstrap.projects[0]!;
+    const agentId = bootstrap.agents[0]!.id;
+    await api('PATCH', `/api/agents/${agentId}`, { quotaRemaining: 0, quotaResetAt: Date.now() + 3600_000, quotaNote: 'test quota' });
+    const task = await api<{ id: string }>('POST', '/api/tasks', { projectId: project.id, title: 'quota bound task', spec: 'README', agentId });
+    let blocked = false;
+    try {
+      await api('POST', `/api/tasks/${task.id}/start`, { mode: 'plan' });
+    } catch {
+      blocked = true;
+    }
+    expect(blocked).toBe(true);
+    await api('PATCH', `/api/agents/${agentId}`, { quotaRemaining: null, quotaResetAt: null, quotaNote: null });
+    await api('DELETE', `/api/tasks/${task.id}`, undefined).catch(() => undefined);
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

@@ -378,4 +378,10 @@ export const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
+  `
+  ALTER TABLE agents ADD COLUMN quota_remaining INTEGER;
+  ALTER TABLE agents ADD COLUMN quota_reset_at INTEGER;
+  ALTER TABLE agents ADD COLUMN quota_note TEXT;
+  ALTER TABLE agents ADD COLUMN account_label TEXT;
+  `,
 ];

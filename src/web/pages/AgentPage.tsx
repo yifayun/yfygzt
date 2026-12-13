@@ -27,10 +27,22 @@ export function AgentPage() {
   const agentMemory = useAgentMemory(id ?? '');
   const saveAgentMemory = useSaveAgentMemory();
   const [summaryDraft, setSummaryDraft] = useState('');
+  const [accountLabel, setAccountLabel] = useState('');
+  const [quotaRemaining, setQuotaRemaining] = useState('');
+  const [quotaResetAt, setQuotaResetAt] = useState('');
+  const [quotaNote, setQuotaNote] = useState('');
 
   useEffect(() => {
     if (agentMemory.data) setSummaryDraft(agentMemory.data.content);
   }, [agentMemory.data]);
+
+  useEffect(() => {
+    if (!agent) return;
+    setAccountLabel(agent.accountLabel ?? '');
+    setQuotaRemaining(agent.quotaRemaining == null ? '' : String(agent.quotaRemaining));
+    setQuotaResetAt(agent.quotaResetAt ? new Date(agent.quotaResetAt).toISOString().slice(0, 16) : '');
+    setQuotaNote(agent.quotaNote ?? '');
+  }, [agent]);
 
   if (!agent) {
     return <div className="flex h-full items-center justify-center text-[12px] text-faint">{t('common.loading')}</div>;
@@ -95,6 +107,7 @@ export function AgentPage() {
             <TabsList>
               <TabsTrigger value="overview">{t('team.inProgress')}</TabsTrigger>
               <TabsTrigger value="memory">{t('team.memory')}</TabsTrigger>
+              <TabsTrigger value="quota">{t('team.quota')}</TabsTrigger>
               <TabsTrigger value="permissions">{t('team.permissions')}</TabsTrigger>
             </TabsList>
 
@@ -185,6 +198,50 @@ export function AgentPage() {
                     </div>
                   ))}
                   {!memories.data?.length ? <EmptyState title={t('team.noMemory')} /> : null}
+                </div>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="quota" className="pt-3">
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-surface p-4">
+                <label className="text-[11px] text-muted">
+                  {t('team.accountLabel')}
+                  <Input value={accountLabel} onChange={(event) => setAccountLabel(event.target.value)} className="mt-1 h-7 text-[11.5px]" placeholder={t('team.accountLabelHint')} />
+                </label>
+                <label className="text-[11px] text-muted">
+                  {t('team.quotaRemaining')}
+                  <Input type="number" value={quotaRemaining} onChange={(event) => setQuotaRemaining(event.target.value)} className="mt-1 h-7 text-[11.5px]" placeholder={t('team.quotaUnlimited')} />
+                </label>
+                <label className="text-[11px] text-muted">
+                  {t('team.quotaResetAt')}
+                  <Input type="datetime-local" value={quotaResetAt} onChange={(event) => setQuotaResetAt(event.target.value)} className="mt-1 h-7 text-[11.5px]" />
+                </label>
+                <label className="text-[11px] text-muted">
+                  {t('team.quotaNote')}
+                  <Input value={quotaNote} onChange={(event) => setQuotaNote(event.target.value)} className="mt-1 h-7 text-[11.5px]" />
+                </label>
+                <div className="col-span-2 flex justify-end">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={update.isPending}
+                    onClick={() =>
+                      update.mutate(
+                        {
+                          id: agent.id,
+                          patch: {
+                            accountLabel: accountLabel || null,
+                            quotaRemaining: quotaRemaining === '' ? null : Number(quotaRemaining),
+                            quotaResetAt: quotaResetAt ? new Date(quotaResetAt).getTime() : null,
+                            quotaNote: quotaNote || null,
+                          },
+                        },
+                        { onError: (error) => alert(error.message) },
+                      )
+                    }
+                  >
+                    {t('common.save')}
+                  </Button>
                 </div>
               </div>
             </TabsContent>

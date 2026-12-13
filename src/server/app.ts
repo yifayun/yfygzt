@@ -90,6 +90,10 @@ const agentSchema = z.object({
   providerId: z.string().nullish(),
   model: z.string().nullish(),
   thinking: z.enum(['low', 'medium', 'high']).optional(),
+  quotaRemaining: z.number().int().nullish(),
+  quotaResetAt: z.number().int().nullish(),
+  quotaNote: z.string().max(200).nullish(),
+  accountLabel: z.string().max(80).nullish(),
   permissions: z
     .object({ push: z.boolean(), merge: z.boolean(), remoteShell: z.boolean() })
     .partial()

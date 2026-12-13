@@ -53,6 +53,10 @@ export interface AgentInput {
   model?: string | null;
   thinking?: Agent['thinking'];
   permissions?: Agent['permissions'];
+  quotaRemaining?: number | null;
+  quotaResetAt?: number | null;
+  quotaNote?: string | null;
+  accountLabel?: string | null;
 }
 
 export interface MachineInput {
@@ -127,7 +131,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.10.2',
+      version: '0.10.3',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -209,8 +213,8 @@ export class Repo {
   createAgent(input: AgentInput): Agent {
     const id = `agent_${nanoid(10)}`;
     this.db.run(
-      `INSERT INTO agents (id, name, role, avatar, color, runtime, provider_id, model, thinking, permissions, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO agents (id, name, role, avatar, color, runtime, provider_id, model, thinking, permissions, quota_remaining, quota_reset_at, quota_note, account_label, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         input.name,
@@ -222,6 +226,10 @@ export class Repo {
         input.model ?? null,
         input.thinking ?? 'medium',
         json(input.permissions ?? { push: false, merge: false, remoteShell: false }),
+        input.quotaRemaining ?? null,
+        input.quotaResetAt ?? null,
+        input.quotaNote ?? null,
+        input.accountLabel ?? null,
         now(),
       ],
     );
@@ -237,7 +245,7 @@ export class Repo {
       permissions: patch.permissions ?? current.permissions,
     };
     this.db.run(
-      `UPDATE agents SET name = ?, role = ?, avatar = ?, color = ?, runtime = ?, provider_id = ?, model = ?, thinking = ?, permissions = ? WHERE id = ?`,
+      `UPDATE agents SET name = ?, role = ?, avatar = ?, color = ?, runtime = ?, provider_id = ?, model = ?, thinking = ?, permissions = ?, quota_remaining = ?, quota_reset_at = ?, quota_note = ?, account_label = ? WHERE id = ?`,
       [
         next.name,
         next.role,
@@ -248,6 +256,10 @@ export class Repo {
         next.model,
         next.thinking,
         json(next.permissions),
+        next.quotaRemaining ?? null,
+        next.quotaResetAt ?? null,
+        next.quotaNote ?? null,
+        next.accountLabel ?? null,
         id,
       ],
     );
@@ -1422,6 +1434,10 @@ function mapAgent(row: Row): Agent {
     model: (row.model as string | null) ?? null,
     thinking: String(row.thinking) as Agent['thinking'],
     permissions: parseJson(row.permissions, { push: false, merge: false, remoteShell: false }),
+    quotaRemaining: row.quota_remaining == null ? null : Number(row.quota_remaining),
+    quotaResetAt: row.quota_reset_at == null ? null : Number(row.quota_reset_at),
+    quotaNote: (row.quota_note as string | null) ?? null,
+    accountLabel: (row.account_label as string | null) ?? null,
     createdAt: Number(row.created_at),
   };
 }

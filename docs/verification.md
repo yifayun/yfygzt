@@ -730,3 +730,11 @@ resources.pak / *.dll / locales / …
 - onStart 失败中止运行；onComplete/onFailure 失败仅记录
 - 任务菜单新增「休眠」：中止运行但保留 worktree，回到待办；API `/api/tasks/:id/hibernate`
 - 测试：orca.yaml 中 hooks 生成文件并在构建后读取；全套 83 个测试通过
+
+
+## 72. Agent 配额与账号标签（0.10.3）
+
+- agents 新增 quota_remaining/quota_reset_at/quota_note/account_label
+- Agent 详情新增「配额与账号」：剩余配额、重置时间、备注、账号标签
+- 启动任务前检查绑定 Agent 配额，为 0 且未到重置时间则拒绝启动
+- 测试：配额=0 的任务启动被拒；全套 84 个测试通过

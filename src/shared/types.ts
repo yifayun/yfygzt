@@ -122,6 +122,10 @@ export interface Agent {
     merge: boolean;
     remoteShell: boolean;
   };
+  quotaRemaining?: number | null;
+  quotaResetAt?: number | null;
+  quotaNote?: string | null;
+  accountLabel?: string | null;
   createdAt: number;
 }
 

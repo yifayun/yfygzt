@@ -69,6 +69,10 @@ export class Orchestrator {
 
   async start(taskId: string, options: { mode: 'plan' | 'run'; agentId?: string | null; route?: Route | null; machineId?: string | null }): Promise<Task> {
     const task = this.requireTask(taskId);
+    const boundAgent = task.agentId ? this.deps.repo.getAgent(task.agentId) : null;
+    if (boundAgent && boundAgent.quotaRemaining != null && boundAgent.quotaRemaining <= 0 && (!boundAgent.quotaResetAt || boundAgent.quotaResetAt > Date.now())) {
+      throw new HostError('Agent 配额已用尽', `${boundAgent.name} 剩余配额为 0${boundAgent.quotaNote ? `（${boundAgent.quotaNote}）` : ''}；请更新配额或更换 Agent`);
+    }
     if (task.phase === 'queued' || task.phase === 'planning' || task.phase === 'building') {
       throw new HostError('任务正在运行中');
     }
@@ -793,6 +797,10 @@ export class Orchestrator {
     const machine = this.requireMachine(task.machineId ?? project.machineId);
     const repoConfig = this.repoConfig(task, project);
     const agent = this.resolveAgent(task.agentId);
+
+    if (agent && agent.quotaRemaining !== null && agent.quotaRemaining !== undefined && agent.quotaRemaining <= 0 && (!agent.quotaResetAt || agent.quotaResetAt > Date.now())) {
+      throw new HostError('Agent 配额已用尽', `${agent.name} 剩余配额为 0${agent.quotaNote ? `（${agent.quotaNote}）` : ''}；请更新配额或更换 Agent`);
+    }
     const route = task.route ?? (await this.routeService.route(task, project, machine, { agentId: agent?.id ?? null }));
     const controller = new AbortController();
     this.active.set(task.id, { taskId: task.id, machineId: machine.id, controller });
@@ -992,6 +1000,10 @@ export class Orchestrator {
       .filter((item): item is ProjectRepo => Boolean(item));
     if (selected.length < 2) throw new HostError('跨仓库任务至少需要两个仓库');
     const agent = this.resolveAgent(task.agentId);
+
+    if (agent && agent.quotaRemaining !== null && agent.quotaRemaining !== undefined && agent.quotaRemaining <= 0 && (!agent.quotaResetAt || agent.quotaResetAt > Date.now())) {
+      throw new HostError('Agent 配额已用尽', `${agent.name} 剩余配额为 0${agent.quotaNote ? `（${agent.quotaNote}）` : ''}；请更新配额或更换 Agent`);
+    }
     const route = task.route ?? (await this.routeService.route(task, project, machine, { agentId: agent?.id ?? null }));
     const controller = new AbortController();
     this.active.set(task.id, { taskId: task.id, machineId: machine.id, controller });
