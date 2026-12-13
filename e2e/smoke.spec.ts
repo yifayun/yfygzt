@@ -10,6 +10,7 @@ const STATIC_ROUTES = [
   '/settings',
   '/guide',
   '/skills',
+  '/knowledge',
   '/drive',
   '/runs',
   '/computer',

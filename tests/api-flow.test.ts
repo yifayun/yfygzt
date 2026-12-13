@@ -702,6 +702,30 @@ describe('API integration', () => {
     await api('DELETE', `/api/skills/${skill.id}`, undefined);
   }, 60_000);
 
+  it('manages knowledge base entries', async () => {
+    const created = await api<{ id: string; title: string; scope: string; tags: string[] }>('POST', '/api/knowledge', {
+      title: 'Payment conventions',
+      content: 'Settle in idempotent batches.',
+      tags: ['payments', 'conventions'],
+    });
+    expect(created.title).toBe('Payment conventions');
+    expect(created.scope).toBe('team');
+    expect(created.tags).toEqual(['payments', 'conventions']);
+
+    const updated = await api<{ content: string; tags: string[] }>('PATCH', `/api/knowledge/${created.id}`, { content: 'Settle in idempotent batches, second edition.', tags: ['payments'] });
+    expect(updated.content).toContain('second edition');
+    expect(updated.tags).toEqual(['payments']);
+
+    const teamOnly = await api<{ entries: { scope: string }[] }>('GET', '/api/knowledge?scope=team');
+    expect(teamOnly.entries.every((entry) => entry.scope === 'team')).toBe(true);
+    const listed = await api<{ entries: { id: string }[] }>('GET', '/api/knowledge');
+    expect(listed.entries.some((entry) => entry.id === created.id)).toBe(true);
+
+    await api('DELETE', `/api/knowledge/${created.id}`, undefined);
+    const after = await api<{ entries: { id: string }[] }>('GET', '/api/knowledge');
+    expect(after.entries.some((entry) => entry.id === created.id)).toBe(false);
+  }, 60_000);
+
   it('stores project rules for prompt injection', async () => {
     const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
     const projectId = bootstrap.projects[0]!.id;
@@ -1174,6 +1198,7 @@ describe('API integration', () => {
     await new Promise<void>((resolve) => apiModel.listen(0, '127.0.0.1', () => resolve()));
     const port = (apiModel.address() as AddressInfo).port;
     const skill = await api<{ id: string }>('POST', '/api/skills', { name: 'Prompt skill', content: 'Always mention PROMPT_SKILL_TOKEN' });
+    const knowledge = await api<{ id: string }>('POST', '/api/knowledge', { title: 'Prompt knowledge', content: 'Always mention KNOWLEDGE_TOKEN' });
     try {
       await api('POST', '/api/providers', {
         name: 'API executor mock',
@@ -1215,8 +1240,10 @@ describe('API integration', () => {
       expect(paths).toContain('docs/api-runner.md');
       expect(detail.runs.some((run) => run.kind === 'build' && run.executor === 'api')).toBe(true);
       expect(calls).toBeGreaterThanOrEqual(2);
+      expect(bodies.some((body) => body.includes('KNOWLEDGE_TOKEN'))).toBe(true);
     } finally {
       apiModel.close();
+      await api('DELETE', `/api/knowledge/${knowledge.id}`, undefined);
       const providers = await api<{ id: string; name: string }[]>('GET', '/api/providers');
       for (const provider of providers.filter((item) => item.name === 'API executor mock')) {
         await api('DELETE', `/api/providers/${provider.id}`);

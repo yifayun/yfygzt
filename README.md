@@ -1,8 +1,8 @@
 # 易付云工作台
 
 > 授权与生态：[易付云生态](https://edgeone.yfyidc.cn/ecosystem)（关注公众号「易付云网络」获取 24 小时授权码，赞助后免码）
-> 下载：[GitHub Releases v0.10.15](https://github.com/yifayun/yfygzt/releases/tag/v0.10.15) · `Yifuyun-Workspace-Setup-0.10.15.exe`
-> SHA256 `13adb974a81474b2e7d4f75fcb63492c9d17ad31fff63d3e117cfc862891d226`
+> 下载：[GitHub Releases v0.10.16](https://github.com/yifayun/yfygzt/releases/tag/v0.10.16) · `Yifuyun-Workspace-Setup-0.10.16.exe`
+> SHA256 `b7c370a254677556b88133fb5617bc8e8581491e74fa0f746ca01317ea941144`
 
 ![易付云](docs/logo.png) · Yifuyun Workspace
 
@@ -29,6 +29,7 @@
 - 插件市场：从 npm 或远程注册表一键安装插件包（执行器模板 + 技能），装完立即出现在模板与技能列表里
 - Agent 账号热切换：同一个 CLI 配多个账号，切换立即生效，不用重启应用
 - 项目规则：每个项目可保存 AGENTS.md 式规则，建任务时自动注入提示词
+- 知识库：团队级 / 项目级的背景资料与约定（Markdown + 标签），执行任务时按标题分节注入 Agent 上下文
 - 企业策略与遥测：策略文件/环境变量可锁定执行器白名单与遥测级别，遥测只在 opt-in 后上报
 - OAuth 回调：外部服务走授权码流程时，令牌回调后写入本机安全存储
 
@@ -204,11 +205,11 @@ Built-in (pi)、Claude Code、Codex、Grok Build、Cursor、Antigravity、Devin�
 npm install
 npm run seed         # 可选：写入示例项目（数据目录 data/dev）
 npm run dev          # 浏览器开发：API :8787 + Vite :5173
-npm run e2e          # Playwright 冒烟：13 个页面 + 日程 / 检查点交互
+npm run e2e          # Playwright 冒烟：17 条路由 + 日程 / 检查点交互
 npm run desktop      # 先构建，再以 Electron 打开
 npm run build        # 构建 node（tsc）与 web（vite）
 npm run dist         # 生成 Windows 安装包（artifacts/）
-npm test             # 单元测试（105 个：状态机 / 路由 / SSE / i18n / 检查点 / 日程…）
+npm test             # 单元测试（106 个：状态机 / 路由 / SSE / i18n / 检查点 / 日程 / 知识库…）
 npm run typecheck    # 前后端类型检查
 ```
 
@@ -240,7 +241,7 @@ docs/        架构与设计文档、截图
 
 ## 路线图
 
-- [x] 技能库（SKILL.md Playbook）、插件市场与定时重跑
+- [x] 技能库（SKILL.md Playbook）、知识库、插件市场与定时重跑
 - [ ] 检查点的 diff 对比与逐文件回滚
 - [ ] 插件市场的内置索引与版本升级
 - [ ] 团队/多用户与权限

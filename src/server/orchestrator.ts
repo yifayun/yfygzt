@@ -1375,7 +1375,7 @@ export class Orchestrator {
     return `${base}${sep}${project.slug}${sep}task-${task.seq}`;
   }
 
-  private agentContext(project: Project, agent: Agent | null): { skills: string | null; memory: string | null } {
+  private agentContext(project: Project, agent: Agent | null): { skills: string | null; memory: string | null; knowledge: string | null } {
     const rules = this.deps.repo.getProjectRules(project.id).trim();
     const skills = this.deps.repo
       .listSkills()
@@ -1383,8 +1383,13 @@ export class Orchestrator {
       .map((skill) => `## ${skill.name}\n${skill.content}`)
       .join('\n\n');
     const combined = [rules ? `# 项目规则\n${rules}` : '', skills].filter(Boolean).join('\n\n');
+    const knowledge = this.deps.repo
+      .listKnowledge()
+      .filter((entry) => entry.scope === 'team' || (entry.scope === 'project' && entry.projectId === project.id))
+      .map((entry) => `## ${entry.title}\n${entry.content}`)
+      .join('\n\n');
     const memory = agent ? this.deps.repo.agentMemory(agent.id).content : '';
-    return { skills: combined || null, memory: memory || null };
+    return { skills: combined || null, memory: memory || null, knowledge: knowledge || null };
   }
 
   private autopilotFor(task: Task): boolean {

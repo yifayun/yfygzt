@@ -898,6 +898,37 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return repo.saveAgentMemory(id, body.content ?? '');
   });
 
+  app.get('/api/knowledge', async (request) => {
+    const query = request.query as { scope?: string; projectId?: string };
+    return { entries: repo.listKnowledge({ scope: query.scope, projectId: query.projectId }) };
+  });
+
+  app.post('/api/knowledge', async (request, reply) => {
+    const body = (request.body ?? {}) as { title?: string; content?: string; scope?: 'team' | 'project'; projectId?: string; tags?: string[] };
+    if (!body.title?.trim() || !body.content?.trim()) return reply.code(400).send({ error: '标题与内容不能为空' });
+    return repo.createKnowledge({
+      title: body.title.trim(),
+      content: body.content,
+      scope: body.scope ?? 'team',
+      projectId: body.projectId ?? null,
+      tags: body.tags ?? [],
+    });
+  });
+
+  app.patch('/api/knowledge/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    try {
+      return repo.updateKnowledge(id, (request.body ?? {}) as { title?: string; content?: string; tags?: string[] });
+    } catch (error) {
+      return reply.code(404).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.delete('/api/knowledge/:id', async (request) => {
+    repo.deleteKnowledge((request.params as { id: string }).id);
+    return { ok: true };
+  });
+
   app.get('/api/plugins', async () => ({ installed: pluginService.list(), catalog: pluginService.catalog() }));
   app.get('/api/plugins/templates', async () => ({ templates: pluginService.templates() }));
 

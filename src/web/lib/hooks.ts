@@ -1090,6 +1090,43 @@ export function useSaveAgentMemory() {
   });
 }
 
+export interface KnowledgeItem {
+  id: string;
+  scope: 'team' | 'project';
+  projectId: string | null;
+  title: string;
+  content: string;
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function useKnowledge(filter: { scope?: string; projectId?: string } = {}) {
+  const params = new URLSearchParams(Object.entries(filter).filter((entry): entry is [string, string] => Boolean(entry[1])));
+  return useQuery({ queryKey: ['knowledge', params.toString()], queryFn: () => api.get<{ entries: KnowledgeItem[] }>(`/api/knowledge?${params.toString()}`) });
+}
+
+export function useCreateKnowledge() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { title: string; content: string; scope?: 'team' | 'project'; projectId?: string; tags?: string[] }) => api.post<KnowledgeItem>('/api/knowledge', body),
+    onSuccess: () => invalidate(['knowledge']),
+  });
+}
+
+export function useUpdateKnowledge() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: { title?: string; content?: string; tags?: string[] } }) => api.patch<KnowledgeItem>(`/api/knowledge/${id}`, patch),
+    onSuccess: () => invalidate(['knowledge']),
+  });
+}
+
+export function useDeleteKnowledge() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (id: string) => api.del(`/api/knowledge/${id}`), onSuccess: () => invalidate(['knowledge']) });
+}
+
 export interface AgentAccount {
   id: string;
   agentId: string;

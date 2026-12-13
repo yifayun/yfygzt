@@ -191,6 +191,17 @@ export interface AgentMemory {
   updatedAt: number;
 }
 
+export interface KnowledgeEntry {
+  id: string;
+  scope: 'team' | 'project';
+  projectId: string | null;
+  title: string;
+  content: string;
+  tags: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Schedule {
   id: string;
   projectId: string;

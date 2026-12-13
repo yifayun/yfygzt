@@ -847,3 +847,17 @@ resources.pak / *.dll / locales / …
 - 包内校验：`app.asar` 含 `dist/web/index.html`、`dist/server/index.js`、`plugins/`，不含 vitest / playwright / typescript / esbuild 等 devDependencies；解包后的应用带 `YFY_DATA_DIR` 启动后 `/api/health` 返回 `{"ok":true,"version":"0.10.15"}`，首页 200
 - 注意：本机 DSH 环境自带 `ELECTRON_RUN_AS_NODE=1`，直接启动 Electron 会进 Node 模式（`--version` 只打印 Node 版本、进程立刻退出 0），验证打包应用前要先清掉这个环境变量
 - 测试：全套 105 个测试通过（GitHub PR 用例对本机 socket 偶发 ECONNRESET 做了最多 3 次重试）
+
+
+## 85. 知识库与对齐清单收官（0.10.16）
+
+- 知识库：新增 `knowledge_entries` 表（`scope` = `team` / `project`、`project_id`、标题、Markdown 内容、标签），`/knowledge` 页面可搜索、新建、编辑、删除；项目条目只在对应项目下可选，团队条目所有任务共享
+- 注入：`src/server/orchestrator.ts` 的 `agentContext(project, agent)` 合并团队条目与当前项目条目，按 `## 标题` 分节拼进执行器上下文；CLI（`src/engine/cli.ts`）与 OpenAI 兼容 API（`src/engine/api.ts`）都在团队技能之后追加「知识库：」段
+- 接口：`GET|POST /api/knowledge`（支持 `scope` / `projectId` 过滤）、`PATCH|DELETE /api/knowledge/:id`（空标题或空内容返回 400）
+- 页面：导航栏新增「知识库」，卡片显示范围标签、标签、内容预览与更新时间，弹窗里切换团队/项目范围
+- 测试：`tests/api-flow.test.ts`「manages knowledge base entries」覆盖建、改、按范围过滤与删除；API 执行器用例断言模型请求体里出现注入的 `KNOWLEDGE_TOKEN`；`tests/version.test.ts` 保证版本号单一来源（`APP_VERSION` 与 `package.json`、`package-lock.json` 同步）
+- 对齐清单：Skills/记忆/项目规则/知识库、@Agent 客座/多 Agent 咨询/Autopilot/独立评审+自动修订、OAuth/Team Drive/产物预览、编辑器 tabs/Quick Open/会话恢复/拖拽、runs/休眠/hooks/配额/热切换/重试/rewind、GitHub reviews/actions、Linear/Jira、Bots、远程/WSL/云机器/CLI daemon/computer use/插件市场、团队角色与 secret/PWA 推送/语音/回调 URL/墙钟定时/MDM 遥测 —— 八项全部可用
+- 端到端：`/knowledge` 加入 Playwright 冒烟路由（17 条路由零 console 错误），`npm run e2e` 3 个用例通过
+- 测试：全套 106 个测试通过（16 个测试文件）
+- 打包：`artifacts/Yifuyun-Workspace-Setup-0.10.16.exe` 共 167,314,778 字节 = 7,168B 启动器 + 167,307,602B NSIS + 8B 长度尾标，SHA256 `b7c370a254677556b88133fb5617bc8e8581491e74fa0f746ca01317ea941144`；`app.asar` 内 `package.json` 与 `dist/shared/version.js` 均为 0.10.16，含 `dist/web/index.html`、`dist/server/index.js`、`plugins/`，不含 vitest / playwright / typescript 等 devDependencies
+- 打包自检：解包应用以 `YFY_DATA_DIR` 启动后 `GET /api/health` 返回 `{"ok":true,"version":"0.10.16"}`，`GET /api/knowledge` 返回空列表，`POST /api/knowledge` 新建团队条目成功（`knwl_…`），首页 200

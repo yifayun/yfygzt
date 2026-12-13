@@ -20,6 +20,7 @@ import { InboxPage } from './pages/InboxPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { RuntimePage } from './pages/RuntimePage';
 import { SkillsPage } from './pages/SkillsPage';
+import { KnowledgePage } from './pages/KnowledgePage';
 import { DrivePage } from './pages/DrivePage';
 import { RunsPage } from './pages/RunsPage';
 import { ComputerPage } from './pages/ComputerPage';
@@ -178,8 +179,9 @@ function Layout() {
           <Route path="/inbox" element={<InboxPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         <Route path="/guide" element={<GuidePage />} />
-          <Route path="/skills" element={<SkillsPage />} />
-          <Route path="/drive" element={<DrivePage />} />
+      <Route path="/skills" element={<SkillsPage />} />
+      <Route path="/knowledge" element={<KnowledgePage />} />
+      <Route path="/drive" element={<DrivePage />} />
           <Route path="/runs" element={<RunsPage />} />
           <Route path="/computer" element={<ComputerPage />} />
       <Route path="/schedules" element={<SchedulesPage />} />

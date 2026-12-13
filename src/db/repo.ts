@@ -20,6 +20,7 @@ import type {
   Skill,
   SkillVersion,
   AgentMemory,
+  KnowledgeEntry,
   RunKind,
   Schedule,
   Tag,
@@ -1052,6 +1053,61 @@ export class Repo {
     return this.agentMemory(agentId);
   }
 
+  // ---------- knowledge base ----------
+
+  listKnowledge(filter: { scope?: string; projectId?: string } = {}): KnowledgeEntry[] {
+    const where: string[] = [];
+    const params: SqlValue[] = [];
+    if (filter.scope) {
+      where.push('scope = ?');
+      params.push(filter.scope);
+    }
+    if (filter.projectId) {
+      where.push('(scope = ? OR project_id = ?)');
+      params.push('team', filter.projectId);
+    }
+    const sql = `SELECT * FROM knowledge_entries${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY updated_at DESC`;
+    return this.db.all<Row>(sql, params).map(mapKnowledge);
+  }
+
+  createKnowledge(input: { title: string; content: string; scope?: 'team' | 'project'; projectId?: string | null; tags?: string[] }): KnowledgeEntry {
+    const id = `knwl_${nanoid(10)}`;
+    const nowTs = now();
+    this.db.run('INSERT INTO knowledge_entries (id, scope, project_id, title, content, tags, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+      id,
+      input.scope ?? 'team',
+      input.projectId ?? null,
+      input.title,
+      input.content,
+      JSON.stringify(input.tags ?? []),
+      nowTs,
+      nowTs,
+    ]);
+    return this.getKnowledge(id)!;
+  }
+
+  getKnowledge(id: string): KnowledgeEntry | null {
+    const row = this.db.get<Row>('SELECT * FROM knowledge_entries WHERE id = ?', [id]);
+    return row ? mapKnowledge(row) : null;
+  }
+
+  updateKnowledge(id: string, patch: { title?: string; content?: string; tags?: string[] }): KnowledgeEntry {
+    const current = this.getKnowledge(id);
+    if (!current) throw new Error('知识库条目不存在');
+    this.db.run('UPDATE knowledge_entries SET title = ?, content = ?, tags = ?, updated_at = ? WHERE id = ?', [
+      patch.title ?? current.title,
+      patch.content ?? current.content,
+      JSON.stringify(patch.tags ?? current.tags),
+      now(),
+      id,
+    ]);
+    return this.getKnowledge(id)!;
+  }
+
+  deleteKnowledge(id: string): void {
+    this.db.run('DELETE FROM knowledge_entries WHERE id = ?', [id]);
+  }
+
   // ---------- schedules ----------
 
   listSchedules(): Schedule[] {
@@ -1616,6 +1672,26 @@ function mapSkill(row: Row): Skill {
     content: String(row.content ?? ''),
     version: Number(row.version ?? 1),
     source: (row.source as string | null) ?? null,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+function mapKnowledge(row: Row): KnowledgeEntry {
+  let tags: string[] = [];
+  try {
+    const parsed = JSON.parse(String(row.tags ?? '[]'));
+    if (Array.isArray(parsed)) tags = parsed.map(String);
+  } catch {
+    tags = [];
+  }
+  return {
+    id: String(row.id),
+    scope: String(row.scope ?? 'team') as KnowledgeEntry['scope'],
+    projectId: (row.project_id as string | null) ?? null,
+    title: String(row.title),
+    content: String(row.content ?? ''),
+    tags,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };

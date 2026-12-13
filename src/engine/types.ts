@@ -20,6 +20,7 @@ export interface RunContext {
   planText: string | null;
   skills?: string | null;
   memory?: string | null;
+  knowledge?: string | null;
   feedback: string | null;
   signal: AbortSignal;
   emit: (type: EngineEventType, payload: Record<string, unknown>) => void;
