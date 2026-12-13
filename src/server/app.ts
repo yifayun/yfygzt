@@ -330,7 +330,8 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.post('/api/tasks/:id/retry', async (request) => {
     const { id } = request.params as { id: string };
-    return orchestrator.retry(id);
+    const body = (request.body ?? {}) as { agentId?: string | null; machineId?: string | null; mode?: 'plan' | 'run' };
+    return orchestrator.retry(id, body);
   });
 
   app.post('/api/tasks/:id/stop', async (request) => {
@@ -1621,6 +1622,12 @@ export function createApp(ctx: AppContext): FastifyInstance {
       .filter((item) => item.family === 'IPv4' && !item.internal)
       .map((item) => item.address),
   }));
+
+  app.get('/api/runs', async (request) => {
+    const query = request.query as { limit?: string; status?: string };
+    const runs = repo.recentRuns(Math.min(500, Math.max(1, Number(query.limit) || 200)));
+    return { runs: query.status ? runs.filter((run) => run.status === query.status) : runs };
+  });
 
   app.get('/api/usage', async () => ({ ...summarizeUsage(repo), ...usageSnapshot() }));
 

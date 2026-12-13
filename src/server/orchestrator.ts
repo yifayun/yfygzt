@@ -592,12 +592,19 @@ export class Orchestrator {
     return updated;
   }
 
-  async retry(taskId: string): Promise<Task> {
+  async retry(taskId: string, options: { agentId?: string | null; machineId?: string | null; mode?: 'plan' | 'run' } = {}): Promise<Task> {
     const task = this.requireTask(taskId);
     const moved = this.apply(task, 'retry');
     const last = this.deps.repo.listRuns(taskId)[0];
-    const mode: JobMode = last?.kind === 'plan' ? 'plan' : 'build';
-    const updated = this.deps.repo.updateTask(taskId, { phase: moved.phase, gate: null, gateSince: null, lastError: null });
+    const mode: JobMode = options.mode === 'plan' ? 'plan' : options.mode === 'run' ? 'build' : last?.kind === 'plan' ? 'plan' : 'build';
+    const updated = this.deps.repo.updateTask(taskId, {
+      phase: moved.phase,
+      gate: null,
+      gateSince: null,
+      lastError: null,
+      ...(options.agentId !== undefined ? { agentId: options.agentId } : {}),
+      ...(options.machineId !== undefined ? { machineId: options.machineId } : {}),
+    });
     this.publishTask(updated);
     this.enqueue({ taskId, mode });
     this.pump();

@@ -763,6 +763,14 @@ describe('API integration', () => {
     }
   }, 60_000);
 
+  it('lists recent agent runs', async () => {
+    const runs = await api<{ runs: { id: string; taskId: string; taskTitle: string; status: string }[] }>('GET', '/api/runs?limit=50');
+    expect(runs.runs.length).toBeGreaterThan(0);
+    expect(runs.runs[0]!.taskTitle).toBeTruthy();
+    const failed = await api<{ runs: { status: string }[] }>('GET', '/api/runs?status=failed');
+    expect(failed.runs.every((run) => run.status === 'failed')).toBe(true);
+  }, 30_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

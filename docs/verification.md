@@ -712,3 +712,13 @@ resources.pak / *.dll / locales / …
 - 结合已有：上次路由、DocPanel tab、编辑器 tabs、浏览器 URL
 - 刷新/重启后回到上次任务与布局；终端重新启动 shell
 - 全套 82 个测试通过
+
+
+## 70. 运行历史与换 Agent/机器重试（0.10.1）
+
+- 新页面 `/runs`：所有 run 的 task、项目、runtime、状态、token、开始时间
+- 过滤：状态、搜索；点击任务跳转
+- 重试：可选择 Agent / 机器 / plan-run 模式，`POST /api/tasks/:id/retry` 支持覆盖
+- API `GET /api/runs`（join task/project）
+- 测试：run 列表与状态过滤；全套 83 个测试通过
+- 截图：`docs/screenshots/runs.png`

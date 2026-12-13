@@ -1190,3 +1190,37 @@ export function useDisconnectOAuth() {
     onSuccess: () => invalidate(['oauth-providers']),
   });
 }
+
+export interface RunHistoryItem {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  taskSeq: number;
+  projectName: string;
+  kind: string;
+  status: string;
+  runtime: string;
+  executor: string;
+  model: string | null;
+  tokens: number | null;
+  error: string | null;
+  startedAt: number;
+  endedAt: number | null;
+}
+
+export function useRecentRuns(status = '') {
+  return useQuery({
+    queryKey: ['runs', status],
+    queryFn: () => api.get<{ runs: (RunHistoryItem & { usage: { tokens: number } | null })[] }>(`/api/runs?${status ? `status=${encodeURIComponent(status)}` : ''}`),
+    refetchInterval: 15_000,
+  });
+}
+
+export function useRetryTask() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, agentId, machineId, mode }: { id: string; agentId?: string | null; machineId?: string | null; mode?: 'plan' | 'run' }) =>
+      api.post<Task>(`/api/tasks/${id}/retry`, { agentId, machineId, mode }),
+    onSuccess: (task) => invalidate(['tasks'], ['task', task.id], ['runs'], ['bootstrap']),
+  });
+}

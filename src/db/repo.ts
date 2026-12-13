@@ -127,7 +127,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.10.0',
+      version: '0.10.1',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -1129,6 +1129,15 @@ export class Repo {
 
   listRuns(taskId: string): Run[] {
     return this.db.all<Row>('SELECT * FROM runs WHERE task_id = ? ORDER BY started_at DESC', [taskId]).map(mapRun);
+  }
+
+  recentRuns(limit = 200): (Run & { taskTitle: string; taskSeq: number; projectName: string })[] {
+    return this.db.all<Row>(
+      `SELECT runs.*, tasks.title AS task_title, tasks.seq AS task_seq, projects.name AS project_name
+       FROM runs JOIN tasks ON tasks.id = runs.task_id JOIN projects ON projects.id = tasks.project_id
+       ORDER BY runs.started_at DESC LIMIT ?`,
+      [limit],
+    ).map((row) => ({ ...mapRun(row), taskTitle: String(row.task_title), taskSeq: Number(row.task_seq), projectName: String(row.project_name) }));
   }
 
   latestRun(taskId: string, kind?: RunKind): Run | null {
