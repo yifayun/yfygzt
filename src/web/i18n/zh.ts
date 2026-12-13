@@ -800,6 +800,18 @@ export const zh = {
     apiEmpty: '未配置渠道；到「设置 → Yunapi 中转站」粘贴密钥一键配置。',
     usageHint: '{{tasks}} 个任务 · {{runs}} 次运行（本机累计）',
   },
+  drive: {
+    title: '团队云盘',
+    subtitle: '不进入 Git 的共享空间：报告、设计稿、导出与媒体',
+    upload: '上传',
+    newFolder: '新建文件夹',
+    trash: '回收站',
+    empty: '还没有文件',
+    trashEmpty: '回收站为空',
+    pickFile: '选择左侧文件预览',
+    folderName: '文件夹名称',
+    restore: '恢复',
+  },
   skills: {
     title: '技能库',
     subtitle: '团队共享的可复用做法，注入到 Agent 上下文',

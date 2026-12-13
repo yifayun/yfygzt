@@ -612,6 +612,75 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   // ------------------------------------------------------------------- agents
 
+  const driveRoot = path.join(ctx.dataDir, 'drive');
+  const driveFile = (id: string) => path.join(driveRoot, id);
+  fs.mkdirSync(driveRoot, { recursive: true });
+  const removeDriveTree = (id: string) => {
+    for (const child of repo.driveItemChildren(id)) removeDriveTree(child.id);
+    const item = repo.getDriveItem(id);
+    if (item?.storagePath) fs.rmSync(item.storagePath, { force: true });
+    repo.deleteDriveItem(id);
+  };
+
+  app.get('/api/drive', async (request) => {
+    const query = request.query as { parentId?: string; trash?: string };
+    const items = repo.driveItems(query.parentId || null, query.trash === '1');
+    return { items, parentId: query.parentId ?? null };
+  });
+
+  app.post('/api/drive/folder', async (request, reply) => {
+    const body = (request.body ?? {}) as { name?: string; parentId?: string | null };
+    if (!body.name?.trim()) return reply.code(400).send({ error: '名称不能为空' });
+    const id = repo.createDriveItem({ parentId: body.parentId ?? null, name: body.name.trim(), kind: 'folder' });
+    return { ok: true, id };
+  });
+
+  app.post('/api/drive/upload', async (request, reply) => {
+    const body = (request.body ?? {}) as { name?: string; parentId?: string | null; mime?: string; dataBase64?: string };
+    if (!body.name?.trim() || !body.dataBase64) return reply.code(400).send({ error: '名称与文件内容不能为空' });
+    const buffer = Buffer.from(body.dataBase64, 'base64');
+    if (buffer.length > 25 * 1024 * 1024) return reply.code(413).send({ error: '文件不能超过 25MB' });
+    const id = repo.createDriveItem({ parentId: body.parentId ?? null, name: body.name.trim(), kind: 'file', mime: body.mime ?? 'application/octet-stream', size: buffer.length });
+    const target = driveFile(id);
+    fs.writeFileSync(target, buffer);
+    repo.setDriveItemStorage(id, target);
+    return { ok: true, id, size: buffer.length };
+  });
+
+  app.get('/api/drive/:id/content', async (request, reply) => {
+    const item = repo.getDriveItem((request.params as { id: string }).id);
+    if (!item || item.kind !== 'file' || !item.storagePath) return reply.code(404).send({ error: '文件不存在' });
+    const buffer = fs.readFileSync(item.storagePath);
+    return { id: item.id, name: item.name, mime: item.mime ?? 'application/octet-stream', size: item.size, base64: buffer.toString('base64') };
+  });
+
+  app.get('/api/drive/:id/download', async (request, reply) => {
+    const item = repo.getDriveItem((request.params as { id: string }).id);
+    if (!item || item.kind !== 'file' || !item.storagePath) return reply.code(404).send({ error: '文件不存在' });
+    reply.header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(item.name)}`);
+    reply.type(item.mime ?? 'application/octet-stream');
+    return reply.send(fs.createReadStream(item.storagePath));
+  });
+
+  app.patch('/api/drive/:id', async (request) => {
+    const body = (request.body ?? {}) as { name?: string };
+    if (body.name?.trim()) repo.renameDriveItem((request.params as { id: string }).id, body.name.trim());
+    return { ok: true };
+  });
+
+  app.delete('/api/drive/:id', async (request) => {
+    const { id } = request.params as { id: string };
+    const query = request.query as { forever?: string };
+    if (query.forever === '1') removeDriveTree(id);
+    else repo.trashDriveItem(id, true);
+    return { ok: true };
+  });
+
+  app.post('/api/drive/:id/restore', async (request) => {
+    repo.trashDriveItem((request.params as { id: string }).id, false);
+    return { ok: true };
+  });
+
   app.get('/api/skills', async (request) => {
     const query = request.query as { scope?: string; projectId?: string; agentId?: string };
     return { skills: repo.listSkills({ scope: query.scope, projectId: query.projectId, agentId: query.agentId }) };

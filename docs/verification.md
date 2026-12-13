@@ -664,3 +664,13 @@ resources.pak / *.dll / locales / …
 - 独立评审：可选择评审 Agent；「评审并自动修订」在 verdict=revise 时自动 requestChanges/revisePlan
 - 测试：Autopilot 话题任务从 plan 自动走到 done；客座 Agent 回答写入话题；全套 80 个测试通过
 - 截图：`docs/screenshots/autopilot.png`、`agent-guests.png`
+
+
+## 65. Team Drive 与通用产物预览（0.9.6）
+
+- Team Drive：`drive_items` 表 + `$DATA_DIR/drive` 文件存储，文件夹/上传/下载/重命名/回收站/恢复/永久删除
+- `/drive` 页面：目录树、上传、新建文件夹、回收站、预览面板
+- 通用 FilePreview：HTML sandbox、SVG、图片、PDF、音频、视频、Markdown、文本
+- API：`/api/drive`、`/api/drive/folder|upload|:id/content|download` 等
+- 测试：文件夹/上传/读取/回收站/恢复/永久删除；全套 81 个测试通过
+- 截图：`docs/screenshots/team-drive.png`

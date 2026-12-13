@@ -703,6 +703,27 @@ describe('API integration', () => {
     expect(history.some((message) => message.role === 'agent')).toBe(true);
   }, 90_000);
 
+  it('stores team drive files and trash', async () => {
+    const folder = await api<{ id: string }>('POST', '/api/drive/folder', { name: 'reports' });
+    const uploaded = await api<{ id: string }>('POST', '/api/drive/upload', {
+      name: 'summary.txt',
+      parentId: folder.id,
+      mime: 'text/plain',
+      dataBase64: Buffer.from('hello drive').toString('base64'),
+    });
+    const listed = await api<{ items: { id: string; name: string }[] }>('GET', `/api/drive?parentId=${folder.id}`);
+    expect(listed.items.some((item) => item.id === uploaded.id)).toBe(true);
+    const content = await api<{ base64: string; mime: string }>('GET', `/api/drive/${uploaded.id}/content`);
+    expect(Buffer.from(content.base64, 'base64').toString()).toBe('hello drive');
+    await api('DELETE', `/api/drive/${uploaded.id}`, undefined);
+    const trash = await api<{ items: { id: string }[] }>('GET', '/api/drive?trash=1');
+    expect(trash.items.some((item) => item.id === uploaded.id)).toBe(true);
+    await api('POST', `/api/drive/${uploaded.id}/restore`, {});
+    expect((await api<{ items: { id: string }[] }>('GET', `/api/drive?parentId=${folder.id}`)).items.some((item) => item.id === uploaded.id)).toBe(true);
+    await api('DELETE', `/api/drive/${uploaded.id}?forever=1`, undefined);
+    await api('DELETE', `/api/drive/${folder.id}?forever=1`, undefined);
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

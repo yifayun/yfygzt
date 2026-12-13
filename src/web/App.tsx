@@ -21,6 +21,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { RuntimePage } from './pages/RuntimePage';
 import { StubPage } from './pages/StubPage';
 import { SkillsPage } from './pages/SkillsPage';
+import { DrivePage } from './pages/DrivePage';
 import { useBootstrap, useEventStream } from './lib/hooks';
 import { useAppStore } from './store/app';
 import { useT } from './i18n';
@@ -176,6 +177,7 @@ function Layout() {
           <Route path="/settings" element={<SettingsPage />} />
         <Route path="/guide" element={<GuidePage />} />
           <Route path="/skills" element={<SkillsPage />} />
+          <Route path="/drive" element={<DrivePage />} />
           <Route path="/schedules" element={<StubPage ns="schedules" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

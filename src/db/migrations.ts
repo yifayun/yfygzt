@@ -351,4 +351,18 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE topics ADD COLUMN autopilot INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE tasks ADD COLUMN topic_id TEXT;
   `,
+  `
+  CREATE TABLE IF NOT EXISTS drive_items (
+    id TEXT PRIMARY KEY,
+    parent_id TEXT,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    mime TEXT,
+    size INTEGER NOT NULL DEFAULT 0,
+    storage_path TEXT,
+    trashed INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  `,
 ];

@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, Cpu, Inbox, Moon, PanelLeft, Plus, Search, Settings, Sun, Users } from 'lucide-react';
+import { Activity, BookOpen, Cpu, HardDrive, Inbox, Moon, PanelLeft, Plus, Search, Settings, Sun, Users } from 'lucide-react';
 import { useBootstrap } from '../lib/hooks';
 import { useAppStore } from '../store/app';
 import { useT } from '../i18n';
@@ -87,6 +87,7 @@ export function Rail() {
         badge={unread}
         onClick={() => navigate('/inbox')}
       />
+      <RailButton label={t('drive.title')} icon={<HardDrive className="h-[16px] w-[16px]" />} active={path.startsWith('/drive')} onClick={() => navigate('/drive')} />
       <RailButton label={t('nav.machines')} tour="rail-machines" icon={<Cpu className="h-[16px] w-[16px]" />} active={path.startsWith('/machines')} onClick={() => navigate('/machines')} />
       <RailButton label={t('team.title')} tour="rail-team" icon={<Users className="h-[16px] w-[16px]" />} active={path.startsWith('/team') || path.startsWith('/agents')} onClick={() => navigate('/team')} />
       <RailButton label={t('nav.runtime')} icon={<Activity className="h-[16px] w-[16px]" />} active={path.startsWith('/runtime')} onClick={() => navigate('/runtime')} />

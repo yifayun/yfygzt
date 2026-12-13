@@ -800,6 +800,18 @@ export const en = {
     apiEmpty: 'No channel yet — open Settings → Yunapi relay and paste a key.',
     usageHint: '{{tasks}} tasks · {{runs}} runs (local totals)',
   },
+  drive: {
+    title: 'Team Drive',
+    subtitle: 'Shared space outside Git for reports, designs, exports and media',
+    upload: 'Upload',
+    newFolder: 'New folder',
+    trash: 'Trash',
+    empty: 'No files yet',
+    trashEmpty: 'Trash is empty',
+    pickFile: 'Pick a file on the left to preview',
+    folderName: 'Folder name',
+    restore: 'Restore',
+  },
   skills: {
     title: 'Skills',
     subtitle: 'Reusable team playbooks injected into agent context',

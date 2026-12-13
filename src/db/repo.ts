@@ -127,7 +127,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.9.5',
+      version: '0.9.6',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -676,7 +676,71 @@ export class Repo {
     return this.getTask(id)!;
   }
 
-  // ---------- remote servers ----------
+  // ---------- team drive ----------
+
+  driveItems(parentId: string | null, trashed = false): { id: string; parentId: string | null; name: string; kind: 'file' | 'folder'; mime: string | null; size: number; storagePath: string | null; trashed: boolean; createdAt: number; updatedAt: number }[] {
+    const rows = trashed
+      ? this.db.all<Row>('SELECT * FROM drive_items WHERE trashed = 1 ORDER BY updated_at DESC')
+      : this.db.all<Row>('SELECT * FROM drive_items WHERE trashed = 0 AND parent_id IS ? ORDER BY kind DESC, name ASC', [parentId]);
+    return rows.map((row) => ({
+      id: String(row.id),
+      parentId: (row.parent_id as string | null) ?? null,
+      name: String(row.name),
+      kind: String(row.kind) as 'file' | 'folder',
+      mime: (row.mime as string | null) ?? null,
+      size: Number(row.size ?? 0),
+      storagePath: (row.storage_path as string | null) ?? null,
+      trashed: Boolean(row.trashed),
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+    }));
+  }
+
+  getDriveItem(id: string) {
+    return this.driveItems(null, true).find((item) => item.id === id) ?? this.db.all<Row>('SELECT * FROM drive_items WHERE id = ?', [id]).map((row) => ({
+      id: String(row.id),
+      parentId: (row.parent_id as string | null) ?? null,
+      name: String(row.name),
+      kind: String(row.kind) as 'file' | 'folder',
+      mime: (row.mime as string | null) ?? null,
+      size: Number(row.size ?? 0),
+      storagePath: (row.storage_path as string | null) ?? null,
+      trashed: Boolean(row.trashed),
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+    }))[0] ?? null;
+  }
+
+  createDriveItem(input: { parentId: string | null; name: string; kind: 'file' | 'folder'; mime?: string | null; size?: number; storagePath?: string | null }): string {
+    const id = `drive_${nanoid(10)}`;
+    const nowTs = now();
+    this.db.run('INSERT INTO drive_items (id, parent_id, name, kind, mime, size, storage_path, trashed, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)', [
+      id, input.parentId, input.name, input.kind, input.mime ?? null, input.size ?? 0, input.storagePath ?? null, nowTs, nowTs,
+    ]);
+    return id;
+  }
+
+  setDriveItemStorage(id: string, storagePath: string): void {
+    this.db.run('UPDATE drive_items SET storage_path = ?, updated_at = ? WHERE id = ?', [storagePath, now(), id]);
+  }
+
+  renameDriveItem(id: string, name: string): void {
+    this.db.run('UPDATE drive_items SET name = ?, updated_at = ? WHERE id = ?', [name, now(), id]);
+  }
+
+  trashDriveItem(id: string, trashed: boolean): void {
+    this.db.run('UPDATE drive_items SET trashed = ?, updated_at = ? WHERE id = ?', [trashed ? 1 : 0, now(), id]);
+  }
+
+  deleteDriveItem(id: string): void {
+    this.db.run('DELETE FROM drive_items WHERE id = ?', [id]);
+  }
+
+  driveItemChildren(id: string): { id: string; storagePath: string | null }[] {
+    return this.db.all<Row>('SELECT id, storage_path FROM drive_items WHERE parent_id = ?', [id]).map((row) => ({ id: String(row.id), storagePath: (row.storage_path as string | null) ?? null }));
+  }
+
+  // ---------- remote servers ----------  // ---------- remote servers ----------
 
   remoteServers(): { id: string; name: string; url: string; tokenCipher: string | null; createdAt: number }[] {
     return this.db.all<Row>('SELECT * FROM remote_servers ORDER BY created_at ASC').map((row) => ({

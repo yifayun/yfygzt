@@ -1090,3 +1090,67 @@ export function useConsultAgents() {
     onSuccess: (_data, variables) => invalidate(['topic', variables.topicId], ['bootstrap']),
   });
 }
+
+export interface DriveItem {
+  id: string;
+  parentId: string | null;
+  name: string;
+  kind: 'file' | 'folder';
+  mime: string | null;
+  size: number;
+  trashed: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function useDriveItems(parentId: string | null, trash: boolean) {
+  return useQuery({
+    queryKey: ['drive', parentId, trash],
+    queryFn: () => api.get<{ items: DriveItem[] }>(`/api/drive?${parentId ? `parentId=${encodeURIComponent(parentId)}&` : ''}${trash ? 'trash=1' : ''}`),
+  });
+}
+
+export function useDriveContent(id: string | null) {
+  return useQuery({
+    queryKey: ['drive-content', id],
+    queryFn: () => api.get<{ id: string; name: string; mime: string; size: number; base64: string }>(`/api/drive/${id}/content`),
+    enabled: Boolean(id),
+  });
+}
+
+export function useCreateDriveFolder() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { name: string; parentId: string | null }) => api.post<{ id: string }>('/api/drive/folder', body),
+    onSuccess: () => invalidate(['drive']),
+  });
+}
+
+export function useUploadDriveFile() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { name: string; parentId: string | null; mime: string; dataBase64: string }) => api.post<{ id: string }>('/api/drive/upload', body),
+    onSuccess: () => invalidate(['drive']),
+  });
+}
+
+export function useTrashDriveItem() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, forever }: { id: string; forever?: boolean }) => api.del(`/api/drive/${id}${forever ? '?forever=1' : ''}`),
+    onSuccess: () => invalidate(['drive']),
+  });
+}
+
+export function useRestoreDriveItem() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (id: string) => api.post(`/api/drive/${id}/restore`, {}), onSuccess: () => invalidate(['drive']) });
+}
+
+export function useRenameDriveItem() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => api.patch(`/api/drive/${id}`, { name }),
+    onSuccess: () => invalidate(['drive']),
+  });
+}
