@@ -998,3 +998,10 @@ export function useInstallManifest() {
     onSuccess: () => invalidate(['plugins'], ['plugin-templates']),
   });
 }
+
+export function useBrowseRemote() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      api.get<{ ok: boolean; error?: string; projects: { id: string; name: string }[]; tasks: { id: string; seq: number; title: string; phase: string }[] }>(`/api/remotes/${id}/browse`),
+  });
+}

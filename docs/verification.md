@@ -636,3 +636,10 @@ resources.pak / *.dll / locales / …
 - PWA：`manifest.webmanifest`、`sw.js`、192/512 图标；Web 端注册 service worker，可添加到手机主屏幕
 - 测试：远程实例注册/健康检查/删除；远程 registry 加载与安装；Design Mode UI 以 mock webview 验证；PWA 文件服务 200；全套 77 个测试通过
 - 截图：`design-mode.png`、`remote-instances.png`
+
+
+## 62. 远程实例浏览与跳转（0.9.3）
+
+- 远程实例新增 `/api/remotes/:id/browse`：拉取远端 bootstrap 与最近任务（token 由服务端解密，不返回前端）
+- 设置内可展开项目与任务列表；点击项目/任务通过 `/api/remotes/:id/go` 302 携带远端 token 跳转
+- 测试：远程实例注册、健康检查、浏览、跳转 302、删除；全套 77 个测试通过

@@ -1099,6 +1099,40 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return { ok: true };
   });
 
+  app.get('/api/remotes/:id/browse', async (request, reply) => {
+    const server = repo.remoteServers().find((item) => item.id === (request.params as { id: string }).id);
+    if (!server) return reply.code(404).send({ error: '远程实例不存在' });
+    const token = server.tokenCipher ? await ctx.secrets.decrypt(server.tokenCipher) : '';
+    const headers = token ? { 'x-yfy-token': token } : {};
+    try {
+      const [bootstrapResponse, tasksResponse] = await Promise.all([
+        fetch(`${server.url}/api/bootstrap${token ? `?t=${encodeURIComponent(token)}` : ''}`, { headers, signal: AbortSignal.timeout(10_000) }),
+        fetch(`${server.url}/api/tasks${token ? `?t=${encodeURIComponent(token)}` : ''}`, { headers, signal: AbortSignal.timeout(10_000) }),
+      ]);
+      if (!bootstrapResponse.ok) return { ok: false, error: `HTTP ${bootstrapResponse.status}` };
+      const bootstrap = (await bootstrapResponse.json()) as { projects?: { id: string; name: string }[] };
+      const taskPayload = tasksResponse.ok ? ((await tasksResponse.json()) as { tasks?: unknown[] } | unknown[]) : [];
+      const tasks = Array.isArray(taskPayload) ? taskPayload : (taskPayload.tasks ?? []);
+      return {
+        ok: true,
+        projects: bootstrap.projects ?? [],
+        tasks: (tasks as { id: string; seq: number; title: string; phase: string }[]).slice(0, 30),
+      };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  app.get('/api/remotes/:id/go', async (request, reply) => {
+    const server = repo.remoteServers().find((item) => item.id === (request.params as { id: string }).id);
+    if (!server) return reply.code(404).send({ error: '远程实例不存在' });
+    const path = (request.query as { path?: string }).path ?? '/';
+    if (!path.startsWith('/')) return reply.code(400).send({ error: 'path 必须以 / 开头' });
+    const token = server.tokenCipher ? await ctx.secrets.decrypt(server.tokenCipher) : '';
+    const target = `${server.url}${path}${path.includes('?') ? '&' : '?'}${token ? `t=${encodeURIComponent(token)}` : ''}`;
+    return reply.code(302).redirect(target);
+  });
+
   app.post('/api/remotes/:id/check', async (request, reply) => {
     const server = repo.remoteServers().find((item) => item.id === (request.params as { id: string }).id);
     if (!server) return reply.code(404).send({ error: '远程实例不存在' });

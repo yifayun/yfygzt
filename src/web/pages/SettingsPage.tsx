@@ -19,6 +19,7 @@ import {
   useSchedules,
   useSyncGithubIssues,
   useAddRemote,
+  useBrowseRemote,
   useCheckRemote,
   useDeleteRemote,
   useInstallManifest,
@@ -96,6 +97,8 @@ export function SettingsPage() {
   const addRemote = useAddRemote();
   const deleteRemote = useDeleteRemote();
   const checkRemote = useCheckRemote();
+  const browseRemote = useBrowseRemote();
+  const [remoteBrowse, setRemoteBrowse] = useState<Record<string, { projects: { id: string; name: string }[]; tasks: { id: string; seq: number; title: string; phase: string }[] }>>({});
   const [remoteName, setRemoteName] = useState('');
   const [remoteUrl, setRemoteUrl] = useState('');
   const [remoteToken, setRemoteToken] = useState('');
@@ -632,6 +635,25 @@ export function SettingsPage() {
                   >
                     {t('settings.remoteCheck')}
                   </Button>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={browseRemote.isPending}
+                    onClick={() =>
+                      browseRemote.mutate(remote.id, {
+                        onSuccess: (data) => {
+                          if (!data.ok) {
+                            toast.error(data.error ?? 'browse failed');
+                            return;
+                          }
+                          setRemoteBrowse((current) => ({ ...current, [remote.id]: { projects: data.projects, tasks: data.tasks } }));
+                        },
+                        onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                      })
+                    }
+                  >
+                    {t('settings.remoteBrowse')}
+                  </Button>
                   <Button variant="ghost" size="xs" onClick={() => void window.yfy?.openExternal?.(remote.url)}>
                     {t('settings.remoteOpen')}
                   </Button>
@@ -642,6 +664,42 @@ export function SettingsPage() {
               ))}
               {!remotes.data?.servers.length ? <div className="py-1 text-[11px] text-faint">{t('settings.remoteEmpty')}</div> : null}
             </div>
+            {Object.entries(remoteBrowse).map(([remoteId, data]) => (
+              <div key={remoteId} className="mt-2 rounded-lg border border-line bg-canvas p-2 text-[11px]">
+                <div className="mb-1 text-[10px] uppercase tracking-wide text-faint">{t('settings.remoteProjects')}</div>
+                <div className="flex flex-wrap gap-1">
+                  {data.projects.map((project) => (
+                    <button
+                      key={project.id}
+                      type="button"
+                      className="rounded border border-line px-1.5 py-0.5 text-muted hover:border-line-strong hover:text-ink"
+                      onClick={() => {
+                        const token = window.yfy?.token ?? '';
+                        void window.yfy?.openExternal?.(`${window.location.origin}/api/remotes/${remoteId}/go?path=${encodeURIComponent(`/p/${project.id}`)}${token ? `&t=${token}` : ''}`);
+                      }}
+                    >
+                      {project.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="mb-1 mt-2 text-[10px] uppercase tracking-wide text-faint">{t('settings.remoteTasks')}</div>
+                <div className="space-y-0.5">
+                  {data.tasks.slice(0, 8).map((task) => (
+                    <button
+                      key={task.id}
+                      type="button"
+                      className="block w-full truncate rounded px-1 py-0.5 text-left text-muted hover:bg-raised hover:text-ink"
+                      onClick={() => {
+                        const token = window.yfy?.token ?? '';
+                        void window.yfy?.openExternal?.(`${window.location.origin}/api/remotes/${remoteId}/go?path=${encodeURIComponent(`/t/${task.id}`)}${token ? `&t=${token}` : ''}`);
+                      }}
+                    >
+                      #{task.seq} {task.title} · {task.phase}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <Input value={remoteName} onChange={(event) => setRemoteName(event.target.value)} placeholder={t('settings.remoteName')} className="h-7 w-[140px] text-[11px]" />
               <Input value={remoteUrl} onChange={(event) => setRemoteUrl(event.target.value)} placeholder="https://host:8787" className="h-7 w-[220px] font-mono text-[11px]" />

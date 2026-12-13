@@ -589,7 +589,7 @@ describe('API integration', () => {
 
   it('registers and checks remote server instances', async () => {
     const remoteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-remote-instance-'));
-    const remote = await startServer({ dataDir: remoteDir, port: 0, token: 'instance-secret', seed: false });
+    const remote = await startServer({ dataDir: remoteDir, port: 0, token: 'instance-secret' });
     try {
       const created = await api<{ id: string; hasToken: boolean }>('POST', '/api/remotes', {
         name: 'staging',
@@ -600,6 +600,13 @@ describe('API integration', () => {
       const checked = await api<{ ok: boolean; version?: string }>('POST', `/api/remotes/${created.id}/check`, {});
       expect(checked.ok).toBe(true);
       expect(checked.version).toBeTruthy();
+      const browsed = await api<{ ok: boolean; projects: unknown[]; tasks: unknown[] }>('GET', `/api/remotes/${created.id}/browse`);
+      expect(browsed.ok).toBe(true);
+      expect(Array.isArray(browsed.projects)).toBe(true);
+      expect(Array.isArray(browsed.tasks)).toBe(true);
+      const redirected = await fetch(`${base}/api/remotes/${created.id}/go?path=${encodeURIComponent('/')}`, { redirect: 'manual' });
+      expect(redirected.status).toBe(302);
+      expect(redirected.headers.get('location')).toContain(`:${remote.port}`);
       const listed = await api<{ servers: { id: string }[] }>('GET', '/api/remotes');
       expect(listed.servers.some((item) => item.id === created.id)).toBe(true);
       await api('DELETE', `/api/remotes/${created.id}`, undefined);
