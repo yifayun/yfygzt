@@ -823,6 +823,7 @@ export class Orchestrator {
         route,
         preset,
         planText,
+        ...this.agentContext(project, agent),
         feedback: job.feedback ?? null,
         signal: controller.signal,
         emit,
@@ -989,6 +990,7 @@ export class Orchestrator {
         route,
         preset,
         planText,
+        ...this.agentContext(project, agent),
         feedback: job.feedback ?? null,
         signal: controller.signal,
         emit,
@@ -1267,6 +1269,16 @@ export class Orchestrator {
     const base = machine.workRoot.replace(/[\\/]+$/, '');
     const sep = machine.kind === 'ssh' ? '/' : base.includes('\\') ? '\\' : '/';
     return `${base}${sep}${project.slug}${sep}task-${task.seq}`;
+  }
+
+  private agentContext(project: Project, agent: Agent | null): { skills: string | null; memory: string | null } {
+    const skills = this.deps.repo
+      .listSkills()
+      .filter((skill) => skill.scope === 'team' || (skill.scope === 'project' && skill.projectId === project.id) || (skill.scope === 'agent' && agent && skill.agentId === agent.id))
+      .map((skill) => `## ${skill.name}\n${skill.content}`)
+      .join('\n\n');
+    const memory = agent ? this.deps.repo.agentMemory(agent.id).content : '';
+    return { skills: skills || null, memory: memory || null };
   }
 
   private async providerFor(agent: Agent | null): Promise<ApiProvider | null> {

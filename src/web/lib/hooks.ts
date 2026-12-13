@@ -1005,3 +1005,71 @@ export function useBrowseRemote() {
       api.get<{ ok: boolean; error?: string; projects: { id: string; name: string }[]; tasks: { id: string; seq: number; title: string; phase: string }[] }>(`/api/remotes/${id}/browse`),
   });
 }
+
+export interface SkillItem {
+  id: string;
+  scope: 'team' | 'project' | 'agent';
+  projectId: string | null;
+  agentId: string | null;
+  name: string;
+  description: string;
+  content: string;
+  version: number;
+  source: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function useSkills(filter: { scope?: string; projectId?: string; agentId?: string } = {}) {
+  const params = new URLSearchParams(Object.entries(filter).filter((entry): entry is [string, string] => Boolean(entry[1])));
+  return useQuery({ queryKey: ['skills', params.toString()], queryFn: () => api.get<{ skills: SkillItem[] }>(`/api/skills?${params.toString()}`) });
+}
+
+export function useCreateSkill() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { name: string; description?: string; content: string; scope?: string; projectId?: string; agentId?: string }) => api.post<SkillItem>('/api/skills', body),
+    onSuccess: () => invalidate(['skills']),
+  });
+}
+
+export function useUpdateSkill() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: { name?: string; description?: string; content?: string } }) => api.patch<SkillItem>(`/api/skills/${id}`, patch),
+    onSuccess: () => invalidate(['skills']),
+  });
+}
+
+export function useDeleteSkill() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (id: string) => api.del(`/api/skills/${id}`), onSuccess: () => invalidate(['skills']) });
+}
+
+export function useSkillVersions(skillId: string | null) {
+  return useQuery({
+    queryKey: ['skill-versions', skillId],
+    queryFn: () => api.get<{ versions: { id: string; version: number; content: string; createdAt: number }[] }>(`/api/skills/${skillId}/versions`),
+    enabled: Boolean(skillId),
+  });
+}
+
+export function useRollbackSkill() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, version }: { id: string; version: number }) => api.post<SkillItem>(`/api/skills/${id}/rollback`, { version }),
+    onSuccess: () => invalidate(['skills'], ['skill-versions']),
+  });
+}
+
+export function useAgentMemory(agentId: string) {
+  return useQuery({ queryKey: ['agent-memory', agentId], queryFn: () => api.get<{ agentId: string; content: string; updatedAt: number }>(`/api/agents/${agentId}/memory`), enabled: Boolean(agentId) });
+}
+
+export function useSaveAgentMemory() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ agentId, content }: { agentId: string; content: string }) => api.put<{ content: string }>(`/api/agents/${agentId}/memory`, { content }),
+    onSuccess: (_data, variables) => invalidate(['agent-memory', variables.agentId]),
+  });
+}

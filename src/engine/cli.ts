@@ -160,6 +160,8 @@ ${task.spec || '（无详细描述）'}
   }
   return `${header}
 ${planText ? `已确认的计划：\n${planText}\n` : ''}
+${context.memory ? `长期记忆：\n${context.memory}\n` : ''}
+${context.skills ? `团队技能：\n${context.skills}\n` : ''}
 ${feedback ? `用户的最新反馈（必须优先处理）：\n${feedback}\n` : ''}
 请直接在当前 worktree 内完成实现：
 - 只做完成该需求所必需的改动，保持项目既有风格；

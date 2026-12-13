@@ -303,6 +303,8 @@ ${task.spec || '（无详细描述）'}
   }
   return `${base}
 ${planText ? `已确认的计划：\n${planText}\n` : ''}
+${context.memory ? `长期记忆：\n${context.memory}\n` : ''}
+${context.skills ? `团队技能：\n${context.skills}\n` : ''}
 ${feedback ? `用户的最新反馈（优先处理）：\n${feedback}\n` : ''}
 请在 worktree 内完成实现，用工具读写文件，最后用一段话总结。`;
 }

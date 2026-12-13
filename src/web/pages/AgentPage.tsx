@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Brain, Pencil, Plus, Shield, Trash2 } from 'lucide-react';
 import type { Agent } from '../../shared/types';
-import { useAddMemory, useBootstrap, useDeleteMemory, useMemories, useTasks, useUpdateAgent } from '../lib/hooks';
+import { useAddMemory, useAgentMemory, useBootstrap, useDeleteMemory, useMemories, useSaveAgentMemory, useTasks, useUpdateAgent } from '../lib/hooks';
 import { useT } from '../i18n';
-import { Avatar, Badge, Button, EmptyState, IconButton, Input, Switch, Tabs, TabsContent, TabsList, TabsTrigger, cn } from '../components/ui';
+import { Avatar, Badge, Button, EmptyState, IconButton, Input, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, cn } from '../components/ui';
 import { AgentDialog } from '../components/dialogs/AgentDialog';
 import { runtimeLabel } from '../lib/labels';
 import { formatRelative, PHASE_META } from '../lib/format';
@@ -24,6 +24,13 @@ export function AgentPage() {
   const update = useUpdateAgent();
   const [editOpen, setEditOpen] = useState(false);
   const [memoryDraft, setMemoryDraft] = useState('');
+  const agentMemory = useAgentMemory(id ?? '');
+  const saveAgentMemory = useSaveAgentMemory();
+  const [summaryDraft, setSummaryDraft] = useState('');
+
+  useEffect(() => {
+    if (agentMemory.data) setSummaryDraft(agentMemory.data.content);
+  }, [agentMemory.data]);
 
   if (!agent) {
     return <div className="flex h-full items-center justify-center text-[12px] text-faint">{t('common.loading')}</div>;
@@ -114,7 +121,21 @@ export function AgentPage() {
             </TabsContent>
 
             <TabsContent value="memory" className="pt-3">
-              <div className="rounded-xl border border-line bg-surface">
+              <div className="rounded-xl border border-line bg-surface p-3">
+                <div className="mb-1.5 text-[11px] text-faint">{t('team.memorySummary')}</div>
+                <Textarea value={summaryDraft} onChange={(event) => setSummaryDraft(event.target.value)} className="min-h-[110px] text-[11.5px]" placeholder={t('team.memorySummaryPlaceholder')} />
+                <div className="mt-1.5 flex justify-end">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={saveAgentMemory.isPending}
+                    onClick={() => saveAgentMemory.mutate({ agentId: agent.id, content: summaryDraft })}
+                  >
+                    {t('common.save')}
+                  </Button>
+                </div>
+              </div>
+              <div className="mt-3 rounded-xl border border-line bg-surface">
                 <div className="flex items-center gap-2 border-b border-line px-3 py-2">
                   <Brain className="h-3.5 w-3.5 text-brand" />
                   <span className="text-[12px] font-medium text-ink">{t('team.memory')}</span>

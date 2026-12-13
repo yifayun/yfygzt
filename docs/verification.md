@@ -643,3 +643,14 @@ resources.pak / *.dll / locales / …
 - 远程实例新增 `/api/remotes/:id/browse`：拉取远端 bootstrap 与最近任务（token 由服务端解密，不返回前端）
 - 设置内可展开项目与任务列表；点击项目/任务通过 `/api/remotes/:id/go` 302 携带远端 token 跳转
 - 测试：远程实例注册、健康检查、浏览、跳转 302、删除；全套 77 个测试通过
+
+
+## 63. Skills 技能库与 Agent 长期记忆（0.9.4）
+
+- 团队技能库：team/project/agent 三种范围，Markdown 内容，版本历史与一键回滚
+- 技能库页面 `/skills`：搜索、新建/编辑/删除、版本查看/回滚
+- Agent 长期记忆：Agent 详情页编辑记忆摘要，按 Agent 保存
+- 注入：CLI/API 执行器 prompt 追加「长期记忆」「团队技能」；测试验证 API 请求体包含技能内容
+- API：`/api/skills` CRUD/versions/rollback，`/api/agents/:id/memory`
+- 测试：技能版本/回滚、记忆保存、prompt 注入；全套 78 个测试通过
+- 截图：`docs/screenshots/skills.png`

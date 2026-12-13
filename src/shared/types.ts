@@ -159,6 +159,34 @@ export interface Project {
   createdAt: number;
 }
 
+export interface Skill {
+  id: string;
+  scope: 'team' | 'project' | 'agent';
+  projectId: string | null;
+  agentId: string | null;
+  name: string;
+  description: string;
+  content: string;
+  version: number;
+  source: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SkillVersion {
+  id: string;
+  skillId: string;
+  version: number;
+  content: string;
+  createdAt: number;
+}
+
+export interface AgentMemory {
+  agentId: string;
+  content: string;
+  updatedAt: number;
+}
+
 export interface Schedule {
   id: string;
   projectId: string;

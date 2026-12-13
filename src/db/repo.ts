@@ -17,6 +17,9 @@ import type {
   Route,
   Run,
   RunRepo,
+  Skill,
+  SkillVersion,
+  AgentMemory,
   RunKind,
   Schedule,
   Tag,
@@ -123,7 +126,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.9.3',
+      version: '0.9.4',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -705,7 +708,100 @@ export class Repo {
     this.db.run('DELETE FROM remote_servers WHERE id = ?', [id]);
   }
 
-  // ---------- schedules ----------
+  // ---------- skills & memory ----------
+
+  listSkills(filter: { scope?: string; projectId?: string; agentId?: string } = {}): Skill[] {
+    const clauses: string[] = [];
+    const params: SqlValue[] = [];
+    if (filter.scope) {
+      clauses.push('scope = ?');
+      params.push(filter.scope);
+    }
+    if (filter.projectId) {
+      clauses.push('project_id = ?');
+      params.push(filter.projectId);
+    }
+    if (filter.agentId) {
+      clauses.push('agent_id = ?');
+      params.push(filter.agentId);
+    }
+    const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : '';
+    return this.db.all<Row>(`SELECT * FROM skills${where} ORDER BY updated_at DESC`, params).map(mapSkill);
+  }
+
+  createSkill(input: { name: string; description?: string; content: string; scope?: 'team' | 'project' | 'agent'; projectId?: string | null; agentId?: string | null; source?: string | null }): Skill {
+    const id = `skill_${nanoid(10)}`;
+    const nowTs = now();
+    this.db.run(
+      'INSERT INTO skills (id, scope, project_id, agent_id, name, description, content, version, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)',
+      [id, input.scope ?? 'team', input.projectId ?? null, input.agentId ?? null, input.name, input.description ?? '', input.content, input.source ?? null, nowTs, nowTs],
+    );
+    this.db.run('INSERT INTO skill_versions (id, skill_id, version, content, created_at) VALUES (?, ?, 1, ?, ?)', [`skv_${nanoid(10)}`, id, input.content, nowTs]);
+    return this.getSkill(id)!;
+  }
+
+  getSkill(id: string): Skill | null {
+    const row = this.db.get<Row>('SELECT * FROM skills WHERE id = ?', [id]);
+    return row ? mapSkill(row) : null;
+  }
+
+  updateSkill(id: string, patch: { name?: string; description?: string; content?: string }): Skill {
+    const current = this.getSkill(id);
+    if (!current) throw new Error('技能不存在');
+    const content = patch.content ?? current.content;
+    const changed = content !== current.content;
+    const version = changed ? current.version + 1 : current.version;
+    this.db.run('UPDATE skills SET name = ?, description = ?, content = ?, version = ?, updated_at = ? WHERE id = ?', [
+      patch.name ?? current.name,
+      patch.description ?? current.description,
+      content,
+      version,
+      now(),
+      id,
+    ]);
+    if (changed) {
+      this.db.run('INSERT INTO skill_versions (id, skill_id, version, content, created_at) VALUES (?, ?, ?, ?, ?)', [`skv_${nanoid(10)}`, id, version, content, now()]);
+    }
+    return this.getSkill(id)!;
+  }
+
+  deleteSkill(id: string): void {
+    this.db.run('DELETE FROM skills WHERE id = ?', [id]);
+    this.db.run('DELETE FROM skill_versions WHERE skill_id = ?', [id]);
+  }
+
+  skillVersions(skillId: string): SkillVersion[] {
+    return this.db.all<Row>('SELECT * FROM skill_versions WHERE skill_id = ? ORDER BY version DESC', [skillId]).map((row) => ({
+      id: String(row.id),
+      skillId: String(row.skill_id),
+      version: Number(row.version),
+      content: String(row.content),
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  rollbackSkill(skillId: string, version: number): Skill {
+    const target = this.skillVersions(skillId).find((item) => item.version === version);
+    if (!target) throw new Error('技能版本不存在');
+    const current = this.getSkill(skillId);
+    if (!current) throw new Error('技能不存在');
+    const nextVersion = current.version + 1;
+    this.db.run('UPDATE skills SET content = ?, version = ?, updated_at = ? WHERE id = ?', [target.content, nextVersion, now(), skillId]);
+    this.db.run('INSERT INTO skill_versions (id, skill_id, version, content, created_at) VALUES (?, ?, ?, ?, ?)', [`skv_${nanoid(10)}`, skillId, nextVersion, target.content, now()]);
+    return this.getSkill(skillId)!;
+  }
+
+  agentMemory(agentId: string): AgentMemory {
+    const row = this.db.get<Row>('SELECT * FROM agent_memory WHERE agent_id = ?', [agentId]);
+    return { agentId, content: row ? String(row.content) : '', updatedAt: row ? Number(row.updated_at) : 0 };
+  }
+
+  saveAgentMemory(agentId: string, content: string): AgentMemory {
+    this.db.run('INSERT INTO agent_memory (agent_id, content, updated_at) VALUES (?, ?, ?) ON CONFLICT(agent_id) DO UPDATE SET content = ?, updated_at = ?', [agentId, content, now(), content, now()]);
+    return this.agentMemory(agentId);
+  }
+
+  // ---------- schedules ----------  // ---------- schedules ----------
 
   listSchedules(): Schedule[] {
     return this.db.all<Row>('SELECT * FROM task_automations ORDER BY created_at DESC').map(mapSchedule);
@@ -1232,6 +1328,22 @@ function mapMachine(row: Row): Machine {
     hasSecret: Boolean(row.secret_cipher || row.passphrase_cipher),
     fingerprint: (row.fingerprint as string | null) ?? null,
     createdAt: Number(row.created_at),
+  };
+}
+
+function mapSkill(row: Row): Skill {
+  return {
+    id: String(row.id),
+    scope: String(row.scope ?? 'team') as Skill['scope'],
+    projectId: (row.project_id as string | null) ?? null,
+    agentId: (row.agent_id as string | null) ?? null,
+    name: String(row.name),
+    description: String(row.description ?? ''),
+    content: String(row.content ?? ''),
+    version: Number(row.version ?? 1),
+    source: (row.source as string | null) ?? null,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
   };
 }
 

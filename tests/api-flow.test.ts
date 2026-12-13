@@ -646,6 +646,31 @@ describe('API integration', () => {
     }
   }, 60_000);
 
+  it('manages skills and agent memory', async () => {
+    const skill = await api<{ id: string; version: number }>('POST', '/api/skills', {
+      name: 'React conventions',
+      description: 'How we write components',
+      content: '# Use function components',
+    });
+    expect(skill.version).toBe(1);
+    const updated = await api<{ version: number }>('PATCH', `/api/skills/${skill.id}`, { content: '# Use function components and hooks' });
+    expect(updated.version).toBe(2);
+    const versions = await api<{ versions: { version: number }[] }>('GET', `/api/skills/${skill.id}/versions`);
+    expect(versions.versions.length).toBe(2);
+    const rolled = await api<{ version: number; content: string }>('POST', `/api/skills/${skill.id}/rollback`, { version: 1 });
+    expect(rolled.version).toBe(3);
+    expect(rolled.content).toContain('function components');
+    expect((await api<{ skills: unknown[] }>('GET', '/api/skills')).skills.length).toBeGreaterThan(0);
+
+    const bootstrap = await api<{ agents: { id: string }[] }>('GET', '/api/bootstrap');
+    const agentId = bootstrap.agents[0]!.id;
+    await api('PUT', `/api/agents/${agentId}/memory`, { content: 'Prefer small diffs' });
+    const memory = await api<{ content: string }>('GET', `/api/agents/${agentId}/memory`);
+    expect(memory.content).toBe('Prefer small diffs');
+
+    await api('DELETE', `/api/skills/${skill.id}`, undefined);
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;
@@ -726,8 +751,9 @@ describe('API integration', () => {
 
   it('runs a task through the OpenAI-compatible API executor with tools', async () => {
     let calls = 0;
+    const bodies: string[] = [];
     const apiModel = http.createServer((request, response) => {
-      request.on('data', () => undefined);
+      request.on('data', (chunk) => bodies.push(String(chunk)));
       request.on('end', () => {
         calls += 1;
         const message =
@@ -752,6 +778,7 @@ describe('API integration', () => {
     });
     await new Promise<void>((resolve) => apiModel.listen(0, '127.0.0.1', () => resolve()));
     const port = (apiModel.address() as AddressInfo).port;
+    const skill = await api<{ id: string }>('POST', '/api/skills', { name: 'Prompt skill', content: 'Always mention PROMPT_SKILL_TOKEN' });
     try {
       await api('POST', '/api/providers', {
         name: 'API executor mock',

@@ -612,6 +612,62 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   // ------------------------------------------------------------------- agents
 
+  app.get('/api/skills', async (request) => {
+    const query = request.query as { scope?: string; projectId?: string; agentId?: string };
+    return { skills: repo.listSkills({ scope: query.scope, projectId: query.projectId, agentId: query.agentId }) };
+  });
+
+  app.post('/api/skills', async (request, reply) => {
+    const body = (request.body ?? {}) as { name?: string; description?: string; content?: string; scope?: 'team' | 'project' | 'agent'; projectId?: string; agentId?: string };
+    if (!body.name?.trim() || !body.content?.trim()) return reply.code(400).send({ error: '名称与内容不能为空' });
+    return repo.createSkill({
+      name: body.name.trim(),
+      description: body.description ?? '',
+      content: body.content,
+      scope: body.scope ?? 'team',
+      projectId: body.projectId ?? null,
+      agentId: body.agentId ?? null,
+    });
+  });
+
+  app.patch('/api/skills/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    try {
+      return repo.updateSkill(id, (request.body ?? {}) as { name?: string; description?: string; content?: string });
+    } catch (error) {
+      return reply.code(404).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.delete('/api/skills/:id', async (request) => {
+    repo.deleteSkill((request.params as { id: string }).id);
+    return { ok: true };
+  });
+
+  app.get('/api/skills/:id/versions', async (request) => {
+    const { id } = request.params as { id: string };
+    return { versions: repo.skillVersions(id) };
+  });
+
+  app.post('/api/skills/:id/rollback', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { version?: number };
+    if (!body.version) return reply.code(400).send({ error: '缺少 version' });
+    try {
+      return repo.rollbackSkill(id, body.version);
+    } catch (error) {
+      return reply.code(404).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.get('/api/agents/:id/memory', async (request) => repo.agentMemory((request.params as { id: string }).id));
+
+  app.put('/api/agents/:id/memory', async (request) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { content?: string };
+    return repo.saveAgentMemory(id, body.content ?? '');
+  });
+
   app.get('/api/plugins', async () => ({ installed: pluginService.list(), catalog: pluginService.catalog() }));
   app.get('/api/plugins/templates', async () => ({ templates: pluginService.templates() }));
 
