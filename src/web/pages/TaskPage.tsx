@@ -15,6 +15,7 @@ import {
   PanelRight,
   RotateCcw,
   Sparkles,
+  GitPullRequest,
   ShieldCheck,
   Swords,
   TerminalSquare,
@@ -45,6 +46,7 @@ import { DocPanel } from '../components/task/DocPanel';
 import { RaceDialog } from '../components/dialogs/RaceDialog';
 import { TaskBrowser } from '../components/task/TaskBrowser';
 import { RunTerminal } from '../components/task/RunTerminal';
+import { GithubPanel } from '../components/task/GithubPanel';
 import { StartDialog } from '../components/dialogs/StartDialog';
 import { toast } from 'sonner';
 import { downloadFile } from '../lib/download';
@@ -221,6 +223,7 @@ export function TaskPage() {
   const [terminalOpen, setTerminalOpen] = useState(savedUi.terminalOpen ?? false);
   const [raceOpen, setRaceOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(savedUi.browserOpen ?? false);
+  const [githubOpen, setGithubOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
   const live = useLiveStore((state) => state.byRun);
@@ -387,7 +390,10 @@ export function TaskPage() {
             </Tip>
           ) : null}
           <Tip label={t('task.browser')} side="bottom">
-            <IconButton aria-label={t('task.browser')} title={t('task.browser')} onClick={() => setBrowserOpen((open) => !open)}>
+            <IconButton aria-label={t('task.github')} title={t('task.github')} onClick={() => setGithubOpen(true)}>
+            <GitPullRequest className="h-3.5 w-3.5" />
+          </IconButton>
+          <IconButton aria-label={t('task.browser')} title={t('task.browser')} onClick={() => setBrowserOpen((open) => !open)}>
               <Globe className={browserOpen ? 'h-3.5 w-3.5 text-brand' : 'h-3.5 w-3.5'} />
             </IconButton>
           </Tip>

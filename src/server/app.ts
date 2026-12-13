@@ -486,6 +486,102 @@ export function createApp(ctx: AppContext): FastifyInstance {
     }
   });
 
+  const githubApiBase = () => (process.env.GITHUB_API_BASE ?? 'https://api.github.com').replace(/\/+$/, '');
+  const githubHeaders = (token: string) => ({
+    authorization: `Bearer ${token}`,
+    accept: 'application/vnd.github+json',
+    'user-agent': 'yifuyun-workspace',
+  });
+  const githubOwnerRepo = (remote: string | null) => {
+    const match = remote?.match(/github\.com[:/]([^/]+)\/(.+?)(?:\.git)?$/) ?? null;
+    return match ? { owner: match[1]!, repo: match[2]!.replace(/\.git$/, '') } : null;
+  };
+
+  app.get('/api/tasks/:id/github', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const task = repo.getTask(id);
+    if (!task) return reply.code(404).send({ error: '任务不存在' });
+    const project = repo.getProject(task.projectId);
+    if (!project) return reply.code(404).send({ error: '项目不存在' });
+    const cipher = repo.getMeta('github_token');
+    if (!cipher) return { configured: false };
+    const remote = await orchestrator.taskRemoteUrl(id);
+    const parsed = githubOwnerRepo(remote);
+    if (!parsed) return { configured: true, error: '项目没有 GitHub remote', remote };
+    const token = await ctx.secrets.decrypt(cipher);
+    const builds = repo.listRuns(id).filter((run) => run.kind === 'build' && run.branch);
+    const branch = builds[0]?.branch ?? null;
+    if (!branch) return { configured: true, repo: `${parsed.owner}/${parsed.repo}`, branch: null, pull: null, reviews: [], checks: [], actions: [] };
+    const base = githubApiBase();
+    const headers = githubHeaders(token);
+    try {
+      const prResponse = await fetch(`${base}/repos/${parsed.owner}/${parsed.repo}/pulls?head=${encodeURIComponent(`${parsed.owner}:${branch}`)}&state=all`, { headers, signal: AbortSignal.timeout(20_000) });
+      const pulls = (prResponse.ok ? (await prResponse.json()) : []) as { number: number; title: string; html_url: string; state: string; body?: string; head?: { sha?: string }; mergeable?: boolean }[];
+      const pr = pulls[0] ?? null;
+      if (!pr) return { configured: true, repo: `${parsed.owner}/${parsed.repo}`, branch, pull: null, reviews: [], checks: [], actions: [] };
+      const [reviewsResponse, checksResponse, actionsResponse] = await Promise.all([
+        fetch(`${base}/repos/${parsed.owner}/${parsed.repo}/pulls/${pr.number}/reviews`, { headers, signal: AbortSignal.timeout(20_000) }),
+        pr.head?.sha
+          ? fetch(`${base}/repos/${parsed.owner}/${parsed.repo}/commits/${pr.head.sha}/check-runs`, { headers: { ...headers, accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20_000) })
+          : Promise.resolve(null),
+        fetch(`${base}/repos/${parsed.owner}/${parsed.repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=5`, { headers, signal: AbortSignal.timeout(20_000) }),
+      ]);
+      const reviews = (reviewsResponse.ok ? (await reviewsResponse.json()) : []) as { id: number; state: string; body?: string; submitted_at?: string; user?: { login?: string } }[];
+      const checks = checksResponse && checksResponse.ok ? ((await checksResponse.json()) as { check_runs?: { name: string; status: string; conclusion: string | null }[] }).check_runs ?? [] : [];
+      const actions = actionsResponse.ok ? ((await actionsResponse.json()) as { workflow_runs?: { id: number; name?: string; status: string; conclusion: string | null; html_url?: string }[] }).workflow_runs ?? [] : [];
+      return {
+        configured: true,
+        repo: `${parsed.owner}/${parsed.repo}`,
+        branch,
+        pull: {
+          number: pr.number,
+          title: pr.title,
+          url: pr.html_url,
+          state: pr.state,
+          mergeable: pr.mergeable ?? null,
+          headSha: pr.head?.sha ?? null,
+        },
+        reviews: reviews.slice(-20).map((item) => ({ id: item.id, state: item.state, body: item.body ?? '', submittedAt: item.submitted_at ?? null, user: item.user?.login ?? null })),
+        checks: checks.map((item) => ({ name: item.name, status: item.status, conclusion: item.conclusion })),
+        actions: actions.map((item) => ({ id: item.id, name: item.name ?? '', status: item.status, conclusion: item.conclusion, url: item.html_url ?? null })),
+      };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.post('/api/tasks/:id/github/review', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { event?: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'; body?: string };
+    const cipher = repo.getMeta('github_token');
+    if (!cipher) return reply.code(409).send({ error: '未配置 GitHub Token' });
+    const remote = await orchestrator.taskRemoteUrl(id);
+    const parsed = githubOwnerRepo(remote);
+    if (!parsed) return reply.code(409).send({ error: '项目没有 GitHub remote' });
+    const token = await ctx.secrets.decrypt(cipher);
+    const builds = repo.listRuns(id).filter((run) => run.kind === 'build' && run.branch);
+    const branch = builds[0]?.branch;
+    if (!branch) return reply.code(409).send({ error: '还没有构建分支' });
+    const base = githubApiBase();
+    const headers = { ...githubHeaders(token), 'content-type': 'application/json' };
+    try {
+      const pulls = (await (await fetch(`${base}/repos/${parsed.owner}/${parsed.repo}/pulls?head=${encodeURIComponent(`${parsed.owner}:${branch}`)}&state=all`, { headers, signal: AbortSignal.timeout(20_000) })).json()) as { number: number }[];
+      const pr = pulls[0];
+      if (!pr) return reply.code(404).send({ error: '没有找到对应 PR' });
+      const response = await fetch(`${base}/repos/${parsed.owner}/${parsed.repo}/pulls/${pr.number}/reviews`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ event: body.event ?? 'COMMENT', body: body.body ?? '' }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const payload = (await response.json()) as { id?: number; state?: string; message?: string };
+      if (!response.ok) return reply.code(409).send({ error: `GitHub ${response.status}：${payload.message ?? ''}` });
+      return { ok: true, review: payload };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   app.post('/api/tasks/:id/pr', async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { title?: string; body?: string };

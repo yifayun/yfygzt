@@ -747,3 +747,12 @@ resources.pak / *.dll / locales / …
 - 支持 Slack/GitHub/自定义 Bot 通过 HTTP 调用；Token 加密保存
 - API：`/api/bots/config|token|message`
 - 测试：生成 Token → POST 消息 → Chief 回复/创建任务 → 删除；全套 85 个测试通过
+
+
+## 74. GitHub PR 状态、评审与 Actions（0.10.5）
+
+- 任务页 GitHub 面板：PR 标题/状态、Checks、Actions、Reviews
+- 支持批准 / 要求修改 / 评论，直接提交到 GitHub
+- API：`GET /api/tasks/:id/github`、`POST /api/tasks/:id/github/review`
+- 自动用 build 分支查找 head PR；无 PR 时提示
+- 测试：mock GitHub 返回 PR/checks/reviews 并提交 review；全套 86 个测试通过

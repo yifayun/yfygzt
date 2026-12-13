@@ -1238,3 +1238,32 @@ export function useDeleteBotToken() {
   const invalidate = useInvalidate();
   return useMutation({ mutationFn: () => api.del('/api/bots/token'), onSuccess: () => invalidate(['bot-config']) });
 }
+
+export interface GithubStatus {
+  configured: boolean;
+  repo?: string;
+  branch?: string | null;
+  error?: string;
+  pull?: { number: number; title: string; url: string; state: string; mergeable: boolean | null; headSha: string | null } | null;
+  reviews?: { id: number; state: string; body: string; submittedAt: string | null; user: string | null }[];
+  checks?: { name: string; status: string; conclusion: string | null }[];
+  actions?: { id: number; name: string; status: string; conclusion: string | null; url: string | null }[];
+}
+
+export function useTaskGithub(taskId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['task-github', taskId],
+    queryFn: () => api.get<GithubStatus>(`/api/tasks/${taskId}/github`),
+    enabled,
+    refetchInterval: enabled ? 30_000 : false,
+  });
+}
+
+export function useSubmitGithubReview() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ taskId, event, body }: { taskId: string; event: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'; body: string }) =>
+      api.post<{ ok: boolean }>(`/api/tasks/${taskId}/github/review`, { event, body }),
+    onSuccess: (_data, variables) => invalidate(['task-github', variables.taskId]),
+  });
+}

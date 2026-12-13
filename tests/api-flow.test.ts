@@ -808,6 +808,61 @@ describe('API integration', () => {
     expect((await api<{ configured: boolean }>('GET', '/api/bots/config')).configured).toBe(false);
   }, 60_000);
 
+  it('reads GitHub PR status and submits a review', async () => {
+    const github = http.createServer((request, response) => {
+      const url = request.url ?? '';
+      request.on('data', () => undefined);
+      request.on('end', () => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        if (url.includes('/pulls?') || url.includes('/pulls?')) {
+          response.end(JSON.stringify([{ number: 12, title: 'Demo PR', html_url: 'https://github.com/acme/demo/pull/12', state: 'open', head: { sha: 'abc123' }, mergeable: true }]));
+          return;
+        }
+        if (url.includes('/pulls/12/reviews')) {
+          response.end(JSON.stringify(request.method === 'POST' ? { id: 2, state: 'APPROVED' } : [{ id: 1, state: 'COMMENTED', body: 'LGTM', submitted_at: '2026-01-01T00:00:00Z', user: { login: 'reviewer' } }]));
+          return;
+        }
+        if (url.includes('/check-runs')) {
+          response.end(JSON.stringify({ check_runs: [{ name: 'build', status: 'completed', conclusion: 'success' }] }));
+          return;
+        }
+        if (url.includes('/actions/runs')) {
+          response.end(JSON.stringify({ workflow_runs: [{ id: 1, name: 'CI', status: 'completed', conclusion: 'success', html_url: 'https://github.com/acme/demo/actions/runs/1' }] }));
+          return;
+        }
+        response.end(JSON.stringify({}));
+      });
+    });
+    await new Promise<void>((resolve) => github.listen(0, '127.0.0.1', () => resolve()));
+    const githubPort = (github.address() as AddressInfo).port;
+    process.env.GITHUB_API_BASE = `http://127.0.0.1:${githubPort}`;
+    try {
+      const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+      const project = bootstrap.projects[0]!;
+      await api('PATCH', `/api/projects/${project.id}`, { remoteUrl: 'https://github.com/acme/demo' });
+      await api('PUT', '/api/github/config', { token: 'ghp_review_test' });
+      const task = await api<{ id: string }>('POST', '/api/tasks', { projectId: project.id, title: 'github review task', spec: 'README' });
+      await api('POST', `/api/tasks/${task.id}/start`, {
+        mode: 'plan',
+        route: { executor: 'mock', runtime: 'mock', tier: 'standard', thinking: 'medium', model: null, signals: [] },
+      });
+      await waitForPhase(task.id, ['confirm']);
+      await api('POST', `/api/tasks/${task.id}/confirm`, {});
+      await waitForPhase(task.id, ['review']);
+      const status = await api<{ configured: boolean; pull: { number: number } | null; checks: unknown[]; reviews: unknown[] }>('GET', `/api/tasks/${task.id}/github`);
+      expect(status.configured).toBe(true);
+      expect(status.pull?.number).toBe(12);
+      expect(status.checks.length).toBe(1);
+      expect(status.reviews.length).toBe(1);
+      const reviewed = await api<{ ok: boolean }>('POST', `/api/tasks/${task.id}/github/review`, { event: 'APPROVE', body: 'ship it' });
+      expect(reviewed.ok).toBe(true);
+    } finally {
+      delete process.env.GITHUB_API_BASE;
+      await api('DELETE', '/api/github/config').catch(() => undefined);
+      github.close();
+    }
+  }, 120_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;
