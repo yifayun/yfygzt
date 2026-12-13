@@ -46,6 +46,7 @@ import { Badge, Button, CopyButton, Field, Input, Select, cn } from '../componen
 import { RuntimeTemplates } from '../components/RuntimeTemplates';
 import { ProviderDialog } from '../components/dialogs/ProviderDialog';
 import { OAuthSettings } from '../components/OAuthSettings';
+import { BotSettings } from '../components/BotSettings';
 import { YunapiPanel } from '../components/YunapiPanel';
 import { toast } from 'sonner';
 
@@ -387,6 +388,7 @@ export function SettingsPage() {
             </div>
           </section>
 
+          <BotSettings />
           <OAuthSettings />
 
           <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">

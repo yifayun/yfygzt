@@ -738,3 +738,12 @@ resources.pak / *.dll / locales / …
 - Agent 详情新增「配额与账号」：剩余配额、重置时间、备注、账号标签
 - 启动任务前检查绑定 Agent 配额，为 0 且未到重置时间则拒绝启动
 - 测试：配额=0 的任务启动被拒；全套 84 个测试通过
+
+
+## 73. Bot HTTP 入口（0.10.4）
+
+- 设置新增「Bot 入口」：生成/轮换/删除 Token
+- 公共路由 `POST /api/bots/message`（header `x-yfy-bot-token`）把文本交给 Chief，拆任务并回复
+- 支持 Slack/GitHub/自定义 Bot 通过 HTTP 调用；Token 加密保存
+- API：`/api/bots/config|token|message`
+- 测试：生成 Token → POST 消息 → Chief 回复/创建任务 → 删除；全套 85 个测试通过

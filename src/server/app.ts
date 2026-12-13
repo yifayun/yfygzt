@@ -121,6 +121,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
     if (!request.url.startsWith('/api/')) return;
     if (request.url.startsWith('/api/hooks/external')) return;
     if (request.url.startsWith('/api/oauth/') && request.url.includes('/callback')) return;
+    if (request.url.startsWith('/api/bots/message')) return;
     const query = request.query as Record<string, unknown> | undefined;
     const provided = request.headers['x-yfy-token'] ?? (query ? query.token : undefined) ?? (query ? query.t : undefined);
     if (provided !== token) {
@@ -1301,6 +1302,54 @@ export function createApp(ctx: AppContext): FastifyInstance {
       return {};
     }
   };
+
+  app.get('/api/bots/config', async () => ({ configured: Boolean(repo.getMeta('bot_token_cipher')), endpoint: '/api/bots/message' }));
+
+  app.post('/api/bots/token', async () => {
+    const token = crypto.randomBytes(24).toString('hex');
+    repo.setMeta('bot_token_cipher', await ctx.secrets.encrypt(token));
+    return { token, endpoint: '/api/bots/message' };
+  });
+
+  app.delete('/api/bots/token', async () => {
+    repo.setMeta('bot_token_cipher', '');
+    return { ok: true };
+  });
+
+  app.post('/api/bots/message', async (request, reply) => {
+    const cipher = repo.getMeta('bot_token_cipher');
+    if (!cipher) return reply.code(404).send({ error: '未配置 Bot' });
+    const expected = await ctx.secrets.decrypt(cipher);
+    if (String(request.headers['x-yfy-bot-token'] ?? '') !== expected) return reply.code(401).send({ error: 'unauthorized' });
+    const body = (request.body ?? {}) as { text?: string; topicId?: string };
+    const text = (body.text ?? '').trim();
+    if (!text) return reply.code(400).send({ error: '消息不能为空' });
+    const topic = (body.topicId ? repo.getTopic(body.topicId) : repo.listTopics()[0]) ?? repo.createTopic('Bot');
+    repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'user', kind: 'text', content: text });
+    repo.touchTopic(topic.id);
+    if (!repo.listProjects().length) {
+      const replyMessage = repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'chief', kind: 'text', content: '还没有项目，请先在应用里创建项目。' });
+      return { topicId: topic.id, reply: replyMessage, created: [] };
+    }
+    const chiefAgentId = repo.getSettings().chiefAgentId;
+    const chiefAgent = chiefAgentId ? repo.getAgent(chiefAgentId) : null;
+    const provider = await resolveProvider(repo, ctx.secrets, chiefAgent ?? null).catch(() => null);
+    const outcome = await runChief({
+      repo,
+      orchestrator,
+      project: repo.listProjects()[0] ?? null,
+      agents: repo.listAgents(),
+      text,
+      taskIndex: repo.listTasks({}),
+      provider,
+      topicId: topic.id,
+    });
+    const replyMessage = repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'chief', kind: 'text', content: outcome.reply });
+    for (const task of outcome.created) {
+      repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'system', kind: 'plan-chip', content: 'plan.ready', meta: { taskId: task.id, seq: task.seq } });
+    }
+    return { topicId: topic.id, reply: replyMessage, created: outcome.created.map((task) => ({ id: task.id, seq: task.seq, title: task.title })) };
+  });
 
   app.get('/api/oauth/providers', async () => {
     const connections = repo.oauthConnections();

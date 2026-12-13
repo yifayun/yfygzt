@@ -1224,3 +1224,17 @@ export function useRetryTask() {
     onSuccess: (task) => invalidate(['tasks'], ['task', task.id], ['runs'], ['bootstrap']),
   });
 }
+
+export function useBotConfig() {
+  return useQuery({ queryKey: ['bot-config'], queryFn: () => api.get<{ configured: boolean; endpoint: string }>('/api/bots/config') });
+}
+
+export function useCreateBotToken() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: () => api.post<{ token: string; endpoint: string }>('/api/bots/token', {}), onSuccess: () => invalidate(['bot-config']) });
+}
+
+export function useDeleteBotToken() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: () => api.del('/api/bots/token'), onSuccess: () => invalidate(['bot-config']) });
+}

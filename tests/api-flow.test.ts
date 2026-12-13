@@ -792,6 +792,22 @@ describe('API integration', () => {
     await api('DELETE', `/api/tasks/${task.id}`, undefined).catch(() => undefined);
   }, 60_000);
 
+  it('accepts bot messages and creates tasks through Chief', async () => {
+    const issued = await api<{ token: string }>('POST', '/api/bots/token', {});
+    expect(issued.token.length).toBeGreaterThan(20);
+    const response = await fetch(`${base}/api/bots/message`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-yfy-bot-token': issued.token },
+      body: JSON.stringify({ text: '做一个落地页，包含首屏和页脚' }),
+    });
+    expect(response.ok).toBe(true);
+    const payload = (await response.json()) as { reply: { content: string }; created: unknown[] };
+    expect(payload.reply.content.length).toBeGreaterThan(0);
+    expect((await api<{ configured: boolean }>('GET', '/api/bots/config')).configured).toBe(true);
+    await api('DELETE', '/api/bots/token', undefined);
+    expect((await api<{ configured: boolean }>('GET', '/api/bots/config')).configured).toBe(false);
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;
