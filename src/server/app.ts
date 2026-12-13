@@ -316,8 +316,8 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.post('/api/tasks/:id/review', async (request) => {
     const { id } = request.params as { id: string };
-    const body = (request.body ?? {}) as { reviewerAgentId?: string | null };
-    return orchestrator.review(id, body.reviewerAgentId ?? null);
+    const body = (request.body ?? {}) as { reviewerAgentId?: string | null; autoRevise?: boolean };
+    return orchestrator.review(id, body.reviewerAgentId ?? null, { autoRevise: Boolean(body.autoRevise) });
   });
 
   app.post('/api/tasks/:id/done', async (request) => {
@@ -1627,7 +1627,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.patch('/api/topics/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const body = (request.body ?? {}) as { title?: string; pinned?: boolean; status?: 'active' | 'archived' };
+    const body = (request.body ?? {}) as { title?: string; pinned?: boolean; autopilot?: boolean; status?: 'active' | 'archived' };
     const topic = repo.getTopic(id);
     if (!topic) return reply.code(404).send({ error: '话题不存在' });
     return repo.updateTopic(id, body);
@@ -1636,6 +1636,48 @@ export function createApp(ctx: AppContext): FastifyInstance {
   app.get('/api/topics/:id/messages', async (request) => {
     const { id } = request.params as { id: string };
     return repo.listMessages({ topicId: id, limit: 300 });
+  });
+
+  app.post('/api/chief/consult', async (request, reply) => {
+    const body = (request.body ?? {}) as { topicId?: string; text?: string; agentIds?: string[] };
+    const text = (body.text ?? '').trim();
+    const agentIds = (body.agentIds ?? []).slice(0, 3);
+    if (!text) return reply.code(400).send({ error: '消息不能为空' });
+    if (!agentIds.length) return reply.code(400).send({ error: '至少选择一个 Agent' });
+    const topic = (body.topicId ? repo.getTopic(body.topicId) : repo.listTopics()[0]) ?? repo.createTopic('新话题');
+    repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'user', kind: 'text', content: text });
+    repo.touchTopic(topic.id);
+    const agents = repo.listAgents().filter((agent) => agentIds.includes(agent.id));
+    const skills = repo.listSkills().filter((skill) => skill.scope === 'team').map((skill) => `## ${skill.name}\n${skill.content}`).join('\n\n');
+    const messages = [];
+    for (const agent of agents) {
+      const provider = await resolveProvider(repo, ctx.secrets, agent).catch(() => null);
+      let content = `（${agent.name} 未配置模型，无法作答）`;
+      if (provider) {
+        try {
+          const memory = repo.agentMemory(agent.id).content;
+          const response = await fetch(`${provider.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${provider.apiKey}`, 'content-type': 'application/json' },
+            body: JSON.stringify({
+              model: provider.model,
+              messages: [
+                { role: 'system', content: `你是团队 Agent「${agent.name}」。角色：${agent.role || '工程师'}。请用中文简洁回答，最多 8 行。${memory ? `\n你的记忆：\n${memory}` : ''}${skills ? `\n团队技能：\n${skills}` : ''}` },
+                { role: 'user', content: text },
+              ],
+              temperature: 0.3,
+            }),
+            signal: AbortSignal.timeout(45_000),
+          });
+          const payload = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+          content = payload.choices?.[0]?.message?.content?.trim() || `（${agent.name} 没有返回内容）`;
+        } catch (error) {
+          content = `（${agent.name} 调用失败：${error instanceof Error ? error.message : String(error)}）`;
+        }
+      }
+      messages.push(repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'agent', kind: 'text', content, meta: { agentId: agent.id, agentName: agent.name, avatar: agent.avatar, color: agent.color } }));
+    }
+    return { messages };
   });
 
   app.post('/api/chief/messages', async (request, reply) => {
@@ -1667,6 +1709,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
       text,
       taskIndex: repo.listTasks({}),
       provider,
+      topicId: topic.id,
     });
     const replyMessage = repo.addMessage({ scope: 'topic', topicId: topic.id, role: 'chief', kind: 'text', content: outcome.reply });
     for (const task of outcome.created) {

@@ -97,6 +97,7 @@ export interface TaskInput {
   repoId?: string | null;
   parentId?: string | null;
   repoIds?: string[] | null;
+  topicId?: string | null;
 }
 
 export class Repo {
@@ -126,7 +127,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.9.4',
+      version: '0.9.5',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -647,8 +648,8 @@ export class Repo {
     const owner = this.getOwner();
     const machineId = input.machineId ?? this.getProject(input.projectId)?.machineId ?? null;
     this.db.run(
-      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at, race_group, race_label, repo_id, parent_id, repo_ids)
-       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at, race_group, race_label, repo_id, parent_id, repo_ids, topic_id)
+       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         input.projectId,
@@ -668,6 +669,7 @@ export class Repo {
         input.repoId ?? this.listProjectRepos(input.projectId).find((item) => item.isPrimary)?.id ?? null,
         input.parentId ?? null,
         input.repoIds?.length ? json(input.repoIds) : null,
+        input.topicId ?? null,
       ],
     );
     if (input.tagIds?.length) this.setTaskTags(id, input.tagIds);
@@ -980,6 +982,7 @@ export class Repo {
       repoId: (row.repo_id as string | null) ?? null,
       parentId: (row.parent_id as string | null) ?? null,
       repoIds: parseJson<string[] | null>(row.repo_ids as string | null, null),
+      topicId: (row.topic_id as string | null) ?? null,
     };
   }
 
@@ -1135,6 +1138,7 @@ export class Repo {
       brief: parseJson<TopicBrief | null>(row.brief, null),
       status: String(row.status) as Topic['status'],
       pinned: Boolean(row.pinned),
+      autopilot: Boolean(row.autopilot),
       createdAt: Number(row.created_at),
       lastActiveAt: Number(row.last_active_at),
       unread: 0,
@@ -1157,14 +1161,15 @@ export class Repo {
     return this.getTopic(id)!;
   }
 
-  updateTopic(id: string, patch: { title?: string; brief?: TopicBrief | null; status?: Topic['status']; pinned?: boolean }): Topic {
+  updateTopic(id: string, patch: { title?: string; brief?: TopicBrief | null; status?: Topic['status']; pinned?: boolean; autopilot?: boolean }): Topic {
     const current = this.getTopic(id);
     if (!current) throw new Error('话题不存在');
-    this.db.run('UPDATE topics SET title = ?, brief = ?, status = ?, pinned = ?, last_active_at = ? WHERE id = ?', [
+    this.db.run('UPDATE topics SET title = ?, brief = ?, status = ?, pinned = ?, autopilot = ?, last_active_at = ? WHERE id = ?', [
       patch.title ?? current.title,
       patch.brief === undefined ? (current.brief ? json(current.brief) : null) : patch.brief ? json(patch.brief) : null,
       patch.status ?? current.status,
       (patch.pinned ?? current.pinned) ? 1 : 0,
+      (patch.autopilot ?? current.autopilot) ? 1 : 0,
       now(),
       id,
     ]);

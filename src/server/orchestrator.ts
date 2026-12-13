@@ -499,7 +499,7 @@ export class Orchestrator {
   }
 
   /** Runs an independent review over the current gate's artifact. */
-  async review(taskId: string, reviewerAgentId?: string | null): Promise<Task> {
+  async review(taskId: string, reviewerAgentId?: string | null, options: { autoRevise?: boolean } = {}): Promise<Task> {
     const repo = this.deps.repo;
     const task = this.requireTask(taskId);
     if (task.phase !== 'confirm' && task.phase !== 'review') {
@@ -552,6 +552,14 @@ export class Orchestrator {
       const updated = repo.updateTask(taskId, { reviewing: false });
       this.publishTask(updated);
       this.notify('info', updated.title, 'review.ready', taskId);
+      if (options.autoRevise && result.verdict !== 'pass') {
+        const feedback = [result.verdict === 'revise' ? '评审要求修改：' : '评审有异议：', ...(result.findings ?? []).map((finding) => `- ${String(finding)}`)].join('\n');
+        if (gate === 'plan') {
+          await this.revisePlan(taskId, feedback).catch(() => undefined);
+        } else {
+          await this.requestChanges(taskId, feedback).catch(() => undefined);
+        }
+      }
       return updated;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -841,6 +849,9 @@ export class Orchestrator {
         this.notify('gate', updated.title, 'gate.plan', task.id);
         this.publishTask(updated);
         this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', usage: { tokens: result.tokens, steps: result.steps } } });
+        if (this.autopilotFor(task)) {
+          setTimeout(() => void this.confirm(task.id).catch(() => undefined), 50);
+        }
         return;
       }
 
@@ -884,6 +895,9 @@ export class Orchestrator {
       this.publishTask(updated);
       this.deps.bus.publish({ type: 'run.changes', runId: run.id, taskId: task.id, payload: { meta } });
       this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', usage: { tokens: result.tokens, steps: result.steps } } });
+      if (this.autopilotFor(task)) {
+        setTimeout(() => void this.complete(task.id, { merge: true }).catch(() => undefined), 50);
+      }
     } catch (error) {
       const aborted = controller.signal.aborted;
       const message = error instanceof EngineError ? error.message : error instanceof HostError ? `${error.message}${error.detail ? `：${error.detail}` : ''}` : String(error);
@@ -1008,6 +1022,9 @@ export class Orchestrator {
         this.notify('gate', updated.title, 'gate.plan', task.id);
         this.publishTask(updated);
         this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', usage: { tokens: result.tokens, steps: result.steps } } });
+        if (this.autopilotFor(task)) {
+          setTimeout(() => void this.confirm(task.id).catch(() => undefined), 50);
+        }
         return;
       }
 
@@ -1039,6 +1056,9 @@ export class Orchestrator {
       this.publishTask(updated);
       this.deps.bus.publish({ type: 'run.changes', runId: run.id, taskId: task.id, payload: { meta } });
       this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', usage: { tokens: result.tokens, steps: result.steps } } });
+      if (this.autopilotFor(task)) {
+        setTimeout(() => void this.complete(task.id, { merge: true }).catch(() => undefined), 50);
+      }
     } catch (error) {
       const aborted = controller.signal.aborted;
       const message = error instanceof EngineError ? error.message : error instanceof HostError ? `${error.message}${error.detail ? `：${error.detail}` : ''}` : String(error);
@@ -1279,6 +1299,10 @@ export class Orchestrator {
       .join('\n\n');
     const memory = agent ? this.deps.repo.agentMemory(agent.id).content : '';
     return { skills: skills || null, memory: memory || null };
+  }
+
+  private autopilotFor(task: Task): boolean {
+    return Boolean(task.topicId && this.deps.repo.getTopic(task.topicId)?.autopilot);
   }
 
   private async providerFor(agent: Agent | null): Promise<ApiProvider | null> {

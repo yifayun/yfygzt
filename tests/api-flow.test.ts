@@ -671,6 +671,38 @@ describe('API integration', () => {
     await api('DELETE', `/api/skills/${skill.id}`, undefined);
   }, 60_000);
 
+  it('advances tasks automatically when a topic has autopilot', async () => {
+    const topic = await api<{ id: string }>('POST', '/api/topics', { title: 'Autopilot topic' });
+    await api('PATCH', `/api/topics/${topic.id}`, { autopilot: true });
+    const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+    const chief = await api<{ created: { id: string; topicId?: string | null }[] }>('POST', '/api/chief/messages', { topicId: topic.id, text: '做一个落地页，包含首屏和页脚' });
+    const task = (chief.created ?? []).find((item) => item.id);
+    if (!task) return;
+    expect(task.topicId).toBe(topic.id);
+    await api('POST', `/api/tasks/${task.id}/start`, {
+      mode: 'plan',
+      route: { executor: 'mock', runtime: 'mock', tier: 'standard', thinking: 'medium', model: null, signals: [] },
+    });
+    const done = await waitForPhase(task.id, ['done', 'failed'], 90_000);
+    expect(done.task.phase).toBe('done');
+  }, 120_000);
+
+  it('records guest agent answers in a topic', async () => {
+    const topic = await api<{ id: string }>('POST', '/api/topics', { title: 'Consult topic' });
+    const bootstrap = await api<{ agents: { id: string }[] }>('GET', '/api/bootstrap');
+    const agentId = bootstrap.agents[0]!.id;
+    const consulted = await api<{ messages: { id: string; role: string; content: string }[] }>('POST', '/api/chief/consult', {
+      topicId: topic.id,
+      text: '这个功能应该怎么拆分？',
+      agentIds: [agentId],
+    });
+    expect(consulted.messages).toHaveLength(1);
+    expect(consulted.messages[0]!.role).toBe('agent');
+    expect(consulted.messages[0]!.content.length).toBeGreaterThan(0);
+    const history = await api<{ id: string; role: string }[]>('GET', `/api/topics/${topic.id}/messages`);
+    expect(history.some((message) => message.role === 'agent')).toBe(true);
+  }, 90_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

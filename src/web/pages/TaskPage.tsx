@@ -355,6 +355,8 @@ export function TaskPage() {
                       {agent.name}
                     </DropdownItem>
                   ))}
+                <DropdownSeparator />
+                <DropdownItem onSelect={() => reviewTask.mutate({ id: task.id, autoRevise: true })}>{t('task.reviewAuto')}</DropdownItem>
               </DropdownContent>
             </Dropdown>
           ) : null}

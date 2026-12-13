@@ -347,4 +347,8 @@ export const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
+  `
+  ALTER TABLE topics ADD COLUMN autopilot INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE tasks ADD COLUMN topic_id TEXT;
+  `,
 ];

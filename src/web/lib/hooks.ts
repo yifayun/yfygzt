@@ -170,8 +170,8 @@ export function useDoneTask() {
 export function useReviewTask() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: ({ id, reviewerAgentId }: { id: string; reviewerAgentId?: string | null }) =>
-      api.post<Task>(`/api/tasks/${id}/review`, { reviewerAgentId: reviewerAgentId ?? null }),
+    mutationFn: ({ id, reviewerAgentId, autoRevise }: { id: string; reviewerAgentId?: string | null; autoRevise?: boolean }) =>
+      api.post<Task>(`/api/tasks/${id}/review`, { reviewerAgentId: reviewerAgentId ?? null, autoRevise: Boolean(autoRevise) }),
     onSuccess: (task) => invalidate(['task', task.id], ['tasks'], ['bootstrap'], ['notifications']),
   });
 }
@@ -1071,5 +1071,22 @@ export function useSaveAgentMemory() {
   return useMutation({
     mutationFn: ({ agentId, content }: { agentId: string; content: string }) => api.put<{ content: string }>(`/api/agents/${agentId}/memory`, { content }),
     onSuccess: (_data, variables) => invalidate(['agent-memory', variables.agentId]),
+  });
+}
+
+export function useSetTopicAutopilot() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ topicId, autopilot }: { topicId: string; autopilot: boolean }) =>
+      api.patch<{ id: string; autopilot: boolean }>(`/api/topics/${topicId}`, { autopilot }),
+    onSuccess: () => invalidate(['bootstrap'], ['topic']),
+  });
+}
+
+export function useConsultAgents() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { topicId: string; text: string; agentIds: string[] }) => api.post<{ messages: Message[] }>('/api/chief/consult', body),
+    onSuccess: (_data, variables) => invalidate(['topic', variables.topicId], ['bootstrap']),
   });
 }

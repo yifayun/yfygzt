@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Archive, ArrowUp, AtSign, Download, FileText, GitBranch, Loader2, MoreHorizontal, Paperclip, SquarePen, Sparkles, Zap } from 'lucide-react';
 import type { Message, Task } from '../../../shared/types';
-import { useBootstrap, useChiefSend, useCompactTopic, useCreateTopic, useDeleteTopic, useTasks, useTopicMessages } from '../../lib/hooks';
+import { useBootstrap, useChiefSend, useCompactTopic, useConsultAgents, useCreateTopic, useDeleteTopic, useSetTopicAutopilot, useTasks, useTopicMessages } from '../../lib/hooks';
 import { useAppStore } from '../../store/app';
 import { useT } from '../../i18n';
 import { formatRelative } from '../../lib/format';
@@ -109,13 +109,34 @@ function SystemMessage({ message, onOpenTask }: { message: Message; onOpenTask: 
 export function Composer({ topicId, disabled }: { topicId: string | null; disabled?: boolean }) {
   const t = useT();
   const [value, setValue] = useState('');
-  const [auto, setAuto] = useState(false);
   const send = useChiefSend();
+  const consult = useConsultAgents();
+  const bootstrap = useBootstrap();
+  const [guests, setGuests] = useState<string[]>([]);
+  const [guestOpen, setGuestOpen] = useState(false);
+  const setAutopilot = useSetTopicAutopilot();
+  const auto = Boolean(bootstrap.data?.topics.find((topic) => topic.id === topicId)?.autopilot);
   const ref = useRef<HTMLTextAreaElement>(null);
 
   const submit = () => {
     const text = value.trim();
     if (!text || !topicId || send.isPending) return;
+    if (guests.length) {
+      consult.mutate(
+        { topicId, text, agentIds: guests },
+        {
+          onError: (error: Error) => {
+            toast.error(error.message);
+            setValue(text);
+          },
+          onSuccess: () => {
+            setValue('');
+            setGuests([]);
+          },
+        },
+      );
+      return;
+    }
     setValue('');
     send.mutate(
       { topicId, text },
@@ -136,7 +157,42 @@ export function Composer({ topicId, disabled }: { topicId: string | null; disabl
   }, [value]);
 
   return (
-    <div className="shrink-0 px-3 pb-3">
+    <div className="relative shrink-0 px-3 pb-3">
+      {guests.length ? (
+        <div className="mb-1 flex flex-wrap items-center gap-1">
+          {guests.map((id) => {
+            const agent = bootstrap.data?.agents.find((item) => item.id === id);
+            return (
+              <span key={id} className="flex items-center gap-1 rounded-full border border-brand/30 bg-brand/10 px-2 py-0.5 text-[10px] text-brand">
+                {agent?.avatar} {agent?.name}
+                <button type="button" onClick={() => setGuests((current) => current.filter((item) => item !== id))}>×</button>
+              </span>
+            );
+          })}
+          <span className="text-[10px] text-faint">{t('workspace.guestHint')}</span>
+        </div>
+      ) : null}
+      {guestOpen ? (
+        <div className="absolute bottom-[76px] left-3 z-20 w-[280px] rounded-xl border border-line bg-surface p-2 shadow-[var(--shadow-pop)]">
+          <div className="mb-1 text-[10px] text-faint">{t('workspace.pickGuests')}</div>
+          <div className="max-h-[220px] space-y-0.5 overflow-y-auto scroll-thin">
+            {(bootstrap.data?.agents ?? []).map((agent) => (
+              <button
+                key={agent.id}
+                type="button"
+                onClick={() =>
+                  setGuests((current) => (current.includes(agent.id) ? current.filter((item) => item !== agent.id) : current.length >= 3 ? current : [...current, agent.id]))
+                }
+                className={cn('flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px]', guests.includes(agent.id) ? 'bg-brand/10 text-brand' : 'text-muted hover:bg-raised')}
+              >
+                <span>{agent.avatar}</span>
+                <span className="min-w-0 flex-1 truncate">{agent.name}</span>
+                <span className="text-[9px] text-faint">{agent.role}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="rounded-xl border border-line bg-surface px-3 py-2 focus-within:border-line-strong">
         <textarea
           ref={ref}
@@ -154,7 +210,7 @@ export function Composer({ topicId, disabled }: { topicId: string | null; disabl
         />
         <div className="mt-1 flex items-center gap-1 text-faint">
           <Tip label="@ mention" side="top">
-            <IconButton className="h-7 w-7" aria-label="@">
+            <IconButton className={cn('h-7 w-7', guestOpen && 'bg-raised text-brand')} aria-label="@" onClick={() => setGuestOpen((open) => !open)}>
               <AtSign className="h-3.5 w-3.5" />
             </IconButton>
           </Tip>
@@ -165,7 +221,7 @@ export function Composer({ topicId, disabled }: { topicId: string | null; disabl
           </Tip>
           <button
             type="button"
-            onClick={() => setAuto((current) => !current)}
+            onClick={() => topicId && setAutopilot.mutate({ topicId, autopilot: !auto })}
             className={cn(
               'ml-1 rounded-md border px-1.5 py-[1px] text-[9.5px] tracking-wider',
               auto ? 'border-brand/40 bg-brand/10 text-brand' : 'border-line text-faint hover:text-muted',
@@ -180,7 +236,7 @@ export function Composer({ topicId, disabled }: { topicId: string | null; disabl
             variant="primary"
             size="icon"
             className="h-7 w-7"
-            disabled={!value.trim() || !topicId || disabled || send.isPending}
+            disabled={!value.trim() || !topicId || disabled || send.isPending || consult.isPending}
             onClick={submit}
             aria-label={t('workspace.send')}
           >
@@ -350,7 +406,7 @@ export function ChiefChat({ topicId }: { topicId: string | null }) {
                 ? { name: bootstrap?.members[0]?.name ?? 'You', color: '#6EA8FE' }
                 : message.role === 'chief'
                   ? { name: 'Chief', avatar: '🧭', color: '#A78BFA' }
-                  : { name: 'Agent', avatar: '🤖', color: '#34D3B4' };
+                  : { name: String(message.meta?.agentName ?? 'Agent'), avatar: String(message.meta?.avatar ?? '🤖'), color: String(message.meta?.color ?? '#34D3B4') };
               void taskById;
               return (
                 <div key={message.id} className={cn('flex gap-2.5', isUser && 'flex-row-reverse')}>

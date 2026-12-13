@@ -654,3 +654,13 @@ resources.pak / *.dll / locales / …
 - API：`/api/skills` CRUD/versions/rollback，`/api/agents/:id/memory`
 - 测试：技能版本/回滚、记忆保存、prompt 注入；全套 78 个测试通过
 - 截图：`docs/screenshots/skills.png`
+
+
+## 64. Autopilot / @Agent 客座 / 评审自动修订（0.9.5）
+
+- 话题 Autopilot：持久化 `topics.autopilot`；plan 完成自动确认、build 完成自动合并；任务新增 `topic_id`
+- Chief 创建的 task 绑定话题；Autopilot 下 plan→build→merge 全自动（冲突仍停 review）
+- @Agent 客座：Composer @ 选择最多 3 个 Agent，`POST /api/chief/consult` 直接调用各自模型回答，写入话题 agent 消息
+- 独立评审：可选择评审 Agent；「评审并自动修订」在 verdict=revise 时自动 requestChanges/revisePlan
+- 测试：Autopilot 话题任务从 plan 自动走到 done；客座 Agent 回答写入话题；全套 80 个测试通过
+- 截图：`docs/screenshots/autopilot.png`、`agent-guests.png`

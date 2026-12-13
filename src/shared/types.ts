@@ -247,6 +247,7 @@ export interface Task {
   repoId?: string | null;
   parentId?: string | null;
   repoIds?: string[] | null;
+  topicId?: string | null;
 }
 
 export interface RunRepo {
@@ -337,6 +338,7 @@ export interface Topic {
   brief: TopicBrief | null;
   status: 'active' | 'archived';
   pinned: boolean;
+  autopilot?: boolean;
   createdAt: number;
   lastActiveAt: number;
   unread: number;

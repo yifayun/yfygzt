@@ -24,9 +24,11 @@ export async function runChief(options: {
   text: string;
   taskIndex: Task[];
   provider?: ApiProvider | null;
+  topicId?: string | null;
 }): Promise<ChiefOutcome> {
   const { repo, orchestrator, agents, text, taskIndex } = options;
   const project = options.project ?? repo.listProjects()[0] ?? null;
+  const topicId = options.topicId ?? null;
   if (!project) {
     return { reply: '还没有项目。先在左侧「新建 → 新建项目」里绑定一个仓库，我就能开始拆任务了。', created: [] };
   }
@@ -67,6 +69,7 @@ export async function runChief(options: {
             createdBy: 'chief',
             origin: 'chief',
             tagIds: [],
+            topicId,
           });
           created.push(task);
         }
@@ -97,6 +100,7 @@ export async function runChief(options: {
       createdBy: 'chief',
       origin: 'chief',
       tagIds: [],
+      topicId,
     });
     created.push(task);
   }
