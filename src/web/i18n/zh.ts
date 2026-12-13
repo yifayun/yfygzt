@@ -837,6 +837,16 @@ export const zh = {
     apiEmpty: '未配置渠道；到「设置 → Yunapi 中转站」粘贴密钥一键配置。',
     usageHint: '{{tasks}} 个任务 · {{runs}} 次运行（本机累计）',
   },
+  computer: {
+    title: '桌面控制',
+    subtitle: 'Computer Use：截图、点击、输入本机桌面',
+    refresh: '截屏',
+    type: '输入',
+    typePlaceholder: '要输入的文字…',
+    typed: '已输入',
+    unavailable: '当前环境不支持桌面截图',
+    hint: '点击图片会把坐标映射到真实屏幕；只在本机可用。',
+  },
   runs: {
     title: '运行历史',
     subtitle: '所有 Agent 运行记录，可重试并换 Agent / 机器',

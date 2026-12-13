@@ -837,6 +837,16 @@ export const en = {
     apiEmpty: 'No channel yet — open Settings → Yunapi relay and paste a key.',
     usageHint: '{{tasks}} tasks · {{runs}} runs (local totals)',
   },
+  computer: {
+    title: 'Computer use',
+    subtitle: 'Screenshot, click and type on this desktop',
+    refresh: 'Capture',
+    type: 'Type',
+    typePlaceholder: 'Text to type…',
+    typed: 'Typed',
+    unavailable: 'Screen capture is unavailable here',
+    hint: 'Clicks map from the image to real screen coordinates; local machine only.',
+  },
   runs: {
     title: 'Run history',
     subtitle: 'Every agent run; retry or switch agent / machine',

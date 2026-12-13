@@ -16,6 +16,7 @@ import type { HostRegistry } from './hosts';
 import type { Orchestrator } from './orchestrator';
 import type { SecretCodec } from './crypto';
 import { listConnectorItems } from './connectors';
+import { captureScreen, clickScreen, sendKey, typeText } from './computer';
 import { runChief } from './chief';
 import { TOOLS, mcpToken, registerMcp, rotateMcpToken } from './mcp';
 import { resolveProvider, summarizeUsage, testStoredProvider } from './providers';
@@ -1402,6 +1403,44 @@ export function createApp(ctx: AppContext): FastifyInstance {
       return {};
     }
   };
+
+  app.get('/api/computer/screen', async (request, reply) => {
+    try {
+      return await captureScreen();
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.post('/api/computer/click', async (request, reply) => {
+    const body = (request.body ?? {}) as { x?: number; y?: number; button?: 'left' | 'right' };
+    try {
+      await clickScreen(Number(body.x ?? 0), Number(body.y ?? 0), body.button === 'right' ? 'right' : 'left');
+      return { ok: true };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.post('/api/computer/type', async (request, reply) => {
+    const body = (request.body ?? {}) as { text?: string };
+    try {
+      await typeText(String(body.text ?? ''));
+      return { ok: true };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.post('/api/computer/key', async (request, reply) => {
+    const body = (request.body ?? {}) as { key?: string };
+    try {
+      await sendKey(String(body.key ?? ''));
+      return { ok: true };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
 
   app.get('/api/daemons', async () => ({ workers: repo.daemonWorkers(), configured: Boolean(repo.getMeta('daemon_token_cipher')) }));
 

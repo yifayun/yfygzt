@@ -780,3 +780,12 @@ resources.pak / *.dll / locales / …
 - 云机器复用 SSH 主机（地址/用户/凭据），机器类型选择新增 WSL / Cloud VM
 - 机器创建校验与端口/认证默认值适配
 - 测试：创建 WSL 与 Cloud 机器并删除；全套 89 个测试通过（WSL probe 在未安装环境会超时）
+
+
+## 78. Computer Use（0.10.9）
+
+- `GET /api/computer/screen` 截图，`POST /api/computer/click|type|key` 控制本机桌面
+- 新页面 `/computer`：桌面截图、坐标点击映射、文本输入、常用按键
+- 仅 Windows 本机可用；截图不入库
+- 测试：截图接口返回有效尺寸与 base64
+- 安全提示：截图包含桌面内容，不要上传/分享含敏感信息的截图

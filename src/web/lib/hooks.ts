@@ -1309,3 +1309,25 @@ export function useDeleteDaemon() {
   const invalidate = useInvalidate();
   return useMutation({ mutationFn: (id: string) => api.del(`/api/daemons/${id}`), onSuccess: () => invalidate(['daemons']) });
 }
+
+export function useComputerScreen() {
+  return useQuery({
+    queryKey: ['computer-screen'],
+    queryFn: () => api.get<{ width: number; height: number; base64: string }>('/api/computer/screen'),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
+export function useComputerClick() {
+  return useMutation({ mutationFn: (body: { x: number; y: number; button?: 'left' | 'right' }) => api.post<{ ok: boolean }>('/api/computer/click', body) });
+}
+
+export function useComputerType() {
+  return useMutation({ mutationFn: (body: { text: string }) => api.post<{ ok: boolean }>('/api/computer/type', body) });
+}
+
+export function useComputerKey() {
+  return useMutation({ mutationFn: (body: { key: string }) => api.post<{ ok: boolean }>('/api/computer/key', body) });
+}

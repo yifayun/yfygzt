@@ -931,6 +931,14 @@ describe('API integration', () => {
     await api('DELETE', `/api/machines/${wsl.machine.id}`, undefined);
   }, 60_000);
 
+  it('captures the local desktop for computer use', async () => {
+    if (process.platform !== 'win32') return;
+    const screen = await api<{ width: number; height: number; base64: string }>('GET', '/api/computer/screen');
+    expect(screen.width).toBeGreaterThan(0);
+    expect(screen.height).toBeGreaterThan(0);
+    expect(screen.base64.length).toBeGreaterThan(1000);
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;
