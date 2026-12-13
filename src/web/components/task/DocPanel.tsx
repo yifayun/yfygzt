@@ -227,7 +227,22 @@ function DiffView({
 export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Task; detail: TaskDetail; onSendFeedback?: (text: string) => void ; onClose?: () => void }) {
   const t = useT();
   const language = useAppStore((state) => state.language);
-  const [tab, setTab] = useState<DocTab>('plan');
+  const [tab, setTab] = useState<DocTab>(() => {
+    try {
+      const saved = localStorage.getItem(`yfy.doc.${task.id}.tab`) as DocTab | null;
+      return saved ?? 'plan';
+    } catch {
+      return 'plan';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`yfy.doc.${task.id}.tab`, tab);
+    } catch {
+      // storage unavailable
+    }
+  }, [task.id, tab]);
   const [planVersion, setPlanVersion] = useState<number | null>(null);
   const [changesVersion, setChangesVersion] = useState<number | null>(null);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);

@@ -693,3 +693,14 @@ resources.pak / *.dll / locales / …
 - 设置「OAuth 连接」区块：配置、连接、断开
 - 测试：mock OAuth 服务完成 start→callback→连接保存→断开；全套 82 个测试通过
 - 截图：`docs/screenshots/oauth-settings.png`
+
+
+## 68. 编辑器 tabs / 分栏预览 / 文件拖拽（0.9.9）
+
+- FileExplorer 多文件 tabs，可关闭；tabs/active 按任务存 localStorage
+- Markdown 分栏预览：Monaco + 渲染并行
+- 文件树 Ctrl+P 聚焦搜索，Enter 打开第一个结果
+- 支持把文本文件拖入编辑器区域写入 worktree 根目录
+- DocPanel 当前 tab 按任务持久化，刷新后恢复
+- 实测：README.md + about.md 两个 tab、Monaco 渲染；截图 `editor-tabs.png`
+- 全套 82 个测试通过

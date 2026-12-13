@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, File, FileCode2, FileText, Folder, FolderOpen, Image, Save } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronRight, Columns2, File, FileCode2, FileText, Folder, FolderOpen, Image, Save, X } from 'lucide-react';
 import Editor from '@monaco-editor/react';
 import '../../lib/monaco';
 import { useSaveWorktreeFile, useWorktreeFile, useWorktreeFiles } from '../../lib/hooks';
@@ -69,11 +69,61 @@ export function FileExplorer({ taskId }: { taskId: string }) {
   const treeQuery = useWorktreeFiles(taskId, true);
   const [filter, setFilter] = useState('');
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [selected, setSelected] = useState<string | null>(null);
+  const [tabs, setTabs] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(`yfy.files.${taskId}.tabs`) ?? '[]') as string[];
+    } catch {
+      return [];
+    }
+  });
+  const [selected, setSelected] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(`yfy.files.${taskId}.active`);
+    } catch {
+      return null;
+    }
+  });
   const [draft, setDraft] = useState('');
   const [preview, setPreview] = useState(false);
+  const [split, setSplit] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const filterRef = useRef<HTMLInputElement>(null);
   const fileQuery = useWorktreeFile(taskId, selected, Boolean(selected));
   const save = useSaveWorktreeFile();
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`yfy.files.${taskId}.tabs`, JSON.stringify(tabs));
+      if (selected) localStorage.setItem(`yfy.files.${taskId}.active`, selected);
+    } catch {
+      // storage unavailable
+    }
+  }, [taskId, tabs, selected]);
+
+  const openFile = (path: string) => {
+    setSelected(path);
+    setTabs((current) => (current.includes(path) ? current : [...current, path]));
+  };
+
+  const closeTab = (path: string) => {
+    setTabs((current) => {
+      const next = current.filter((item) => item !== path);
+      if (selected === path) setSelected(next[next.length - 1] ?? null);
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'p') {
+        event.preventDefault();
+        filterRef.current?.focus();
+        filterRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const tree = useMemo(() => {
     const files = (treeQuery.data?.files ?? []).filter((path) => !filter.trim() || path.toLowerCase().includes(filter.trim().toLowerCase()));
@@ -129,6 +179,7 @@ export function FileExplorer({ taskId }: { taskId: string }) {
                 })
               }
               className="flex w-full items-center gap-1 rounded px-1.5 py-[3px] text-left text-[11px] text-muted hover:bg-raised/60 hover:text-ink"
+              title={node.path}
               style={{ paddingLeft: 6 + depth * 10 }}
             >
               {open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
@@ -143,7 +194,7 @@ export function FileExplorer({ taskId }: { taskId: string }) {
         <button
           key={node.path}
           type="button"
-          onClick={() => setSelected(node.path)}
+          onClick={() => openFile(node.path)}
           className={cn(
             'flex w-full items-center gap-1 rounded px-1.5 py-[3px] text-left text-[11px]',
             selected === node.path ? 'bg-raised text-ink' : 'text-muted hover:bg-raised/60 hover:text-ink',
@@ -157,11 +208,43 @@ export function FileExplorer({ taskId }: { taskId: string }) {
       );
     });
 
+  const onDrop = async (files: FileList | null) => {
+    setDragOver(false);
+    for (const file of Array.from(files ?? [])) {
+      if (file.size > 2 * 1024 * 1024) {
+        toast.error(`${file.name}: 文件过大`);
+        continue;
+      }
+      const textual = file.type.startsWith('text/') || /\.(md|txt|json|ts|tsx|js|jsx|css|html|yml|yaml|toml|py|sh|sql)$/i.test(file.name);
+      if (!textual) {
+        toast.error(`${file.name}: 仅支持文本文件拖入`);
+        continue;
+      }
+      const content = await file.text();
+      await new Promise<void>((resolve) => {
+        save.mutate(
+          { taskId, path: file.name, content },
+          {
+            onSuccess: () => {
+              openFile(file.name);
+              toast.success(`${file.name} 已写入`);
+              resolve();
+            },
+            onError: (error) => {
+              toast.error(error instanceof Error ? error.message : String(error));
+              resolve();
+            },
+          },
+        );
+      });
+    }
+  };
+
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex w-[230px] shrink-0 flex-col border-r border-line">
         <div className="border-b border-line p-1.5">
-          <Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={t('task.searchFiles')} className="h-6 text-[10.5px]" />
+          <Input ref={filterRef} value={filter} onChange={(event) => setFilter(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && tree.length) { const first = tree[0]; openFile(first.dir ? first.children[0]?.path ?? first.path : first.path); } }} placeholder={t('task.searchFiles')} className="h-6 text-[10.5px]" />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-1 scroll-thin">
           {treeQuery.isLoading ? (
@@ -176,7 +259,12 @@ export function FileExplorer({ taskId }: { taskId: string }) {
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div
+        className={cn('flex min-w-0 flex-1 flex-col', dragOver && 'ring-1 ring-inset ring-brand/50')}
+        onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(event) => { event.preventDefault(); void onDrop(event.dataTransfer.files); }}
+      >
         {!selected ? (
           <EmptyState icon={<FileCode2 className="h-5 w-5" />} title={t('task.files')} hint={t('task.pickFile')} />
         ) : fileQuery.isLoading ? (
@@ -185,14 +273,40 @@ export function FileExplorer({ taskId }: { taskId: string }) {
           </div>
         ) : fileQuery.data ? (
           <>
+            {tabs.length ? (
+              <div className="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-line scroll-thin">
+                {tabs.map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setSelected(tab)}
+                    className={cn(
+                      'group flex max-w-[190px] shrink-0 items-center gap-1 border-r border-line px-2 text-[10.5px]',
+                      selected === tab ? 'bg-surface text-ink' : 'bg-raised/40 text-muted hover:text-ink',
+                    )}
+                  >
+                    <span className="truncate">{tab.split('/').pop()}</span>
+                    <span className="rounded p-0.5 text-faint opacity-0 group-hover:opacity-100" onClick={(event) => { event.stopPropagation(); closeTab(tab); }}>
+                      <X className="h-2.5 w-2.5" />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-2 text-[10.5px] text-faint">
               <span className="min-w-0 flex-1 truncate font-mono text-muted">{fileQuery.data.path}</span>
               {dirty ? <span className="text-waiting">●</span> : null}
               <span>{Math.max(1, Math.round(fileQuery.data.size / 1024))} KB</span>
               {!binary && fileQuery.data.mime === 'text/markdown' ? (
-                <Button variant="ghost" size="xs" onClick={() => setPreview((value) => !value)}>
-                  {preview ? t('task.editFile') : t('task.preview')}
-                </Button>
+                <>
+                  <Button variant="ghost" size="xs" onClick={() => setPreview((value) => !value)}>
+                    {preview ? t('task.editFile') : t('task.preview')}
+                  </Button>
+                  <Button variant={split ? 'primary' : 'ghost'} size="xs" onClick={() => { setPreview(false); setSplit((value) => !value); }}>
+                    <Columns2 className="mr-1 h-3 w-3" />
+                    {t('task.splitPreview')}
+                  </Button>
+                </>
               ) : null}
               <Button variant="secondary" size="xs" disabled={!dirty || binary || save.isPending} onClick={saveFile}>
                 <Save className="mr-1 h-3 w-3" />
@@ -213,6 +327,21 @@ export function FileExplorer({ taskId }: { taskId: string }) {
               ) : preview && fileQuery.data.mime === 'text/markdown' ? (
                 <div className="h-full overflow-y-auto px-4 py-3 scroll-thin">
                   <Markdown content={draft} />
+                </div>
+              ) : split && fileQuery.data.mime === 'text/markdown' ? (
+                <div className="grid h-full grid-cols-2 divide-x divide-line">
+                  <Editor
+                    height="100%"
+                    path={fileQuery.data.path}
+                    language="markdown"
+                    value={draft}
+                    onChange={(value) => setDraft(value ?? '')}
+                    theme="vs-dark"
+                    options={{ fontSize: 12, fontFamily: 'JetBrains Mono, Consolas, monospace', minimap: { enabled: false }, scrollBeyondLastLine: false, wordWrap: 'on', automaticLayout: true, padding: { top: 8 } }}
+                  />
+                  <div className="h-full overflow-y-auto px-4 py-3 scroll-thin">
+                    <Markdown content={draft} />
+                  </div>
                 </div>
               ) : (
                 <Editor
