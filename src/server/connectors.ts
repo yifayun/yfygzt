@@ -38,6 +38,62 @@ function jiraBase(domain: string): string {
   return (process.env.JIRA_API_BASE ?? `https://${domain}`).replace(/\/+$/, '');
 }
 
+export interface ConnectorItem {
+  id: string;
+  title: string;
+  description: string;
+  url: string | null;
+  source: 'linear' | 'jira' | 'slack';
+}
+
+export async function listConnectorItems(repo: Repo, secrets: SecretCodec, provider: 'linear' | 'jira' | 'slack'): Promise<{ items: ConnectorItem[]; error?: string }> {
+  const items: ConnectorItem[] = [];
+  if (provider === 'linear') {
+    const key = (await readSecret(repo, secrets, 'connector_linear_key')) || (await oauthAccess(repo, secrets, 'linear'));
+    if (!key) return { items, error: '未配置 Linear API Key' };
+    const response = await fetch(linearBase(), {
+      method: 'POST',
+      headers: { authorization: key, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'query { issues(first: 50) { nodes { identifier title description url } } }' }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    const data = (await response.json()) as {
+      errors?: { message?: string }[];
+      data?: { issues?: { nodes?: { identifier?: string; title?: string; description?: string; url?: string }[] } };
+    };
+    if (!response.ok || data.errors?.length) return { items, error: `Linear：${data.errors?.[0]?.message ?? `HTTP ${response.status}`}` };
+    for (const issue of data.data?.issues?.nodes ?? []) {
+      if (!issue.identifier || !issue.title) continue;
+      items.push({ id: issue.identifier, title: issue.title, description: issue.description ?? '', url: issue.url ?? null, source: 'linear' });
+    }
+    return { items };
+  }
+  if (provider === 'jira') {
+    const domain = repo.getMeta('connector_jira_domain') ?? '';
+    const email = repo.getMeta('connector_jira_email') ?? '';
+    const token = await readSecret(repo, secrets, 'connector_jira_token');
+    if (!domain || !email || !token) return { items, error: '未配置 Jira 域名/邮箱/Token' };
+    const jql = repo.getMeta('connector_jira_jql') ?? 'order by created DESC';
+    const basic = Buffer.from(`${email}:${token}`).toString('base64');
+    const response = await fetch(`${jiraBase(domain)}/rest/api/3/search?jql=${encodeURIComponent(jql)}&maxResults=30`, {
+      headers: { authorization: `Basic ${basic}`, accept: 'application/json' },
+      signal: AbortSignal.timeout(20_000),
+    });
+    const data = (await response.json()) as {
+      errorMessages?: string[];
+      issues?: { key?: string; fields?: { summary?: string; description?: unknown } }[];
+    };
+    if (!response.ok || data.errorMessages?.length) return { items, error: `Jira：${data.errorMessages?.[0] ?? `HTTP ${response.status}`}` };
+    for (const issue of data.issues ?? []) {
+      if (!issue.key || !issue.fields?.summary) continue;
+      const description = typeof issue.fields.description === 'string' ? issue.fields.description : JSON.stringify(issue.fields.description ?? '').slice(0, 2000);
+      items.push({ id: issue.key, title: issue.fields.summary, description, url: `https://${domain}/browse/${issue.key}`, source: 'jira' });
+    }
+    return { items };
+  }
+  return { items, error: '暂不支持' };
+}
+
 /** Poll Slack/Linear/Jira for new items and create tasks (deduplicated by origin). */
 export async function syncConnectors(repo: Repo, secrets: SecretCodec): Promise<ConnectorSummary> {
   const projectId = repo.getMeta('connector_project');

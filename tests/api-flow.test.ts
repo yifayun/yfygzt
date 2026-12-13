@@ -863,6 +863,31 @@ describe('API integration', () => {
     }
   }, 120_000);
 
+  it('lists Linear issues for the connector drawer', async () => {
+    let lastQuery = '';
+    const linear = http.createServer((request, response) => {
+      request.on('data', (chunk) => { lastQuery += String(chunk); });
+      request.on('end', () => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ data: { issues: { nodes: [{ identifier: 'ENG-1', title: 'Fix login', description: 'The login page is broken', url: 'https://linear.app/issue/ENG-1' }] } } }));
+      });
+    });
+    await new Promise<void>((resolve) => linear.listen(0, '127.0.0.1', () => resolve()));
+    const linearPort = (linear.address() as AddressInfo).port;
+    process.env.LINEAR_API_BASE = `http://127.0.0.1:${linearPort}`;
+    try {
+      await api('PUT', '/api/connectors/config', { linearKey: 'lin_test' });
+      const items = await api<{ items: { id: string; title: string }[]; error?: string }>('GET', '/api/connectors/items?provider=linear');
+      expect(items.error).toBeUndefined();
+      expect(items.items[0]?.id).toBe('ENG-1');
+      expect(lastQuery).toContain('issues');
+      await api('PUT', '/api/connectors/config', { linearKey: '' });
+    } finally {
+      delete process.env.LINEAR_API_BASE;
+      linear.close();
+    }
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

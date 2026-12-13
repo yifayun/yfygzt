@@ -1267,3 +1267,20 @@ export function useSubmitGithubReview() {
     onSuccess: (_data, variables) => invalidate(['task-github', variables.taskId]),
   });
 }
+
+export interface ConnectorItem {
+  id: string;
+  title: string;
+  description: string;
+  url: string | null;
+  source: 'linear' | 'jira' | 'slack';
+}
+
+export function useConnectorItems(provider: 'linear' | 'jira' | 'slack', enabled: boolean) {
+  return useQuery({
+    queryKey: ['connector-items', provider],
+    queryFn: () => api.get<{ items: ConnectorItem[]; error?: string }>(`/api/connectors/items?provider=${provider}`),
+    enabled,
+    staleTime: 60_000,
+  });
+}

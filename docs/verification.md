@@ -756,3 +756,11 @@ resources.pak / *.dll / locales / …
 - API：`GET /api/tasks/:id/github`、`POST /api/tasks/:id/github/review`
 - 自动用 build 分支查找 head PR；无 PR 时提示
 - 测试：mock GitHub 返回 PR/checks/reviews 并提交 review；全套 86 个测试通过
+
+
+## 75. Linear / Jira 抽屉（0.10.6）
+
+- `GET /api/connectors/items?provider=linear|jira` 实时读取条目
+- 设置连接器新增「浏览条目」抽屉：Linear/Jira 切换、查看描述、打开原链接、一键建任务
+- 创建任务归属连接器配置的项目
+- 测试：mock Linear GraphQL 返回 ENG-1 并可列出；全套 87 个测试通过

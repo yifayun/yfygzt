@@ -15,6 +15,7 @@ import type { EventBus } from './events';
 import type { HostRegistry } from './hosts';
 import type { Orchestrator } from './orchestrator';
 import type { SecretCodec } from './crypto';
+import { listConnectorItems } from './connectors';
 import { runChief } from './chief';
 import { TOOLS, mcpToken, registerMcp, rotateMcpToken } from './mcp';
 import { resolveProvider, summarizeUsage, testStoredProvider } from './providers';
@@ -1606,6 +1607,17 @@ export function createApp(ctx: AppContext): FastifyInstance {
     await secret('connector_linear_key', body.linearKey);
     await secret('connector_jira_token', body.jiraToken);
     return connectorConfig();
+  });
+
+  app.get('/api/connectors/items', async (request, reply) => {
+    const query = request.query as { provider?: string };
+    const provider = query.provider ?? 'linear';
+    if (!['linear', 'jira', 'slack'].includes(provider)) return reply.code(400).send({ error: '不支持的连接器' });
+    try {
+      return await listConnectorItems(repo, ctx.secrets, provider as 'linear' | 'jira' | 'slack');
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   app.post('/api/connectors/sync', async (request, reply) => {

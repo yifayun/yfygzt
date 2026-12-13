@@ -47,6 +47,7 @@ import { RuntimeTemplates } from '../components/RuntimeTemplates';
 import { ProviderDialog } from '../components/dialogs/ProviderDialog';
 import { OAuthSettings } from '../components/OAuthSettings';
 import { BotSettings } from '../components/BotSettings';
+import { ConnectorDrawer } from '../components/ConnectorDrawer';
 import { YunapiPanel } from '../components/YunapiPanel';
 import { toast } from 'sonner';
 
@@ -85,6 +86,7 @@ export function SettingsPage() {
   const saveConnectors = useSaveConnectorConfig();
   const syncConnectors = useSyncConnectors();
   const [connProject, setConnProject] = useState('');
+  const [browseOpen, setBrowseOpen] = useState(false);
   const [slackToken, setSlackToken] = useState('');
   const [slackChannel, setSlackChannel] = useState('');
   const [linearKey, setLinearKey] = useState('');
@@ -463,6 +465,9 @@ export function SettingsPage() {
               >
                 {t('settings.saveConnectors')}
               </Button>
+              <Button variant="secondary" size="sm" onClick={() => setBrowseOpen(true)}>
+                {t('settings.browseConnectors')}
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
@@ -481,6 +486,8 @@ export function SettingsPage() {
               </Button>
             </div>
           </section>
+
+          <ConnectorDrawer open={browseOpen} onOpenChange={setBrowseOpen} />
 
           <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
             <div className="flex items-center gap-2">
