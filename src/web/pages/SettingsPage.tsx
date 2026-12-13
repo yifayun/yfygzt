@@ -49,6 +49,8 @@ import { OAuthSettings } from '../components/OAuthSettings';
 import { BotSettings } from '../components/BotSettings';
 import { DaemonSettings } from '../components/DaemonSettings';
 import { SecretSettings } from '../components/SecretSettings';
+import { MemberSettings } from '../components/MemberSettings';
+import { PushSettings } from '../components/PushSettings';
 import { ConnectorDrawer } from '../components/ConnectorDrawer';
 import { YunapiPanel } from '../components/YunapiPanel';
 import { toast } from 'sonner';
@@ -393,6 +395,8 @@ export function SettingsPage() {
             </div>
           </section>
 
+          <PushSettings />
+          <MemberSettings />
           <SecretSettings />
           <DaemonSettings />
           <BotSettings />

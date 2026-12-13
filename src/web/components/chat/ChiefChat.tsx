@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Archive, ArrowUp, AtSign, Download, FileText, GitBranch, Loader2, MoreHorizontal, Paperclip, SquarePen, Sparkles, Zap } from 'lucide-react';
+import { Archive, ArrowUp, AtSign, Download, FileText, GitBranch, Loader2, Mic, MicOff, MoreHorizontal, Paperclip, SquarePen, Sparkles, Zap } from 'lucide-react';
 import type { Message, Task } from '../../../shared/types';
 import { useBootstrap, useChiefSend, useCompactTopic, useConsultAgents, useCreateTopic, useDeleteTopic, useSetTopicAutopilot, useTasks, useTopicMessages } from '../../lib/hooks';
 import { useAppStore } from '../../store/app';
@@ -10,6 +10,7 @@ import { Avatar, Badge, Button, Dropdown, DropdownContent, DropdownItem, Dropdow
 import { Markdown } from '../Markdown';
 import { toast } from 'sonner';
 import { downloadFile } from '../../lib/download';
+import { useSpeechInput } from '../../lib/speech';
 
 function NoticePill({ text, tone = 'neutral' }: { text: string; tone?: 'neutral' | 'danger' }) {
   return (
@@ -117,6 +118,7 @@ export function Composer({ topicId, disabled }: { topicId: string | null; disabl
   const setAutopilot = useSetTopicAutopilot();
   const auto = Boolean(bootstrap.data?.topics.find((topic) => topic.id === topicId)?.autopilot);
   const ref = useRef<HTMLTextAreaElement>(null);
+  const speech = useSpeechInput((text) => setValue((current) => (current ? `${current} ${text}` : text)));
 
   const submit = () => {
     const text = value.trim();
@@ -232,6 +234,16 @@ export function Composer({ topicId, disabled }: { topicId: string | null; disabl
             AUTO
           </button>
           <span className="ml-auto text-[10px] text-faint">⏎ {t('workspace.send')}</span>
+          <Tip label={speech.supported ? t('workspace.voice') : t('workspace.voiceUnsupported')} side="top">
+            <IconButton
+              className={cn('h-7 w-7', speech.listening && 'bg-danger/15 text-danger')}
+              disabled={!speech.supported}
+              aria-label={t('workspace.voice')}
+              onClick={speech.toggle}
+            >
+              {speech.listening ? <MicOff className="h-3.5 w-3.5 animate-pulse" /> : <Mic className="h-3.5 w-3.5" />}
+            </IconButton>
+          </Tip>
           <Button
             variant="primary"
             size="icon"

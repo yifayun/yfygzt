@@ -1355,3 +1355,27 @@ export function useDeleteSecret() {
   const invalidate = useInvalidate();
   return useMutation({ mutationFn: (key: string) => api.del(`/api/secrets/${encodeURIComponent(key)}`), onSuccess: () => invalidate(['secrets']) });
 }
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  avatar: string;
+  role: string;
+}
+
+export function useMembers() {
+  return useQuery({ queryKey: ['members'], queryFn: () => api.get<{ members: TeamMember[] }>('/api/members') });
+}
+
+export function useAddMember() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (input: { name: string; role: string }) => api.post<{ id: string }>('/api/members', input),
+    onSuccess: () => invalidate(['members']),
+  });
+}
+
+export function useDeleteMember() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (id: string) => api.del(`/api/members/${id}`), onSuccess: () => invalidate(['members']) });
+}

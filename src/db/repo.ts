@@ -131,7 +131,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.10.10',
+      version: '0.10.11',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -185,12 +185,17 @@ export class Repo {
     ]);
   }
 
-  listMembers(): { id: string; name: string; avatar: string }[] {
+  listMembers(): { id: string; name: string; avatar: string; role: string }[] {
     return this.db.all<Row>('SELECT * FROM members ORDER BY rowid').map((row) => ({
       id: String(row.id),
       name: String(row.name),
       avatar: String(row.avatar),
+      role: String(row.role ?? 'member'),
     }));
+  }
+
+  deleteMember(id: string): void {
+    this.db.run('DELETE FROM members WHERE id = ?', [id]);
   }
 
   getOwner(): { id: string; name: string; avatar: string } {

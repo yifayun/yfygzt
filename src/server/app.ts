@@ -17,6 +17,7 @@ import type { Orchestrator } from './orchestrator';
 import type { SecretCodec } from './crypto';
 import { listConnectorItems } from './connectors';
 import { captureScreen, clickScreen, sendKey, typeText } from './computer';
+import { ensureVapid, listSubscriptions, removeSubscription, saveSubscription, sendToAll } from './push';
 import { runChief } from './chief';
 import { TOOLS, mcpToken, registerMcp, rotateMcpToken } from './mcp';
 import { resolveProvider, summarizeUsage, testStoredProvider } from './providers';
@@ -1441,6 +1442,43 @@ export function createApp(ctx: AppContext): FastifyInstance {
       return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
     }
   });
+
+  app.get('/api/members', async () => ({ members: repo.listMembers() }));
+
+  app.post('/api/members', async (request, reply) => {
+    const body = (request.body ?? {}) as { name?: string; role?: string };
+    const name = (body.name ?? '').trim();
+    if (!name) return reply.code(400).send({ error: '成员名称不能为空' });
+    const role = ['admin', 'member', 'viewer'].includes(body.role ?? '') ? body.role! : 'member';
+    const id = crypto.randomUUID();
+    repo.addMember({ id, name, avatar: '', role });
+    return reply.code(201).send({ id });
+  });
+
+  app.delete('/api/members/:id', async (request) => {
+    repo.deleteMember((request.params as { id: string }).id);
+    return { ok: true };
+  });
+
+  app.get('/api/push/key', async () => {
+    const keys = await ensureVapid(repo, ctx.secrets);
+    return { publicKey: keys.publicKey, subscriptions: listSubscriptions(repo).length };
+  });
+
+  app.post('/api/push/subscribe', async (request, reply) => {
+    const body = (request.body ?? {}) as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+    if (!body.endpoint || !body.keys?.p256dh || !body.keys?.auth) return reply.code(400).send({ error: '推送订阅不完整' });
+    saveSubscription(repo, { endpoint: body.endpoint, keys: { p256dh: body.keys.p256dh, auth: body.keys.auth } });
+    return { ok: true, subscriptions: listSubscriptions(repo).length };
+  });
+
+  app.post('/api/push/unsubscribe', async (request) => {
+    const body = (request.body ?? {}) as { endpoint?: string };
+    if (body.endpoint) removeSubscription(repo, body.endpoint);
+    return { ok: true, subscriptions: listSubscriptions(repo).length };
+  });
+
+  app.post('/api/push/test', async () => sendToAll(repo, ctx.secrets, { title: '易付云工作台', body: '推送连接成功', url: '/' }));
 
   app.get('/api/secrets', async () => ({
     secrets: repo.teamSecrets().map((item) => ({ key: item.key, note: item.note, updatedAt: item.updatedAt })),

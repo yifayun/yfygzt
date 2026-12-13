@@ -797,3 +797,12 @@ resources.pak / *.dll / locales / …
 - 设置自动化表单支持每日时间；运行列表显示「HH:MM 每日」
 - team_secrets 表 + `/api/secrets` 加密 CRUD，设置页「团队 Secret」
 - 测试：09:30 每日任务 nextRunAt 正确；Secret 保存/列表/删除；全套 91 个测试通过
+
+
+## 80. 团队角色、PWA 推送与语音输入（0.10.11）
+
+- 团队成员复用 members 表，增加角色（admin/member/viewer）；设置页可添加/删除
+- PWA 推送：VAPID 密钥加密保存、订阅存取、web-push 测试发送；设置页「启用推送」
+- Service Worker 增加 push/notificationclick，缓存版本 v2
+- Chief 输入框支持 Web Speech API 语音输入（中文/英文自动）
+- 测试：成员角色、推送订阅注册/注销；全套 94 个测试通过

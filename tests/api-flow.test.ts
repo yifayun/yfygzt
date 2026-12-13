@@ -956,6 +956,28 @@ describe('API integration', () => {
     await api('DELETE', `/api/schedules/${schedule.id}`, undefined);
   }, 30_000);
 
+  it('registers and removes PWA push subscriptions', async () => {
+    const first = await api<{ publicKey: string; subscriptions: number }>('GET', '/api/push/key');
+    expect(first.publicKey.length).toBeGreaterThan(20);
+    expect((await api<{ publicKey: string }>('GET', '/api/push/key')).publicKey).toBe(first.publicKey);
+    const result = await api<{ subscriptions: number }>('POST', '/api/push/subscribe', {
+      endpoint: 'https://push.example/sub-1',
+      keys: { p256dh: 'p256dh-test', auth: 'auth-test' },
+    });
+    expect(result.subscriptions).toBe(first.subscriptions + 1);
+    const removed = await api<{ subscriptions: number }>('POST', '/api/push/unsubscribe', { endpoint: 'https://push.example/sub-1' });
+    expect(removed.subscriptions).toBe(first.subscriptions);
+  }, 30_000);
+
+  it('manages team members and roles', async () => {
+    const created = await api<{ id: string }>('POST', '/api/members', { name: '测试成员', role: 'viewer' });
+    expect(created.id).toBeTruthy();
+    const listed = await api<{ members: { id: string; name: string; role: string }[] }>('GET', '/api/members');
+    expect(listed.members.find((item) => item.id === created.id)?.role).toBe('viewer');
+    await api('DELETE', `/api/members/${created.id}`, undefined);
+    expect((await api<{ members: { id: string }[] }>('GET', '/api/members')).members.some((item) => item.id === created.id)).toBe(false);
+  }, 30_000);
+
   it('stores encrypted team secrets', async () => {
     await api('PUT', '/api/secrets/DEPLOY_TOKEN', { value: 'super-secret', note: 'deploy' });
     const listed = await api<{ secrets: { key: string; note: string | null; cipher?: string }[] }>('GET', '/api/secrets');
