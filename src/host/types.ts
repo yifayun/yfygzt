@@ -38,7 +38,7 @@ export interface HostStat {
  */
 export interface Host {
   readonly machineId: string;
-  readonly kind: 'local' | 'ssh';
+  readonly kind: 'local' | 'ssh' | 'wsl';
   readonly label: string;
 
   exec(argv: string[], options?: ExecOptions): Promise<ExecResult>;

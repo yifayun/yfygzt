@@ -505,6 +505,7 @@ export const en = {
     tier_heavy: 'Heavy',
   },
   machine: {
+    kind: 'Machine type',
     title: 'Machines',
     local: 'This computer',
     ssh: 'SSH server',

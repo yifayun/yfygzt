@@ -22,7 +22,7 @@ export type ThinkingLevel = 'low' | 'medium' | 'high';
 
 export type Tier = 'light' | 'standard' | 'heavy';
 
-export type MachineKind = 'local' | 'ssh';
+export type MachineKind = 'local' | 'ssh' | 'cloud' | 'wsl';
 
 export type MachineStatus = 'online' | 'offline' | 'checking' | 'error' | 'unknown';
 

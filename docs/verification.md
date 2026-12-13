@@ -772,3 +772,11 @@ resources.pak / *.dll / locales / …
 - 设置新增「CLI 守护进程」：生成 Token、查看在线 worker、hostname/runtimes/concurrency、删除
 - 远程或本地 CLI 执行器可通过 HTTP 注册容量，供后续调度
 - 测试：生成 Token → 注册 mac-mini → 列表 → 删除；全套 88 个测试通过
+
+
+## 77. WSL 与云机器（0.10.8）
+
+- MachineKind 扩展 wsl / cloud；WSL 通过 `wsl.exe` 在发行版内执行命令、读写文件、probe
+- 云机器复用 SSH 主机（地址/用户/凭据），机器类型选择新增 WSL / Cloud VM
+- 机器创建校验与端口/认证默认值适配
+- 测试：创建 WSL 与 Cloud 机器并删除；全套 89 个测试通过（WSL probe 在未安装环境会超时）

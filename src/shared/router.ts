@@ -12,7 +12,7 @@ export interface RouterAvailability {
 }
 
 export interface RouterMachine {
-  kind: 'local' | 'ssh';
+  kind: 'local' | 'ssh' | 'cloud' | 'wsl';
   git: boolean;
   node: boolean;
   claude: boolean;

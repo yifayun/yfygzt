@@ -505,6 +505,7 @@ export const zh = {
     tier_heavy: '重',
   },
   machine: {
+    kind: '机器类型',
     title: '机器',
     local: '本机',
     ssh: 'SSH 服务器',

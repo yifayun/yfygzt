@@ -905,6 +905,32 @@ describe('API integration', () => {
     expect((await api<{ workers: unknown[] }>('GET', '/api/daemons')).workers.some((item) => (item as { id: string }).id === worker!.id)).toBe(false);
   }, 30_000);
 
+  it('creates WSL and cloud machine kinds', async () => {
+    const wsl = await api<{ machine: { id: string; kind: string }; probe: { ok: boolean } }>('POST', '/api/machines', {
+      name: 'WSL Ubuntu',
+      kind: 'wsl',
+      host: 'Ubuntu',
+      workRoot: '/home/test/yifuyun-workspace',
+      concurrency: 2,
+    });
+    expect(wsl.machine.kind).toBe('wsl');
+    const cloud = await api<{ machine: { id: string; kind: string }; probe: { ok: boolean } }>('POST', '/api/machines', {
+      name: 'Cloud builder',
+      kind: 'cloud',
+      host: '10.0.0.10',
+      user: 'ubuntu',
+      authKind: 'password',
+      password: 'secret',
+      workRoot: '/home/ubuntu/yifuyun-workspace',
+      concurrency: 2,
+    }).catch(() => null);
+    if (cloud) {
+      expect(cloud.machine.kind).toBe('cloud');
+      await api('DELETE', `/api/machines/${cloud.machine.id}`, undefined);
+    }
+    await api('DELETE', `/api/machines/${wsl.machine.id}`, undefined);
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

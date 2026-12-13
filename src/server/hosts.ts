@@ -5,6 +5,7 @@ import type { Host } from '../host/types';
 import { HostError } from '../host/types';
 import { LocalHost } from '../host/local';
 import { SshHost, TrustRequiredError } from '../host/ssh';
+import { WslHost } from '../host/wsl';
 import { buildRuntimeArgv, presetById, runtimeName } from '../shared/runtimes';
 import { effectivePreset, effectivePresets } from './runtime-config';
 import type { SecretCodec } from './crypto';
@@ -48,6 +49,7 @@ export class HostRegistry {
 
   private async create(machine: Machine): Promise<Host> {
     if (machine.kind === 'local') return new LocalHost(machine.id);
+    if (machine.kind === 'wsl') return new WslHost(machine.id, machine.host || 'Ubuntu');
     if (!machine.host || !machine.user) throw new HostError('SSH 机器缺少地址或用户名');
     const secrets = this.repo.getMachineSecrets(machine.id);
     const password = secrets.secret ? await this.codec.decrypt(secrets.secret) : undefined;
@@ -81,7 +83,7 @@ export class HostRegistry {
     let host: Host;
     try {
       host = await this.get(machineId);
-      steps.push({ key: 'connect', ok: true, detail: machine.kind === 'local' ? '本地主机可用' : `${machine.user}@${machine.host}:${machine.port ?? 22} 已连接` });
+      steps.push({ key: 'connect', ok: true, detail: machine.kind === 'local' ? '本地主机可用' : machine.kind === 'wsl' ? `WSL ${machine.host ?? ''} 已连接` : `${machine.user}@${machine.host}:${machine.port ?? 22} 已连接` });
     } catch (error) {
       if (error instanceof TrustRequiredError) {
         steps.push({ key: 'fingerprint', ok: false, detail: `需要确认指纹 SHA256:${error.fingerprint}` });

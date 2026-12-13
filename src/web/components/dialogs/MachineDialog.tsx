@@ -22,7 +22,7 @@ export function MachineDialog({ open, machine, onOpenChange }: { open: boolean; 
   const suggestions = useSshSuggestions(open);
   const [form, setForm] = useState({
     name: '',
-    kind: 'ssh' as 'ssh' | 'local',
+    kind: 'ssh' as 'ssh' | 'local' | 'cloud' | 'wsl',
     host: '',
     port: '22',
     user: '',
@@ -64,11 +64,11 @@ export function MachineDialog({ open, machine, onOpenChange }: { open: boolean; 
     host: form.host.trim() || null,
     port: Number(form.port) || 22,
     user: form.user.trim() || null,
-    authKind: form.kind === 'ssh' ? form.authKind : null,
+    authKind: form.kind === 'ssh' || form.kind === 'cloud' ? form.authKind : null,
     password: form.authKind === 'password' ? form.password || undefined : undefined,
     keyPath: form.authKind === 'key' ? form.keyPath || undefined : undefined,
     passphrase: form.passphrase || undefined,
-    workRoot: form.workRoot.trim() || (form.kind === 'ssh' ? `/home/${form.user || 'user'}/yifuyun-workspace` : ''),
+    workRoot: form.workRoot.trim() || (form.kind === 'ssh' || form.kind === 'cloud' ? `/home/${form.user || 'user'}/yifuyun-workspace` : form.kind === 'wsl' ? `/home/${form.user || 'user'}/yifuyun-workspace` : ''),
     concurrency: Number(form.concurrency) || 3,
   });
 
@@ -156,6 +156,13 @@ export function MachineDialog({ open, machine, onOpenChange }: { open: boolean; 
         }
       >
         <div className="space-y-3.5">
+          <Field label={t('machine.kind')}>
+            <Select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value as 'ssh' | 'cloud' | 'wsl' })}>
+              <option value="ssh">SSH Server</option>
+              <option value="cloud">Cloud VM (SSH)</option>
+              <option value="wsl">WSL</option>
+            </Select>
+          </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('machine.name')}>
               <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="prod-builder" />

@@ -46,7 +46,7 @@ export interface AppContext {
 
 const machineSchema = z.object({
   name: z.string().min(1),
-  kind: z.enum(['local', 'ssh']),
+  kind: z.enum(['local', 'ssh', 'cloud', 'wsl']),
   host: z.string().nullish(),
   port: z.number().int().min(1).max(65535).nullish(),
   user: z.string().nullish(),
@@ -1008,8 +1008,11 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const parsed = machineSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: '机器参数不合法', detail: parsed.error.message });
     const data = parsed.data;
-    if (data.kind === 'ssh' && (!data.host || !data.user)) {
-      return reply.code(400).send({ error: 'SSH 机器需要地址与用户名' });
+    if (data.kind === 'wsl' && !data.host) {
+      return reply.code(400).send({ error: 'WSL 机器需要发行版名称' });
+    }
+    if ((data.kind === 'ssh' || data.kind === 'cloud') && (!data.host || !data.user)) {
+      return reply.code(400).send({ error: 'SSH/云机器需要地址与用户名' });
     }
     const secretCipher = data.password ? await ctx.secrets.encrypt(data.password) : null;
     const keyCipher = data.privateKey ? await ctx.secrets.encrypt(data.privateKey) : null;
@@ -1018,9 +1021,9 @@ export function createApp(ctx: AppContext): FastifyInstance {
       name: data.name,
       kind: data.kind,
       host: data.host ?? null,
-      port: data.port ?? (data.kind === 'ssh' ? 22 : null),
+      port: data.port ?? (data.kind === 'ssh' || data.kind === 'cloud' ? 22 : null),
       user: data.user ?? null,
-      authKind: data.authKind ?? (data.kind === 'ssh' ? 'key' : null),
+      authKind: data.authKind ?? (data.kind === 'ssh' || data.kind === 'cloud' ? 'key' : null),
       secretCipher: data.authKind === 'key' ? keyCipher : secretCipher,
       keyPath: data.keyPath ?? null,
       passphraseCipher,
