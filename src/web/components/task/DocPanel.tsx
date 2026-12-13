@@ -243,7 +243,8 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
   const plan = plans.find((item) => item.version === planVersion) ?? plans[0] ?? null;
   const changeArtifact = changes.find((item) => item.version === changesVersion) ?? changes[0] ?? null;
   const meta = (changeArtifact?.meta ?? null) as ChangesMeta | null;
-  const diff = useDiff(task.id, changeArtifact?.id ?? null, selectedFile);
+  const [selectedRepo, setSelectedRepo] = useState<string | null>(null);
+  const diff = useDiff(task.id, changeArtifact?.id ?? null, selectedFile, selectedRepo);
   const push = usePushTaskBranch();
   const amend = useAmendCommit();
   const createPr = useCreatePr();
@@ -409,7 +410,21 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
           <GitBranch className="h-3 w-3 text-brand" />
           <span className="font-mono text-muted">{buildRun.branch}</span>
           {buildRun.headSha ? <span className="font-mono">{buildRun.headSha.slice(0, 7)}</span> : null}
-          <div className="ml-auto flex items-center gap-1">
+          {meta?.repos?.length ? (
+            <select
+              value={selectedRepo ?? meta.repos[0]?.repoId ?? ''}
+              onChange={(event) => {
+                setSelectedRepo(event.target.value);
+                setSelectedFile(null);
+              }}
+              className="h-6 shrink-0 rounded border border-line bg-canvas px-1 text-[10.5px] text-muted"
+            >
+              {meta.repos.map((item) => (
+                <option key={item.repoId} value={item.repoId}>{item.name}</option>
+              ))}
+            </select>
+          ) : null}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             <Button
               size="xs"
               variant="ghost"

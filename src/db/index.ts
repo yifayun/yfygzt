@@ -56,6 +56,11 @@ export class Db {
         this.db.exec('COMMIT');
       } catch (error) {
         this.db.exec('ROLLBACK');
+        const message = error instanceof Error ? error.message : String(error);
+        if (/duplicate column name/i.test(message)) {
+          this.run('INSERT INTO schema_migrations (version) VALUES (?)', [version]);
+          return;
+        }
         throw error;
       }
     });

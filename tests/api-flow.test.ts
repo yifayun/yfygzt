@@ -428,33 +428,61 @@ describe('API integration', () => {
     expect((await api<{ quota: { enabled: boolean } }>('GET', '/api/usage')).quota.enabled).toBe(false);
   }, 60_000);
 
-  it('creates a task group across repositories', async () => {
+  it('runs one agent task across multiple repository worktrees', async () => {
     const git = await resolveLocalGit();
     expect(git).toBeTruthy();
-    const repoPath = path.join(dataDir, 'group-repo');
+    const repoPath = path.join(dataDir, 'multi-repo');
     fs.mkdirSync(repoPath, { recursive: true });
     execFileSync(git!, ['init', '-b', 'main'], { cwd: repoPath, stdio: 'pipe' });
-    fs.writeFileSync(path.join(repoPath, 'README.md'), 'group repo');
+    fs.writeFileSync(path.join(repoPath, 'README.md'), 'multi repo');
     execFileSync(git!, ['add', '-A'], { cwd: repoPath, stdio: 'pipe' });
     execFileSync(git!, ['-c', 'user.name=Test', '-c', 'user.email=test@yfy.local', 'commit', '-m', 'base'], { cwd: repoPath, stdio: 'pipe' });
 
     const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;
-    const repos = await api<{ repos: { id: string; isPrimary: boolean }[] }>('GET', `/api/projects/${project.id}/repos`);
-    const secondary = await api<{ id: string }>('POST', `/api/projects/${project.id}/repos`, { name: 'group-repo', repoPath, baseBranch: 'main' });
+    const repos = await api<{ repos: { id: string; name: string; isPrimary: boolean }[] }>('GET', `/api/projects/${project.id}/repos`);
+    const secondary = await api<{ id: string; name: string }>('POST', `/api/projects/${project.id}/repos`, { name: 'multi-repo', repoPath, baseBranch: 'main' });
     const primary = repos.repos.find((item) => item.isPrimary)!;
 
-    const parent = await api<{ id: string }>('POST', '/api/tasks', {
+    const task = await api<{ id: string; repoIds: string[] | null }>('POST', '/api/tasks', {
       projectId: project.id,
-      title: 'cross repo group',
+      title: 'single agent multi repo',
       spec: 'touch both repos',
       repoIds: [primary.id, secondary.id],
     });
-    const children = await api<{ children: { id: string; repoId: string; parentId: string }[] }>('GET', `/api/tasks/${parent.id}/children`);
-    expect(children.children).toHaveLength(2);
-    expect(new Set(children.children.map((item) => item.repoId)).size).toBe(2);
-    expect(children.children.every((item) => item.parentId === parent.id)).toBe(true);
-  }, 60_000);
+    expect(task.repoIds?.sort()).toEqual([primary.id, secondary.id].sort());
+
+    await api('POST', `/api/tasks/${task.id}/start`, {
+      mode: 'plan',
+      route: { executor: 'mock', runtime: 'mock', tier: 'standard', thinking: 'medium', model: null, signals: [] },
+    });
+    await waitForPhase(task.id, ['confirm']);
+
+    const tree = await api<{ files: string[] }>('GET', `/api/tasks/${task.id}/tree`);
+    expect(tree.files.some((file) => file.startsWith(`${secondary.name}/`))).toBe(true);
+
+    for (const repository of [primary, secondary]) {
+      await api('PUT', `/api/tasks/${task.id}/file`, { path: `${repository.id}/.multi-test.md`, content: repository.name });
+    }
+    await api('POST', `/api/tasks/${task.id}/confirm`, {});
+    await waitForPhase(task.id, ['review']);
+    const detail = await api<{ changes: { meta?: { repos?: { name: string }[] } }[] }>('GET', `/api/tasks/${task.id}`);
+    expect(detail.changes[0]?.meta?.repos?.length).toBe(2);
+
+    const checkpoint = await api<{ checkpoint: { id: string } }>('POST', `/api/tasks/${task.id}/checkpoints`, { message: 'multi checkpoint' });
+    const checkpoints = await api<{ checkpoints: { id: string }[] }>('GET', `/api/tasks/${task.id}/checkpoints`);
+    expect(checkpoints.checkpoints.some((item) => item.id === checkpoint.checkpoint.id)).toBe(true);
+    const restored = await api<{ headSha: string }>('POST', `/api/tasks/${task.id}/checkpoints/${checkpoint.checkpoint.id}/restore`, {});
+    expect(restored.headSha).toBeTruthy();
+    const amended = await api<{ headSha: string }>('POST', `/api/tasks/${task.id}/commit-message`, { message: 'multi commit message' });
+    expect(amended.headSha).toBeTruthy();
+
+    await api('POST', `/api/tasks/${task.id}/done`, { merge: true });
+    await waitForPhase(task.id, ['done']);
+    expect(fs.existsSync(path.join(repoPath, '.multi-test.md'))).toBe(true);
+    const log = execFileSync(git!, ['log', '--oneline'], { cwd: repoPath, stdio: 'pipe' }).toString();
+    expect(log).toContain('Merge branch');
+  }, 180_000);
 
   it('applies orca.yaml setup and worktreeinclude files', async () => {
     const git = await resolveLocalGit();

@@ -304,4 +304,11 @@ export const MIGRATIONS: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  `
+  ALTER TABLE tasks ADD COLUMN repo_ids TEXT;
+  ALTER TABLE runs ADD COLUMN repos TEXT;
+  `,
+  `
+  ALTER TABLE tasks ADD COLUMN parent_id TEXT;
+  `,
 ];

@@ -616,3 +616,13 @@ resources.pak / *.dll / locales / …
 - 移动端：抽屉侧栏、单栏工作台、全屏任务面板（0.8.9）
 - 测试：uiDensity 持久化；全套 75 个测试通过
 - 截图：`compact-density.png`、`command-palette.png`
+
+
+## 60. 单 Agent 跨多仓库（0.9.1）
+
+- 任务支持 `repoIds`：一个任务创建多个仓库 worktree，放在同一任务根目录下，Agent 以根目录为 cwd 一次运行
+- run 记录每个仓库的 worktree/baseSha/headSha；构建后逐仓库 commit，changes meta 聚合 `repos`，文件路径带仓库前缀
+- diff 支持 `repo` 参数，DocPanel 多仓库时显示仓库下拉；文件树/文件读写支持 `<repo>/path`
+- 合并、推送、检查点、提交信息 amend 逐仓库执行；本机 CLI 模式不支持多仓库
+- 测试：两个仓库 → 单任务 plan/build/review → 检查点/回滚/amend → 合并，验证两仓库都出现 Merge 与文件；全套 75 个测试通过
+- 截图：`docs/screenshots/multi-repo-run.png`

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { nanoid } from 'nanoid';
-import type { Agent, ChangesMeta, Machine, Phase, Project, Route, Run, Task } from '../shared/types';
+import type { Agent, ChangesMeta, Machine, Phase, Project, ProjectRepo, Route, Run, RunRepo, Task } from '../shared/types';
 import { transition, type TaskAction } from '../shared/state-machine';
 import { slugify } from '../shared/utils';
 import type { Repo } from '../db/repo';
@@ -176,17 +176,17 @@ export class Orchestrator {
     }
   }
 
-  private async worktreeContext(taskId: string): Promise<{ host: Awaited<ReturnType<HostRegistry['get']>>; worktree: string; run: Run }> {
+  private async worktreeContext(taskId: string): Promise<{ host: Awaited<ReturnType<HostRegistry['get']>>; worktree: string; run: Run; repos: RunRepo[] | null }> {
     const task = this.requireTask(taskId);
     const project = this.requireProject(task.projectId);
     const machine = this.requireMachine(task.machineId ?? project.machineId);
-    const run = [...this.deps.repo.listRuns(taskId)].reverse().find((item) => item.kind === 'build' && item.worktree);
+    const run = [...this.deps.repo.listRuns(taskId)].reverse().find((item) => item.worktree && item.kind !== 'merge');
     if (!run?.worktree) throw new HostError('还没有构建结果', '先完成一次构建再操作 worktree');
     const host =
       project.cliPlacement === 'local'
         ? await this.deps.hosts.get((this.deps.repo.listMachines().find((item) => item.kind === 'local') ?? machine).id)
         : await this.deps.hosts.get(machine.id);
-    return { host, worktree: run.worktree, run };
+    return { host, worktree: run.worktree, run, repos: run.repos ?? null };
   }
 
   private safeRelativePath(rel: string): string {
@@ -198,17 +198,32 @@ export class Orchestrator {
   }
 
   async listWorktreeFiles(taskId: string): Promise<{ worktree: string; files: string[] }> {
-    const { host, worktree } = await this.worktreeContext(taskId);
-    const result = await host.exec(['git', '-C', worktree, 'ls-files', '--cached', '--others', '--exclude-standard'], { timeoutMs: 60_000 });
-    if (result.code !== 0) throw new HostError('读取文件列表失败', (result.stderr || result.stdout).trim().slice(0, 500));
-    const files = [...new Set(result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))].sort().slice(0, 5000);
-    return { worktree, files };
+    const { host, worktree, repos } = await this.worktreeContext(taskId);
+    const roots = repos?.length ? repos.map((item) => ({ root: item.worktree, prefix: `${item.name}/` })) : [{ root: worktree, prefix: '' }];
+    const files: string[] = [];
+    for (const item of roots) {
+      const result = await host.exec(['git', '-c', 'core.quotepath=false', '-C', item.root, 'ls-files', '--cached', '--others', '--exclude-standard'], { timeoutMs: 60_000 });
+      if (result.code !== 0) throw new HostError('读取文件列表失败', (result.stderr || result.stdout).trim().slice(0, 500));
+      for (const line of result.stdout.split(/\r?\n/)) {
+        const file = line.trim();
+        if (file) files.push(`${item.prefix}${file}`);
+      }
+    }
+    return { worktree, files: [...new Set(files)].sort().slice(0, 5000) };
   }
 
   async readWorktreeFile(taskId: string, rel: string): Promise<{ path: string; content: string; base64: boolean; truncated: boolean; size: number; mime: string }> {
-    const { host, worktree } = await this.worktreeContext(taskId);
-    const relative = this.safeRelativePath(rel);
-    const full = host.join(worktree, relative);
+    const { host, worktree, repos } = await this.worktreeContext(taskId);
+    let relative = this.safeRelativePath(rel);
+    let base = worktree;
+    if (repos?.length) {
+      const [head, ...rest] = relative.split('/');
+      const target = repos.find((item) => item.name === head || item.repoId === head);
+      if (!target || !rest.length) throw new HostError('请选择仓库内的文件', rel);
+      base = target.worktree;
+      relative = rest.join('/');
+    }
+    const full = host.join(base, relative);
     const stat = await host.stat(full);
     if (!stat) throw new HostError('文件不存在', relative);
     if (stat.isDirectory) throw new HostError('这是一个目录', relative);
@@ -232,17 +247,50 @@ export class Orchestrator {
   }
 
   async writeWorktreeFile(taskId: string, rel: string, content: string): Promise<{ path: string; size: number }> {
-    const { host, worktree } = await this.worktreeContext(taskId);
-    const relative = this.safeRelativePath(rel);
-    const full = host.join(worktree, relative);
+    const { host, worktree, repos } = await this.worktreeContext(taskId);
+    let relative = this.safeRelativePath(rel);
+    let base = worktree;
+    if (repos?.length) {
+      const [head, ...rest] = relative.split('/');
+      const target = repos.find((item) => item.name === head || item.repoId === head);
+      if (!target || !rest.length) throw new HostError('请选择仓库内的文件', rel);
+      base = target.worktree;
+      relative = rest.join('/');
+    }
+    const full = host.join(base, relative);
     const parent = full.slice(0, Math.max(full.lastIndexOf('/'), full.lastIndexOf('\\')));
     if (parent && parent.length > worktree.length) await host.mkdirp(parent);
     await host.writeFile(full, content);
     return { path: relative, size: Buffer.byteLength(content) };
   }
 
-  async listCheckpoints(taskId: string): Promise<{ id: string; sha: string; message: string; createdAt: number }[]> {
-    const { host, worktree } = await this.worktreeContext(taskId);
+  async listCheckpoints(taskId: string): Promise<{ id: string; sha: string; message: string; createdAt: number; repos?: string[] }[]> {
+    const { host, worktree, repos } = await this.worktreeContext(taskId);
+    if (repos?.length) {
+      const merged = new Map<string, { id: string; sha: string; message: string; createdAt: number; repos: string[] }>();
+      for (const item of repos) {
+        const listing = await host.exec(
+          ['git', '-C', item.worktree, 'for-each-ref', '--format=%(refname)|%(objectname)|%(committerdate:unix)|%(subject)', `refs/yfy/checkpoints/${taskId}/${item.repoId}/`],
+          { timeoutMs: 30_000 },
+        );
+        if (listing.code !== 0) continue;
+        for (const line of listing.stdout.split(/\r?\n/)) {
+          const [ref, sha, date, ...message] = line.trim().split('|');
+          if (!ref) continue;
+          const id = ref.split('/').pop() ?? '';
+          if (!id) continue;
+          const existing = merged.get(id);
+          if (existing) {
+            existing.createdAt = Math.max(existing.createdAt, Number(date ?? 0) * 1000);
+            existing.message = message.join('|') || existing.message;
+            existing.repos.push(item.name);
+          } else {
+            merged.set(id, { id, sha: sha ?? '', message: message.join('|'), createdAt: Number(date ?? 0) * 1000, repos: [item.name] });
+          }
+        }
+      }
+      return [...merged.values()].sort((a, b) => b.createdAt - a.createdAt);
+    }
     const result = await host.exec(
       ['git', '-C', worktree, 'for-each-ref', '--format=%(refname)|%(objectname)|%(committerdate:unix)|%(subject)', `refs/yfy/checkpoints/${taskId}/`],
       { timeoutMs: 30_000 },
@@ -264,8 +312,27 @@ export class Orchestrator {
       .sort((a, b) => b.createdAt - a.createdAt);
   }
 
-  async createCheckpoint(taskId: string, message: string): Promise<{ id: string; sha: string; message: string; createdAt: number }> {
-    const { host, worktree } = await this.worktreeContext(taskId);
+  async createCheckpoint(taskId: string, message: string): Promise<{ id: string; sha: string; message: string; createdAt: number; repos?: string[] }> {
+    const { host, worktree, repos } = await this.worktreeContext(taskId);
+    if (repos?.length) {
+      const id = `${Date.now()}`;
+      const shas: string[] = [];
+      for (const item of repos) {
+        await host.exec(['git', '-C', item.worktree, 'add', '-A'], { timeoutMs: 60_000 });
+        const tree = await host.exec(['git', '-C', item.worktree, 'write-tree'], { timeoutMs: 60_000 });
+        if (tree.code !== 0) throw new HostError(`创建 ${item.name} 检查点失败`, (tree.stderr || tree.stdout).trim().slice(0, 500));
+        const commit = await host.exec(
+          ['git', '-C', item.worktree, '-c', 'user.name=YFY Agent', '-c', 'user.email=agent@yfy.local', 'commit-tree', tree.stdout.trim(), '-p', 'HEAD', '-m', message],
+          { timeoutMs: 60_000 },
+        );
+        if (commit.code !== 0) throw new HostError(`创建 ${item.name} 检查点失败`, (commit.stderr || commit.stdout).trim().slice(0, 500));
+        const sha = commit.stdout.trim();
+        const update = await host.exec(['git', '-C', item.worktree, 'update-ref', `refs/yfy/checkpoints/${taskId}/${item.repoId}/${id}`, sha], { timeoutMs: 30_000 });
+        if (update.code !== 0) throw new HostError(`保存 ${item.name} 检查点失败`, (update.stderr || update.stdout).trim().slice(0, 500));
+        shas.push(sha);
+      }
+      return { id, sha: shas[0] ?? '', message, createdAt: Date.now(), repos: repos.map((item) => item.name) };
+    }
     await host.exec(['git', '-C', worktree, 'add', '-A'], { timeoutMs: 60_000 });
     const tree = await host.exec(['git', '-C', worktree, 'write-tree'], { timeoutMs: 60_000 });
     if (tree.code !== 0) throw new HostError('创建检查点失败', (tree.stderr || tree.stdout).trim().slice(0, 500));
@@ -283,7 +350,24 @@ export class Orchestrator {
   }
 
   async restoreCheckpoint(taskId: string, id: string): Promise<{ headSha: string }> {
-    const { host, worktree, run } = await this.worktreeContext(taskId);
+    const ctx = await this.worktreeContext(taskId);
+    const { host, worktree, run } = ctx;
+    if (ctx.repos?.length) {
+      let headSha = run.headSha ?? '';
+      const updatedRepos = [...ctx.repos];
+      for (const item of updatedRepos) {
+        const ref = `refs/yfy/checkpoints/${taskId}/${item.repoId}/${id}`;
+        const resolved = await host.exec(['git', '-C', item.worktree, 'rev-parse', ref], { timeoutMs: 30_000 });
+        if (resolved.code !== 0) throw new HostError('检查点不存在', item.name);
+        const sha = resolved.stdout.trim();
+        const reset = await host.exec(['git', '-C', item.worktree, 'reset', '--hard', sha], { timeoutMs: 120_000 });
+        if (reset.code !== 0) throw new HostError(`回滚 ${item.name} 失败`, (reset.stderr || reset.stdout).trim().slice(0, 500));
+        item.headSha = await currentSha(host, item.worktree, 'HEAD');
+        headSha = item.headSha;
+      }
+      this.deps.repo.updateRun(run.id, { headSha, repos: updatedRepos });
+      return { headSha };
+    }
     const checkpoints = await this.listCheckpoints(taskId);
     const checkpoint = checkpoints.find((item) => item.id === id || item.sha === id);
     if (!checkpoint) throw new HostError('检查点不存在');
@@ -299,14 +383,29 @@ export class Orchestrator {
     const task = this.requireTask(taskId);
     const project = this.requireProject(task.projectId);
     const machine = this.requireMachine(task.machineId ?? project.machineId);
-    const run = [...this.deps.repo.listRuns(taskId)].reverse().find((item) => item.kind === 'build' && item.worktree);
+    const run = [...this.deps.repo.listRuns(taskId)].reverse().find((item) => item.worktree && item.kind !== 'merge');
     if (!run?.worktree) throw new HostError('还没有构建结果', '先完成一次构建再修改提交信息');
     const host =
       project.cliPlacement === 'local'
         ? await this.deps.hosts.get((this.deps.repo.listMachines().find((item) => item.kind === 'local') ?? machine).id)
         : await this.deps.hosts.get(machine.id);
+    if (run.repos?.length) {
+      let headSha = run.headSha ?? '';
+      const updatedRepos = [...run.repos];
+      for (const item of updatedRepos) {
+        const amended = await host.exec(
+          ['git', '-C', item.worktree, '-c', 'user.name=YFY Agent', '-c', 'user.email=agent@yfy.local', 'commit', '--amend', '--allow-empty', '-m', message, '--no-verify'],
+          { timeoutMs: 60_000 },
+        );
+        if (amended.code !== 0) throw new HostError(`修改 ${item.name} 提交信息失败`, (amended.stderr || amended.stdout).trim().slice(0, 800));
+        item.headSha = await currentSha(host, item.worktree, 'HEAD');
+        headSha = item.headSha;
+      }
+      this.deps.repo.updateRun(run.id, { headSha, repos: updatedRepos });
+      return { headSha, branch: run.branch ?? this.branchFor(task) };
+    }
     const result = await host.exec(
-      ['git', '-C', run.worktree, '-c', 'user.name=YFY Agent', '-c', 'user.email=agent@yfy.local', 'commit', '--amend', '-m', message, '--no-verify'],
+      ['git', '-C', run.worktree, '-c', 'user.name=YFY Agent', '-c', 'user.email=agent@yfy.local', 'commit', '--amend', '--allow-empty', '-m', message, '--no-verify'],
       { timeoutMs: 60_000 },
     );
     if (result.code !== 0) throw new HostError('修改提交信息失败', (result.stderr || result.stdout).trim().slice(0, 800));
@@ -336,6 +435,15 @@ export class Orchestrator {
     const run = [...this.deps.repo.listRuns(taskId)].reverse().find((item) => item.kind === 'build' && item.branch);
     const branch = run?.branch ?? this.branchFor(task);
     const host = await this.deps.hosts.get(machine.id);
+    if (run?.repos?.length) {
+      const outputs: string[] = [];
+      for (const item of run.repos) {
+        const pushed = await host.exec(['git', '-C', item.repoPath, 'push', 'origin', `${branch}:${branch}`], { timeoutMs: 300_000 });
+        if (pushed.code !== 0) throw new HostError(`推送 ${item.name} 失败`, (pushed.stderr || pushed.stdout).trim().slice(0, 800));
+        outputs.push(`${item.name}: ok`);
+      }
+      return { branch, output: outputs.join('\n') };
+    }
     let result;
     if (project.cliPlacement === 'local') {
       const worktree = run?.worktree;
@@ -619,6 +727,10 @@ export class Orchestrator {
   }
 
   private async executeAgentRun(task: Task, job: Job): Promise<void> {
+    if ((task.repoIds?.length ?? 0) > 1) {
+      await this.executeMultiAgentRun(task, job);
+      return;
+    }
     const repo = this.deps.repo;
     const project = this.requireProject(task.projectId);
     const machine = this.requireMachine(task.machineId ?? project.machineId);
@@ -794,7 +906,222 @@ export class Orchestrator {
     }
   }
 
+  private safeRepoDir(name: string, repoId: string): string {
+    const safe = name.replace(/[\\/:*?"<>|]+/g, '-').replace(/^\.+$/, '').trim();
+    return safe || repoId;
+  }
+
+  /** One agent run over several repository worktrees rooted in one task folder. */
+  private async executeMultiAgentRun(task: Task, job: Job): Promise<void> {
+    const repo = this.deps.repo;
+    const project = this.requireProject(task.projectId);
+    const machine = this.requireMachine(task.machineId ?? project.machineId);
+    if (project.cliPlacement === 'local') {
+      throw new HostError('多仓库暂不支持本机 CLI', '请把项目 CLI 执行位置改为「服务器 CLI」');
+    }
+    const selected = (task.repoIds ?? [])
+      .map((id) => repo.listProjectRepos(project.id).find((item) => item.id === id))
+      .filter((item): item is ProjectRepo => Boolean(item));
+    if (selected.length < 2) throw new HostError('跨仓库任务至少需要两个仓库');
+    const agent = this.resolveAgent(task.agentId);
+    const route = task.route ?? (await this.routeService.route(task, project, machine, { agentId: agent?.id ?? null }));
+    const controller = new AbortController();
+    this.active.set(task.id, { taskId: task.id, machineId: machine.id, controller });
+
+    const mode: 'plan' | 'build' = job.mode === 'plan' ? 'plan' : 'build';
+    const branch = this.branchFor(task);
+    const root = `${this.worktreePath(machine, project, task)}-multi`;
+    const run = repo.createRun({
+      taskId: task.id,
+      kind: mode,
+      executor: route.executor,
+      runtime: route.runtime,
+      model: route.model,
+      machineId: machine.id,
+      branch,
+      worktree: root,
+    });
+    const phase: Phase = mode === 'plan' ? 'planning' : 'building';
+    const started = repo.updateTask(task.id, { phase, gate: null, gateSince: null, machineId: machine.id, route });
+    this.publishTask(started);
+    this.deps.bus.publish({ type: 'run.start', runId: run.id, taskId: task.id, payload: { run, phase } });
+
+    const emit = (type: 'thinking' | 'text' | 'tool' | 'log' | 'usage', payload: Record<string, unknown>) => {
+      this.deps.bus.publish({ type: `run.${type}` as const, runId: run.id, taskId: task.id, payload });
+    };
+
+    let host: Awaited<ReturnType<HostRegistry['get']>>;
+    try {
+      host = await this.deps.hosts.get(machine.id);
+      const repos: RunRepo[] = [];
+      for (const item of selected) {
+        const name = this.safeRepoDir(item.name, item.id);
+        const sub = host.join(root, name);
+        const baseSha = await currentSha(host, item.repoPath, item.baseBranch);
+        if (!(await host.exists(sub))) {
+          emit('log', { text: `创建 worktree ${item.name}` });
+          await addWorktree(host, item.repoPath, sub, branch, item.baseBranch);
+          await this.applyWorktreeConfig(host, item.repoPath, sub, emit);
+        }
+        repos.push({ repoId: item.id, name, repoPath: item.repoPath, worktree: sub, branch, baseSha, headSha: baseSha });
+      }
+      repo.updateRun(run.id, { branch, worktree: root, baseSha: repos[0]!.baseSha, repos });
+      emit('log', { text: `跨仓库工作区 ${root}（${repos.map((item) => item.name).join(', ')}）` });
+
+      const planText = mode === 'build' ? (repo.latestArtifact(task.id, 'plan')?.content ?? null) : null;
+      const provider = route.runtime === 'api:openai' ? await this.providerFor(agent) : null;
+      const toolbox = route.runtime === 'api:openai' ? await buildMcpToolbox(repo, this.deps.secrets) : null;
+      const preset = route.runtime.startsWith('cli:') ? effectivePreset(repo, route.runtime) : null;
+      const runner = createRunner(route, provider, toolbox, preset);
+      emit('log', { text: `${runner.id} 开始执行 · ${machine.name}${agent ? ` · ${agent.name}` : ''}` });
+
+      const result = await runner.run({
+        task: started,
+        run,
+        project,
+        agent,
+        machine,
+        host,
+        worktree: root,
+        baseSha: repos[0]!.baseSha,
+        branch,
+        mode,
+        route,
+        preset,
+        planText,
+        feedback: job.feedback ?? null,
+        signal: controller.signal,
+        emit,
+      });
+
+      if (mode === 'plan') {
+        const plan = result.plan ?? '';
+        const artifact = repo.addArtifact({ taskId: task.id, runId: run.id, kind: 'plan', content: plan, title: 'Plan' });
+        const current = repo.getTask(task.id)!;
+        const moved = transition(current, 'plan-complete', { hasPlan: true, hasChanges: false });
+        if (!moved.ok) throw new EngineError('阶段流转失败', moved.message);
+        repo.updateRun(run.id, { status: 'done', endedAt: Date.now(), usage: { tokens: result.tokens, steps: result.steps } });
+        const updated = repo.updateTask(task.id, { phase: moved.phase, gate: moved.gate, gateSince: Date.now(), reviewing: false, tokens: current.tokens + result.tokens });
+        this.addSystemMessage(task.id, 'plan-chip', 'plan.ready', { artifactId: artifact.id, runId: run.id, version: artifact.version });
+        this.notify('gate', updated.title, 'gate.plan', task.id);
+        this.publishTask(updated);
+        this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', usage: { tokens: result.tokens, steps: result.steps } } });
+        return;
+      }
+
+      const repoMeta: NonNullable<ChangesMeta['repos']> = [];
+      for (const item of repos) {
+        const head = await commitAll(host, item.worktree, `${task.title} (#${task.seq})`);
+        item.headSha = head ?? item.baseSha;
+        const meta = await diffMeta(host, item.repoPath, item.baseSha, item.headSha);
+        repoMeta.push({ repoId: item.repoId, name: item.name, baseSha: item.baseSha, headSha: item.headSha, files: meta.files, additions: meta.additions, deletions: meta.deletions });
+      }
+      const files = repoMeta.flatMap((item) => item.files.map((file) => ({ ...file, path: `${item.name}/${file.path}` })));
+      const meta: ChangesMeta = {
+        baseSha: repos[0]!.baseSha,
+        headSha: repos[repos.length - 1]!.headSha,
+        files,
+        additions: repoMeta.reduce((sum, item) => sum + item.additions, 0),
+        deletions: repoMeta.reduce((sum, item) => sum + item.deletions, 0),
+        truncated: false,
+        repos: repoMeta,
+      };
+      const artifact = repo.addArtifact({ taskId: task.id, runId: run.id, kind: 'changes', content: '', title: 'Changes', meta });
+      const current = repo.getTask(task.id)!;
+      const moved = transition(current, 'build-complete', { hasPlan: true, hasChanges: true });
+      if (!moved.ok) throw new EngineError('阶段流转失败', moved.message);
+      repo.updateRun(run.id, { status: 'done', endedAt: Date.now(), headSha: meta.headSha, repos, usage: { tokens: result.tokens, steps: result.steps } });
+      const updated = repo.updateTask(task.id, { phase: moved.phase, gate: moved.gate, gateSince: Date.now(), reviewing: false, tokens: current.tokens + result.tokens });
+      this.addSystemMessage(task.id, 'plan-chip', 'changes.ready', { artifactId: artifact.id, runId: run.id, version: artifact.version, files: meta.files.length, additions: meta.additions, deletions: meta.deletions });
+      this.notify('gate', updated.title, 'gate.changes', task.id);
+      this.publishTask(updated);
+      this.deps.bus.publish({ type: 'run.changes', runId: run.id, taskId: task.id, payload: { meta } });
+      this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', usage: { tokens: result.tokens, steps: result.steps } } });
+    } catch (error) {
+      const aborted = controller.signal.aborted;
+      const message = error instanceof EngineError ? error.message : error instanceof HostError ? `${error.message}${error.detail ? `：${error.detail}` : ''}` : String(error);
+      const detail = error instanceof EngineError ? error.detail : error instanceof HostError ? error.detail : undefined;
+      repo.updateRun(run.id, { status: aborted ? 'stopped' : 'failed', endedAt: Date.now(), error: [message, detail].filter(Boolean).join('\\n') });
+      const current = repo.getTask(task.id);
+      if (current && (current.phase === 'planning' || current.phase === 'building' || current.phase === 'queued')) {
+        const failed = repo.updateTask(task.id, { phase: 'failed', lastError: [message, detail].filter(Boolean).join(' · '), reviewing: false });
+        this.addSystemMessage(task.id, 'error', aborted ? 'run.stopped' : 'run.failed', { message, detail: detail ?? null });
+        this.notify('failed', failed.title, aborted ? 'run.stopped' : 'run.failed', task.id);
+        this.publishTask(failed);
+      }
+      this.deps.bus.publish({ type: 'run.error', runId: run.id, taskId: task.id, payload: { message, detail: detail ?? null, aborted } });
+      this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: aborted ? 'stopped' : 'failed' } });
+    } finally {
+      this.active.delete(task.id);
+    }
+  }
+
+  private async executeMultiMerge(task: Task): Promise<void> {
+    const repo = this.deps.repo;
+    const project = this.requireProject(task.projectId);
+    const machine = this.requireMachine(task.machineId ?? project.machineId);
+    const selected = (task.repoIds ?? [])
+      .map((id) => repo.listProjectRepos(project.id).find((item) => item.id === id))
+      .filter((item): item is ProjectRepo => Boolean(item));
+    const branch = this.branchFor(task);
+    const run = repo.createRun({ taskId: task.id, kind: 'merge', executor: 'mock', runtime: 'mock', model: null, machineId: machine.id, branch, worktree: null });
+    this.deps.bus.publish({ type: 'run.start', runId: run.id, taskId: task.id, payload: { run } });
+    try {
+      const host = await this.deps.hosts.get(machine.id);
+      const results: { name: string; ok: boolean; detail?: string }[] = [];
+      for (const item of selected) {
+        const result = await this.withProjectLock(`merge:${project.id}`, () =>
+          mergeBranch(host, item.repoPath, item.baseBranch, branch, project.mergeStrategy),
+        );
+        results.push({ name: item.name, ok: result.ok, detail: result.detail });
+        if (!result.ok) {
+          const content = [
+            '# 合并冲突',
+            '',
+            `仓库 \`${item.name}\` 的任务分支 \`${branch}\` 与基线 \`${item.baseBranch}\` 冲突。`,
+            '',
+            ...(result.conflicts?.map((file) => `- ${file}`) ?? []),
+          ].join('\n');
+          repo.addArtifact({ taskId: task.id, runId: run.id, kind: 'conflict', title: 'Conflict', content, meta: { files: result.conflicts ?? [], branch, baseBranch: item.baseBranch, repo: item.name } });
+          repo.updateRun(run.id, { status: 'failed', endedAt: Date.now(), error: `${item.name}: ${result.detail}` });
+          const current = repo.getTask(task.id)!;
+          const updated = repo.updateTask(task.id, { phase: 'review', gate: 'changes', gateSince: current.gateSince ?? Date.now(), lastError: `${item.name}: ${result.detail}` });
+          this.addSystemMessage(task.id, 'error', 'merge.failed', { message: `${item.name}: ${result.detail}` });
+          this.notify('failed', updated.title, 'merge.failed', task.id);
+          this.publishTask(updated);
+          this.deps.bus.publish({ type: 'run.error', runId: run.id, taskId: task.id, payload: { message: result.detail } });
+          return;
+        }
+      }
+      repo.updateRun(run.id, { status: 'done', endedAt: Date.now() });
+      const done = repo.updateTask(task.id, { phase: 'done', gate: null, gateSince: null, reviewing: false });
+      this.addSystemMessage(task.id, 'notice', 'task.done');
+      this.notify('done', done.title, 'done', task.id);
+      this.publishTask(done);
+      if (project.deleteBranchOnDone) {
+        for (const item of selected) {
+          await removeWorktree(host, item.repoPath, `${this.worktreePath(machine, project, task)}-multi/${item.name}`).catch(() => undefined);
+          await deleteBranch(host, item.repoPath, branch).catch(() => undefined);
+        }
+      }
+      this.deps.bus.publish({ type: 'run.end', runId: run.id, taskId: task.id, payload: { status: 'done', merged: true, repos: results } });
+    } catch (error) {
+      const message = error instanceof HostError ? `${error.message}：${error.detail ?? ''}` : String(error);
+      repo.updateRun(run.id, { status: 'failed', endedAt: Date.now(), error: message });
+      const current = repo.getTask(task.id)!;
+      const updated = repo.updateTask(task.id, { phase: 'review', gate: 'changes', gateSince: current.gateSince ?? Date.now(), lastError: message });
+      this.addSystemMessage(task.id, 'error', 'merge.failed', { message });
+      this.notify('failed', updated.title, 'merge.failed', task.id);
+      this.publishTask(updated);
+      this.deps.bus.publish({ type: 'run.error', runId: run.id, taskId: task.id, payload: { message } });
+    }
+  }
+
   private async executeMerge(task: Task): Promise<void> {
+    if ((task.repoIds?.length ?? 0) > 1) {
+      await this.executeMultiMerge(task);
+      return;
+    }
     const repo = this.deps.repo;
     const project = this.requireProject(task.projectId);
     const machine = this.requireMachine(task.machineId ?? project.machineId);

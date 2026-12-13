@@ -218,6 +218,17 @@ export interface Task {
   raceLabel?: string | null;
   repoId?: string | null;
   parentId?: string | null;
+  repoIds?: string[] | null;
+}
+
+export interface RunRepo {
+  repoId: string;
+  name: string;
+  repoPath: string;
+  worktree: string;
+  branch: string;
+  baseSha: string;
+  headSha: string;
 }
 
 export interface Run {
@@ -235,6 +246,7 @@ export interface Run {
   headSha: string | null;
   error: string | null;
   usage: { tokens: number; steps: number } | null;
+  repos?: RunRepo[] | null;
   startedAt: number;
   endedAt: number | null;
 }
@@ -249,6 +261,15 @@ export interface ChangeFile {
 
 export interface ChangesMeta {
   baseSha: string;
+  repos?: {
+    repoId: string;
+    name: string;
+    baseSha: string;
+    headSha: string;
+    files: ChangeFile[];
+    additions: number;
+    deletions: number;
+  }[];
   headSha: string;
   files: ChangeFile[];
   additions: number;

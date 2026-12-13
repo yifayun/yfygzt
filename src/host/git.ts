@@ -6,7 +6,7 @@ export interface GitOptions {
 }
 
 export async function git(host: Host, cwd: string | null, args: string[], options: GitOptions = {}): Promise<ExecResult> {
-  return host.exec(['git', ...args], { cwd: cwd ?? undefined, timeoutMs: options.timeoutMs ?? 120_000 });
+  return host.exec(['git', '-c', 'core.quotepath=false', ...args], { cwd: cwd ?? undefined, timeoutMs: options.timeoutMs ?? 120_000 });
 }
 
 export async function gitOk(host: Host, cwd: string | null, args: string[], options: GitOptions = {}): Promise<string> {

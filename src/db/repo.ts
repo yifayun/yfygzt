@@ -16,6 +16,7 @@ import type {
   Provider,
   Route,
   Run,
+  RunRepo,
   RunKind,
   Schedule,
   Tag,
@@ -92,6 +93,7 @@ export interface TaskInput {
   raceLabel?: string | null;
   repoId?: string | null;
   parentId?: string | null;
+  repoIds?: string[] | null;
 }
 
 export class Repo {
@@ -121,7 +123,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.9.0',
+      version: '0.9.1',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -642,8 +644,8 @@ export class Repo {
     const owner = this.getOwner();
     const machineId = input.machineId ?? this.getProject(input.projectId)?.machineId ?? null;
     this.db.run(
-      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at, race_group, race_label, repo_id, parent_id)
-       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (id, project_id, seq, title, spec, phase, gate, reviewing, agent_id, machine_id, route, owner_id, created_by, origin, tokens, created_at, updated_at, gate_since, archived_at, race_group, race_label, repo_id, parent_id, repo_ids)
+       VALUES (?, ?, ?, ?, ?, 'todo', NULL, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)`,
       [
         id,
         input.projectId,
@@ -662,6 +664,7 @@ export class Repo {
         input.raceLabel ?? null,
         input.repoId ?? this.listProjectRepos(input.projectId).find((item) => item.isPrimary)?.id ?? null,
         input.parentId ?? null,
+        input.repoIds?.length ? json(input.repoIds) : null,
       ],
     );
     if (input.tagIds?.length) this.setTaskTags(id, input.tagIds);
@@ -846,26 +849,27 @@ export class Repo {
       raceLabel: (row.race_label as string | null) ?? null,
       repoId: (row.repo_id as string | null) ?? null,
       parentId: (row.parent_id as string | null) ?? null,
+      repoIds: parseJson<string[] | null>(row.repo_ids as string | null, null),
     };
   }
 
   // ---------- runs ----------
 
-  createRun(input: { taskId: string; kind: RunKind; executor: Run['executor']; runtime: Run['runtime']; model: string | null; machineId: string; branch?: string | null; worktree?: string | null }): Run {
+  createRun(input: { taskId: string; kind: RunKind; executor: Run['executor']; runtime: Run['runtime']; model: string | null; machineId: string; branch?: string | null; worktree?: string | null; repos?: RunRepo[] | null }): Run {
     const id = `run_${nanoid(10)}`;
     this.db.run(
-      `INSERT INTO runs (id, task_id, kind, status, executor, runtime, model, machine_id, branch, worktree, base_sha, head_sha, error, usage, started_at, ended_at)
-       VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, NULL)`,
-      [id, input.taskId, input.kind, input.executor, input.runtime, input.model, input.machineId, input.branch ?? null, input.worktree ?? null, now()],
+      `INSERT INTO runs (id, task_id, kind, status, executor, runtime, model, machine_id, branch, worktree, base_sha, head_sha, error, usage, started_at, ended_at, repos)
+       VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, NULL, ?)`,
+      [id, input.taskId, input.kind, input.executor, input.runtime, input.model, input.machineId, input.branch ?? null, input.worktree ?? null, now(), input.repos?.length ? json(input.repos) : null],
     );
     return this.getRun(id)!;
   }
 
-  updateRun(id: string, patch: Partial<Pick<Run, 'status' | 'branch' | 'worktree' | 'baseSha' | 'headSha' | 'error' | 'usage' | 'endedAt'>>): Run {
+  updateRun(id: string, patch: Partial<Pick<Run, 'status' | 'branch' | 'worktree' | 'baseSha' | 'headSha' | 'error' | 'usage' | 'endedAt'>> & { repos?: RunRepo[] | null }): Run {
     const current = this.getRun(id);
     if (!current) throw new Error('运行不存在');
     this.db.run(
-      'UPDATE runs SET status = ?, branch = ?, worktree = ?, base_sha = ?, head_sha = ?, error = ?, usage = ?, ended_at = ? WHERE id = ?',
+      'UPDATE runs SET status = ?, branch = ?, worktree = ?, base_sha = ?, head_sha = ?, error = ?, usage = ?, ended_at = ?, repos = ? WHERE id = ?',
       [
         patch.status ?? current.status,
         patch.branch === undefined ? current.branch : patch.branch,
@@ -875,6 +879,7 @@ export class Repo {
         patch.error === undefined ? current.error : patch.error,
         patch.usage === undefined ? (current.usage ? json(current.usage) : null) : patch.usage ? json(patch.usage) : null,
         patch.endedAt === undefined ? current.endedAt : patch.endedAt,
+        patch.repos === undefined ? (current.repos?.length ? json(current.repos) : null) : patch.repos?.length ? json(patch.repos) : null,
         id,
       ],
     );
@@ -1259,6 +1264,7 @@ function mapRun(row: Row): Run {
     headSha: (row.head_sha as string | null) ?? null,
     error: (row.error as string | null) ?? null,
     usage: parseJson(row.usage, null),
+    repos: parseJson<Run['repos']>(row.repos as string | null, null),
     startedAt: Number(row.started_at),
     endedAt: row.ended_at == null ? null : Number(row.ended_at),
   };

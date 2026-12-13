@@ -578,14 +578,15 @@ export function useMarkNotificationsRead() {
   });
 }
 
-export function useDiff(taskId: string, artifactId: string | null, file: string | null) {
+export function useDiff(taskId: string, artifactId: string | null, file: string | null, repo: string | null = null) {
   return useQuery({
-    queryKey: ['diff', taskId, artifactId, file],
+    queryKey: ['diff', taskId, artifactId, file, repo],
     queryFn: () =>
       api.get<{ patch: string; truncated: boolean; meta: ChangesMeta; file: string | null }>(
         `/api/tasks/${taskId}/diff?${new URLSearchParams({
           ...(artifactId ? { artifactId } : {}),
           ...(file ? { file } : {}),
+          ...(repo ? { repo } : {}),
         }).toString()}`,
       ),
     enabled: Boolean(taskId && artifactId),

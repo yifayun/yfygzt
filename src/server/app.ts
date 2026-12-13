@@ -224,28 +224,10 @@ export function createApp(ctx: AppContext): FastifyInstance {
       machineId: parsed.data.machineId ?? project.machineId,
       tagIds: parsed.data.tagIds ?? [],
       repoId: parsed.data.repoId ?? null,
+      repoIds: repoIds.length > 1 ? repoIds : null,
       createdBy: 'human',
       origin: 'ui',
     });
-    if (repoIds.length > 1) {
-      for (const repoId of repoIds) {
-        const repository = repo.listProjectRepos(project.id).find((item) => item.id === repoId);
-        if (!repository) continue;
-        const child = repo.createTask({
-          projectId: project.id,
-          title: `${parsed.data.title} · ${repository.name}`,
-          spec: parsed.data.spec ?? '',
-          agentId: parsed.data.agentId ?? null,
-          machineId: parsed.data.machineId ?? project.machineId,
-          tagIds: parsed.data.tagIds ?? [],
-          repoId,
-          parentId: task.id,
-          createdBy: 'human',
-          origin: 'ui',
-        });
-        bus.publish({ type: 'task.update', taskId: child.id, payload: { task: child } });
-      }
-    }
     bus.publish({ type: 'task.update', taskId: task.id, payload: { task } });
     return task;
   });
@@ -556,7 +538,18 @@ export function createApp(ctx: AppContext): FastifyInstance {
     try {
       const host = await hosts.get(project.machineId);
       const taskRepo = repo.listProjectRepos(project.id).find((item) => item.id === task.repoId) ?? repo.listProjectRepos(project.id).find((item) => item.isPrimary);
-    const patch = await diffPatch(host, taskRepo?.repoPath ?? project.repoPath, meta.baseSha, meta.headSha, query.file);
+      let repoPath = taskRepo?.repoPath ?? project.repoPath;
+      let baseSha = meta.baseSha;
+      let headSha = meta.headSha;
+      let file = query.file;
+      if (meta.repos?.length) {
+        const selected = meta.repos.find((item) => item.repoId === query.repo || item.name === query.repo) ?? meta.repos[0]!;
+        repoPath = repo.listProjectRepos(project.id).find((item) => item.id === selected.repoId)?.repoPath ?? repoPath;
+        baseSha = selected.baseSha;
+        headSha = selected.headSha;
+        if (file?.startsWith(`${selected.name}/`)) file = file.slice(selected.name.length + 1);
+      }
+      const patch = await diffPatch(host, repoPath, baseSha, headSha, file);
       const limit = 400_000;
       return {
         patch: patch.length > limit ? patch.slice(0, limit) : patch,
