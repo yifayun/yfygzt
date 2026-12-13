@@ -157,6 +157,19 @@ export class Repo {
     return next;
   }
 
+  getProjectRules(projectId: string): string {
+    const row = this.db.get<Row>('SELECT content FROM project_rules WHERE project_id = ?', [projectId]);
+    return (row?.content as string | undefined) ?? '';
+  }
+
+  saveProjectRules(projectId: string, content: string): string {
+    this.db.run(
+      'INSERT INTO project_rules (project_id, content, updated_at) VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at',
+      [projectId, content, now()],
+    );
+    return content;
+  }
+
   // ---------- agent accounts ----------
 
   listAgentAccounts(agentId: string): {

@@ -682,6 +682,16 @@ describe('API integration', () => {
     await api('DELETE', `/api/skills/${skill.id}`, undefined);
   }, 60_000);
 
+  it('stores project rules for prompt injection', async () => {
+    const bootstrap = await api<{ projects: { id: string }[] }>('GET', '/api/bootstrap');
+    const projectId = bootstrap.projects[0]!.id;
+    expect((await api<{ content: string }>('GET', `/api/projects/${projectId}/rules`)).content).toBe('');
+    await api('PUT', `/api/projects/${projectId}/rules`, { content: 'Always run lint before commit.' });
+    const saved = await api<{ content: string }>('GET', `/api/projects/${projectId}/rules`);
+    expect(saved.content).toContain('lint before commit');
+    await api('PUT', `/api/projects/${projectId}/rules`, { content: '' });
+  }, 60_000);
+
   it('switches agent accounts hot', async () => {
     const bootstrap = await api<{ agents: { id: string; model: string | null; accountLabel: string | null }[] }>('GET', '/api/bootstrap');
     const agent = bootstrap.agents[0]!;

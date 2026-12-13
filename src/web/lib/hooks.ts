@@ -179,8 +179,8 @@ export function useReviewTask() {
 export function useTaskAction() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'retry' | 'stop' | 'hibernate' | 'close' | 'reopen' }) =>
-      api.post<Task>(`/api/tasks/${id}/${action}`, {}),
+    mutationFn: ({ id, action, machineId }: { id: string; action: 'retry' | 'stop' | 'hibernate' | 'close' | 'reopen'; machineId?: string }) =>
+      api.post<Task>(`/api/tasks/${id}/${action}`, machineId ? { machineId } : {}),
     onSuccess: (task) => invalidate(['tasks'], ['task', task.id], ['bootstrap']),
   });
 }

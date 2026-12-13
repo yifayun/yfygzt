@@ -4,7 +4,7 @@ import { ArrowLeft, FolderGit2, Plus, Settings2, Trash2 } from 'lucide-react';
 import { useBootstrap, useDeleteProject, useRepoInfo, useTasks, useUpdateProject, useCreateProjectRepo, useDeleteProjectRepo, useProjectRepos } from '../lib/hooks';
 import { useT } from '../i18n';
 import { useAppStore } from '../store/app';
-import { Badge, Button, EmptyState, Field, Input, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger, cn } from '../components/ui';
+import { Badge, Button, EmptyState, Field, Input, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, cn } from '../components/ui';
 import { PHASE_META, formatRelative } from '../lib/format';
 import { api } from '../lib/api';
 import { toast } from 'sonner';
@@ -34,6 +34,16 @@ export function ProjectPage() {
   const [repoPath, setRepoPath] = useState('');
   const [repoBase, setRepoBase] = useState('');
   const deleteProject = useDeleteProject();
+  const [rules, setRules] = useState('');
+  const [rulesSaving, setRulesSaving] = useState(false);
+
+  useEffect(() => {
+    if (!project) return;
+    api
+      .get<{ content: string }>(`/api/projects/${project.id}/rules`)
+      .then((result) => setRules(result.content))
+      .catch(() => undefined);
+  }, [project?.id]);
 
   useEffect(() => {
     if (!project) return;
@@ -233,6 +243,29 @@ export function ProjectPage() {
                   >
                     {t('project.addRepo')}
                   </Button>
+                </div>
+
+                <div className="mt-4 rounded-lg border border-line bg-canvas p-3">
+                  <div className="text-[11.5px] font-medium text-ink">{t('project.rules')}</div>
+                  <div className="mt-0.5 text-[10px] text-faint">{t('project.rulesHint')}</div>
+                  <Textarea value={rules} onChange={(event) => setRules(event.target.value)} rows={5} className="mt-2 text-[11.5px]" placeholder={t('project.rulesPlaceholder')} />
+                  <div className="mt-2 flex justify-end">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={rulesSaving}
+                      onClick={() => {
+                        setRulesSaving(true);
+                        api
+                          .put<{ content: string }>(`/api/projects/${project.id}/rules`, { content: rules })
+                          .then(() => toast.success(t('project.rulesSaved')))
+                          .catch((error: Error) => toast.error(error.message))
+                          .finally(() => setRulesSaving(false));
+                      }}
+                    >
+                      {t('common.save')}
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="mt-4 rounded-lg border border-danger/25 bg-danger/[0.04] p-3">

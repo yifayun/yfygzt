@@ -422,6 +422,15 @@ export function TaskPage() {
             </DropdownTrigger>
             <DropdownContent>
               {task.phase === 'failed' ? <DropdownItem onSelect={() => taskAction.mutate({ id: task.id, action: 'retry' })}>{t('task.retry')}</DropdownItem> : null}
+              {task.phase === 'failed'
+                ? (bootstrap?.machines ?? [])
+                    .filter((item) => item.id !== task.machineId)
+                    .map((item) => (
+                      <DropdownItem key={item.id} onSelect={() => taskAction.mutate({ id: task.id, action: 'retry', machineId: item.id })}>
+                        {t('task.retryOnMachine', { machine: item.name })}
+                      </DropdownItem>
+                    ))
+                : null}
               {running ? <DropdownItem onSelect={() => taskAction.mutate({ id: task.id, action: 'stop' })}>{t('task.stop')}</DropdownItem> : null}
             {running ? <DropdownItem onSelect={() => taskAction.mutate({ id: task.id, action: 'hibernate' })}>{t('task.hibernate')}</DropdownItem> : null}
               {task.phase === 'done' || task.phase === 'closed' ? (

@@ -1186,6 +1186,19 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return project;
   });
 
+  app.get('/api/projects/:id/rules', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!repo.getProject(id)) return reply.code(404).send({ error: '项目不存在' });
+    return { content: repo.getProjectRules(id) };
+  });
+
+  app.put('/api/projects/:id/rules', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    if (!repo.getProject(id)) return reply.code(404).send({ error: '项目不存在' });
+    const { content } = (request.body ?? {}) as { content?: string };
+    return { content: repo.saveProjectRules(id, String(content ?? '')) };
+  });
+
   app.patch('/api/projects/:id', async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as Partial<Project>;

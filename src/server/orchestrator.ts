@@ -1376,13 +1376,15 @@ export class Orchestrator {
   }
 
   private agentContext(project: Project, agent: Agent | null): { skills: string | null; memory: string | null } {
+    const rules = this.deps.repo.getProjectRules(project.id).trim();
     const skills = this.deps.repo
       .listSkills()
       .filter((skill) => skill.scope === 'team' || (skill.scope === 'project' && skill.projectId === project.id) || (skill.scope === 'agent' && agent && skill.agentId === agent.id))
       .map((skill) => `## ${skill.name}\n${skill.content}`)
       .join('\n\n');
+    const combined = [rules ? `# 项目规则\n${rules}` : '', skills].filter(Boolean).join('\n\n');
     const memory = agent ? this.deps.repo.agentMemory(agent.id).content : '';
-    return { skills: skills || null, memory: memory || null };
+    return { skills: combined || null, memory: memory || null };
   }
 
   private autopilotFor(task: Task): boolean {
