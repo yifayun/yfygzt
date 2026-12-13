@@ -722,3 +722,11 @@ resources.pak / *.dll / locales / …
 - API `GET /api/runs`（join task/project）
 - 测试：run 列表与状态过滤；全套 83 个测试通过
 - 截图：`docs/screenshots/runs.png`
+
+
+## 71. Agent hooks 与任务休眠（0.10.2）
+
+- orca.yaml 新增 `hooks.onStart/onComplete/onFailure`，在 worktree 中执行，输出进运行日志
+- onStart 失败中止运行；onComplete/onFailure 失败仅记录
+- 任务菜单新增「休眠」：中止运行但保留 worktree，回到待办；API `/api/tasks/:id/hibernate`
+- 测试：orca.yaml 中 hooks 生成文件并在构建后读取；全套 83 个测试通过

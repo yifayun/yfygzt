@@ -334,6 +334,11 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return orchestrator.retry(id, body);
   });
 
+  app.post('/api/tasks/:id/hibernate', async (request) => {
+    const { id } = request.params as { id: string };
+    return orchestrator.hibernate(id);
+  });
+
   app.post('/api/tasks/:id/stop', async (request) => {
     const { id } = request.params as { id: string };
     return orchestrator.stop(id);

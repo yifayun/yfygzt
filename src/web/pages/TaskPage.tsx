@@ -417,6 +417,7 @@ export function TaskPage() {
             <DropdownContent>
               {task.phase === 'failed' ? <DropdownItem onSelect={() => taskAction.mutate({ id: task.id, action: 'retry' })}>{t('task.retry')}</DropdownItem> : null}
               {running ? <DropdownItem onSelect={() => taskAction.mutate({ id: task.id, action: 'stop' })}>{t('task.stop')}</DropdownItem> : null}
+            {running ? <DropdownItem onSelect={() => taskAction.mutate({ id: task.id, action: 'hibernate' })}>{t('task.hibernate')}</DropdownItem> : null}
               {task.phase === 'done' || task.phase === 'closed' ? (
                 <DropdownItem onSelect={() => taskAction.mutate({ id: task.id, action: 'reopen' })}>{t('task.reopen')}</DropdownItem>
               ) : null}

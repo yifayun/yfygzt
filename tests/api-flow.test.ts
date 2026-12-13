@@ -493,7 +493,7 @@ describe('API integration', () => {
     fs.writeFileSync(path.join(repoPath, 'README.md'), 'config repo');
     fs.writeFileSync(
       path.join(repoPath, 'orca.yaml'),
-      'setup:\n  - echo ok > setup-ran.txt\nworktreeinclude:\n  - .env.local\n',
+      'setup:\n  - echo ok > setup-ran.txt\nworktreeinclude:\n  - .env.local\nhooks:\n  onStart:\n    - echo start > hook-start.txt\n  onComplete:\n    - echo done > hook-done.txt\n',
     );
     fs.writeFileSync(path.join(repoPath, '.env.local'), 'INCLUDED=yes');
     execFileSync(git!, ['add', '-A'], { cwd: repoPath, stdio: 'pipe' });
@@ -515,6 +515,10 @@ describe('API integration', () => {
     expect(included.content).toBe('INCLUDED=yes');
     const setup = await api<{ content: string }>('GET', `/api/tasks/${task.id}/file?path=setup-ran.txt`);
     expect(setup.content.trim()).toBe('ok');
+    const started = await api<{ content: string }>('GET', `/api/tasks/${task.id}/file?path=hook-start.txt`);
+    expect(started.content.trim()).toBe('start');
+    const completed = await api<{ content: string }>('GET', `/api/tasks/${task.id}/file?path=hook-done.txt`);
+    expect(completed.content.trim()).toBe('done');
   }, 120_000);
 
   it('creates tasks from scheduled automation', async () => {

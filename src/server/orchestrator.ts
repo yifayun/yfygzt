@@ -126,22 +126,24 @@ export class Orchestrator {
   }
 
   /** Read orca.yaml / .orca.yaml setup commands and worktree include patterns. */
-  private async readWorktreeConfig(host: Awaited<ReturnType<HostRegistry['get']>>, repoPath: string): Promise<{ setup: string[]; include: string[] }> {
+  private async readWorktreeConfig(host: Awaited<ReturnType<HostRegistry['get']>>, repoPath: string): Promise<{ setup: string[]; include: string[]; hooks: { onStart: string[]; onComplete: string[]; onFailure: string[] } }> {
     for (const name of ['orca.yaml', '.orca.yaml']) {
       const file = host.join(repoPath, name);
       if (!(await host.exists(file))) continue;
       try {
         const text = (await host.readFile(file)).toString('utf8');
-        const data = (parseYaml(text) ?? {}) as { setup?: unknown; worktreeinclude?: unknown };
+        const data = (parseYaml(text) ?? {}) as { setup?: unknown; worktreeinclude?: unknown; hooks?: { onStart?: unknown; onComplete?: unknown; onFailure?: unknown } };
+        const asList = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : typeof value === 'string' ? [value] : []);
         return {
-          setup: Array.isArray(data.setup) ? data.setup.filter((item): item is string => typeof item === 'string') : [],
-          include: Array.isArray(data.worktreeinclude) ? data.worktreeinclude.filter((item): item is string => typeof item === 'string') : [],
+          setup: asList(data.setup),
+          include: asList(data.worktreeinclude),
+          hooks: { onStart: asList(data.hooks?.onStart), onComplete: asList(data.hooks?.onComplete), onFailure: asList(data.hooks?.onFailure) },
         };
       } catch {
-        return { setup: [], include: [] };
+        return { setup: [], include: [], hooks: { onStart: [], onComplete: [], onFailure: [] } };
       }
     }
-    return { setup: [], include: [] };
+    return { setup: [], include: [], hooks: { onStart: [], onComplete: [], onFailure: [] } };
   }
 
   private async applyWorktreeConfig(
@@ -172,6 +174,33 @@ export class Orchestrator {
         if (result.code !== 0) emit('log', { text: `setup exited ${result.code}: ${(result.stderr || result.stdout).trim().slice(-1200)}` });
       } catch (error) {
         emit('log', { text: `setup failed: ${error instanceof Error ? error.message : String(error)}` });
+      }
+    }
+  }
+
+  private async runWorktreeHooks(
+    host: Awaited<ReturnType<HostRegistry['get']>>,
+    sourceRepo: string,
+    worktree: string,
+    phase: 'onStart' | 'onComplete' | 'onFailure',
+    emit: (type: 'thinking' | 'text' | 'tool' | 'log' | 'usage', payload: Record<string, unknown>) => void,
+  ): Promise<void> {
+    const config = await this.readWorktreeConfig(host, sourceRepo);
+    for (const command of config.hooks[phase]) {
+      emit('log', { text: `hook ${phase}: ${command}` });
+      try {
+        const result = await host.execShell(command, { cwd: worktree, timeoutMs: 300_000 });
+        if (result.stdout.trim()) emit('log', { text: result.stdout.trim().slice(-1500) });
+        if (result.code !== 0) {
+          const message = `hook ${phase} exited ${result.code}: ${(result.stderr || result.stdout).trim().slice(-800)}`;
+          if (phase === 'onStart') throw new EngineError('onStart hook 失败', message);
+          emit('log', { text: message });
+        }
+      } catch (error) {
+        if (error instanceof EngineError) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        if (phase === 'onStart') throw new EngineError('onStart hook 失败', message);
+        emit('log', { text: `hook ${phase} failed: ${message}` });
       }
     }
   }
@@ -611,6 +640,19 @@ export class Orchestrator {
     return updated;
   }
 
+  hibernate(taskId: string): Task {
+    const active = this.active.get(taskId);
+    if (active) active.controller.abort();
+    const task = this.requireTask(taskId);
+    if (['queued', 'planning', 'building'].includes(task.phase)) {
+      const updated = this.deps.repo.updateTask(taskId, { phase: 'todo', lastError: null, gate: null, gateSince: null, reviewing: false });
+      this.addSystemMessage(taskId, 'notice', 'run.stopped', { hibernated: true });
+      this.publishTask(updated);
+      return updated;
+    }
+    return task;
+  }
+
   stop(taskId: string): Task {
     const active = this.active.get(taskId);
     if (active) {
@@ -802,6 +844,7 @@ export class Orchestrator {
           await addWorktree(host, clonePath, worktree, branch, baseRef);
           await this.applyWorktreeConfig(host, clonePath, worktree, emit);
         }
+        await this.runWorktreeHooks(host, clonePath, worktree, 'onStart', emit);
         emit('log', { text: `本机 CLI 模式：操作远端仓库 ${repoConfig.repoPath}` });
       } else {
         host = await this.deps.hosts.get(machine.id);
@@ -814,6 +857,7 @@ export class Orchestrator {
           await addWorktree(host, repoConfig.repoPath, worktree, branch, repoConfig.baseBranch);
           await this.applyWorktreeConfig(host, repoConfig.repoPath, worktree, emit);
         }
+        await this.runWorktreeHooks(host, repoConfig.repoPath, worktree, 'onStart', emit);
       }
       repo.updateRun(run.id, { baseSha, branch, worktree });
 
@@ -844,6 +888,7 @@ export class Orchestrator {
         emit,
       });
 
+      await this.runWorktreeHooks(host, useLocalCli ? clonePath : repoConfig.repoPath, worktree, 'onComplete', emit);
       if (mode === 'plan') {
         const plan = result.plan ?? '';
         const artifact = repo.addArtifact({ taskId: task.id, runId: run.id, kind: 'plan', content: plan, title: 'Plan' });
@@ -909,6 +954,7 @@ export class Orchestrator {
       const aborted = controller.signal.aborted;
       const message = error instanceof EngineError ? error.message : error instanceof HostError ? `${error.message}${error.detail ? `：${error.detail}` : ''}` : String(error);
       const detail = error instanceof EngineError ? error.detail : error instanceof HostError ? error.detail : undefined;
+      if (worktree) await this.runWorktreeHooks(host!, useLocalCli ? clonePath : repoConfig.repoPath, worktree, 'onFailure', emit).catch(() => undefined);
       repo.updateRun(run.id, { status: aborted ? 'stopped' : 'failed', endedAt: Date.now(), error: [message, detail].filter(Boolean).join('\n') });
       const current = repo.getTask(task.id);
       if (current && (current.phase === 'planning' || current.phase === 'building' || current.phase === 'queued')) {
@@ -987,6 +1033,9 @@ export class Orchestrator {
         }
         repos.push({ repoId: item.id, name, repoPath: item.repoPath, worktree: sub, branch, baseSha, headSha: baseSha });
       }
+      for (const item of selected) {
+        await this.runWorktreeHooks(host, item.repoPath, host.join(root, this.safeRepoDir(item.name, item.id)), 'onStart', emit);
+      }
       repo.updateRun(run.id, { branch, worktree: root, baseSha: repos[0]!.baseSha, repos });
       emit('log', { text: `跨仓库工作区 ${root}（${repos.map((item) => item.name).join(', ')}）` });
 
@@ -1017,6 +1066,9 @@ export class Orchestrator {
         emit,
       });
 
+      for (const item of repos) {
+        await this.runWorktreeHooks(host, item.repoPath, item.worktree, 'onComplete', emit);
+      }
       if (mode === 'plan') {
         const plan = result.plan ?? '';
         const artifact = repo.addArtifact({ taskId: task.id, runId: run.id, kind: 'plan', content: plan, title: 'Plan' });
