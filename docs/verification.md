@@ -674,3 +674,12 @@ resources.pak / *.dll / locales / …
 - API：`/api/drive`、`/api/drive/folder|upload|:id/content|download` 等
 - 测试：文件夹/上传/读取/回收站/恢复/永久删除；全套 81 个测试通过
 - 截图：`docs/screenshots/team-drive.png`
+
+
+## 66. Mermaid / Office 产物预览（0.9.7）
+
+- FilePreview 新增：Mermaid（.mmd/.mermaid + Markdown ```mermaid）、Word (.docx)、Excel (.xlsx/.xls)
+- Markdown 渲染器识别 mermaid 代码块
+- docx-preview 渲染 Word，SheetJS 渲染表格，mermaid 动态加载
+- 实测：drive 上传 flow.mmd 渲染 SVG、scores.xlsx 渲染表格
+- 截图：`docs/screenshots/drive-mermaid.png`、`drive-xlsx.png`

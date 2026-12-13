@@ -1,6 +1,6 @@
 {
   "name": "yifuyun-workspace",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "private": true,
   "description": "易付云工作台 — the task-driven workspace for humans and agents",
   "author": "yifayun",
@@ -88,11 +88,15 @@
     "@monaco-editor/react": "^4.7.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "docx-preview": "^0.4.1",
     "fastify": "^5.12.8",
+    "mammoth": "^1.13.1",
+    "mermaid": "^12.4.1",
     "monaco-editor": "^0.58.0",
     "nanoid": "^5.1.16",
     "sql.js": "1.13",
     "ssh2": "1.17",
+    "xlsx": "^0.18.5",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },

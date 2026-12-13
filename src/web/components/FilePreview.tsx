@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
 import { Markdown } from './Markdown';
+import { MermaidDiagram } from './MermaidDiagram';
+import { DocxPreview, XlsxPreview } from './OfficePreview';
 
 function decodeBase64(base64: string): string {
   try {
@@ -10,10 +12,23 @@ function decodeBase64(base64: string): string {
 }
 
 export function FilePreview({ name, mime, base64 }: { name: string; mime: string | null; base64: string }) {
-  const text = useMemo(() => (mime?.startsWith('text/') || mime === 'application/json' || name.endsWith('.md') || name.endsWith('.html') || name.endsWith('.svg') ? decodeBase64(base64) : ''), [base64, mime, name]);
+  const text = useMemo(() => (mime?.startsWith('text/') || mime === 'application/json' || /\.(md|html|svg|mmd|mermaid)$/i.test(name) ? decodeBase64(base64) : ''), [base64, mime, name]);
   const dataUrl = `data:${mime ?? 'application/octet-stream'};base64,${base64}`;
   const extension = name.split('.').pop()?.toLowerCase() ?? '';
 
+  if (extension === 'mmd' || extension === 'mermaid') {
+    return (
+      <div className="h-full overflow-auto p-4 scroll-thin">
+        <MermaidDiagram code={text} />
+      </div>
+    );
+  }
+  if (extension === 'docx' || mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    return <DocxPreview base64={base64} />;
+  }
+  if (extension === 'xlsx' || extension === 'xls' || mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
+    return <XlsxPreview base64={base64} />;
+  }
   if (mime === 'text/html' || extension === 'html') {
     return <iframe className="h-full w-full bg-white" sandbox="" srcDoc={text} title={name} />;
   }
