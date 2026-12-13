@@ -117,7 +117,8 @@ export function SettingsPage() {
   const uninstallPlugin = useUninstallPlugin();
   const pluginRegistry = usePluginRegistry();
   const installManifest = useInstallManifest();
-  const [registryUrl, setRegistryUrl] = useState('');
+  const [registryUrl, setRegistryUrl] = useState('https://raw.githubusercontent.com/yifayun/yfygzt/main/plugins/registry.json');
+  const [pluginQuery, setPluginQuery] = useState('');
   const [remotePlugins, setRemotePlugins] = useState<{ id: string; name: string; version: string }[]>([]);
   const [restoreSession, setRestoreSession] = useState(true);
   const [quotaEnabled, setQuotaEnabled] = useState(false);
@@ -621,14 +622,38 @@ export function SettingsPage() {
                 ))}
               </div>
             ) : null}
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {(plugins.data?.catalog ?? [])
-                .filter((item) => !(plugins.data?.installed ?? []).some((installed) => installed.id === item.id))
-                .map((item) => (
-                  <Button key={item.id} variant="secondary" size="sm" disabled={installPlugin.isPending} onClick={() => installPlugin.mutate(item.id, { onSuccess: () => toast.success(t('settings.pluginInstalled')), onError: (error) => toast.error(error instanceof Error ? error.message : String(error)) })}>
-                    + {item.name}
-                  </Button>
-                ))}
+            <div className="mt-3 border-t border-line/60 pt-2">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium text-muted">{t('settings.pluginMarket')}</span>
+                <Input value={pluginQuery} onChange={(event) => setPluginQuery(event.target.value)} placeholder={t('settings.pluginSearch')} className="h-6 flex-1 text-[10.5px]" />
+              </div>
+              <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+                {(plugins.data?.catalog ?? [])
+                  .filter((item) => !pluginQuery.trim() || `${item.name} ${item.description ?? ''}`.toLowerCase().includes(pluginQuery.trim().toLowerCase()))
+                  .map((item) => {
+                    const installed = (plugins.data?.installed ?? []).some((entry) => entry.id === item.id);
+                    return (
+                      <div key={item.id} className="rounded-lg border border-line bg-canvas px-2.5 py-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink">{item.name}</span>
+                          <span className="text-[9.5px] text-faint">v{item.version}</span>
+                          <span className="rounded bg-raised px-1 py-[1px] text-[9px] text-faint">{item.templates?.length ?? 0} 模板</span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-[10px] leading-relaxed text-faint">{item.description ?? ''}</p>
+                        <div className="mt-1 flex items-center justify-between">
+                          <span className="text-[9px] text-faint">{item.author ?? 'YFY'}</span>
+                          {installed ? (
+                            <span className="text-[9.5px] text-ok">{t('settings.pluginInstalledBadge')}</span>
+                          ) : (
+                            <Button variant="secondary" size="xs" disabled={installPlugin.isPending} onClick={() => installPlugin.mutate(item.id, { onSuccess: () => toast.success(t('settings.pluginInstalled')), onError: (error) => toast.error(error instanceof Error ? error.message : String(error)) })}>
+                              {t('settings.pluginInstall')}
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
             </div>
           </section>
 

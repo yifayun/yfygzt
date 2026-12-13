@@ -468,6 +468,16 @@ export function createApp(ctx: AppContext): FastifyInstance {
     }
   });
 
+  app.post('/api/tasks/:id/rewind', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { checkpointId?: string };
+    try {
+      return { ok: true, task: await orchestrator.rewind(id, body.checkpointId) };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
   app.post('/api/tasks/:id/checkpoints/:checkpointId/restore', async (request, reply) => {
     const { id, checkpointId } = request.params as { id: string; checkpointId: string };
     try {
@@ -1441,6 +1451,38 @@ export function createApp(ctx: AppContext): FastifyInstance {
     } catch (error) {
       return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
     }
+  });
+
+  app.get('/api/agents/:id/accounts', async (request) => ({ accounts: repo.listAgentAccounts((request.params as { id: string }).id) }));
+
+  app.post('/api/agents/:id/accounts', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { label?: string; runtime?: string; providerId?: string; model?: string; thinking?: string; quotaRemaining?: number };
+    if (!body.label?.trim()) return reply.code(400).send({ error: '账号名称不能为空' });
+    if (!repo.getAgent(id)) return reply.code(404).send({ error: 'Agent 不存在' });
+    const accountId = repo.addAgentAccount({
+      agentId: id,
+      label: body.label.trim(),
+      runtime: body.runtime ?? null,
+      providerId: body.providerId ?? null,
+      model: body.model ?? null,
+      thinking: body.thinking ?? null,
+      quotaRemaining: typeof body.quotaRemaining === 'number' ? body.quotaRemaining : null,
+    });
+    return reply.code(201).send({ id: accountId });
+  });
+
+  app.post('/api/agent-accounts/:id/activate', async (request, reply) => {
+    try {
+      return { ok: true, agent: repo.activateAgentAccount((request.params as { id: string }).id) };
+    } catch (error) {
+      return reply.code(404).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.delete('/api/agent-accounts/:id', async (request) => {
+    repo.deleteAgentAccount((request.params as { id: string }).id);
+    return { ok: true };
   });
 
   app.get('/api/members', async () => ({ members: repo.listMembers() }));

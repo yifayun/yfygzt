@@ -1075,6 +1075,55 @@ export function useSaveAgentMemory() {
   });
 }
 
+export interface AgentAccount {
+  id: string;
+  agentId: string;
+  label: string;
+  runtime: string | null;
+  providerId: string | null;
+  model: string | null;
+  thinking: string | null;
+  quotaRemaining: number | null;
+  createdAt: number;
+}
+
+export function useAgentAccounts(agentId: string) {
+  return useQuery({
+    queryKey: ['agent-accounts', agentId],
+    queryFn: () => api.get<{ accounts: AgentAccount[] }>(`/api/agents/${agentId}/accounts`),
+    enabled: Boolean(agentId),
+  });
+}
+
+export function useAddAgentAccount() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ agentId, ...body }: { agentId: string; label: string; model?: string | null; quotaRemaining?: number | null }) =>
+      api.post<{ id: string }>(`/api/agents/${agentId}/accounts`, body),
+    onSuccess: (_data, variables) => invalidate(['agent-accounts', variables.agentId]),
+  });
+}
+
+export function useActivateAgentAccount() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ accountId }: { accountId: string; agentId: string }) =>
+      api.post<{ agent: unknown }>(`/api/agent-accounts/${accountId}/activate`, {}),
+    onSuccess: (_data, variables) => {
+      invalidate(['agent-accounts', variables.agentId]);
+      invalidate(['bootstrap']);
+    },
+  });
+}
+
+export function useDeleteAgentAccount() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ accountId }: { accountId: string; agentId: string }) => api.del<{ ok: boolean }>(`/api/agent-accounts/${accountId}`),
+    onSuccess: (_data, variables) => invalidate(['agent-accounts', variables.agentId]),
+  });
+}
+
 export function useSetTopicAutopilot() {
   const invalidate = useInvalidate();
   return useMutation({
@@ -1379,3 +1428,13 @@ export function useDeleteMember() {
   const invalidate = useInvalidate();
   return useMutation({ mutationFn: (id: string) => api.del(`/api/members/${id}`), onSuccess: () => invalidate(['members']) });
 }
+
+export function useRewindTask() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, checkpointId }: { id: string; checkpointId?: string }) =>
+      api.post<{ ok: boolean; task: unknown }>(`/api/tasks/${id}/rewind`, { checkpointId }),
+    onSuccess: (_data, variables) => invalidate(['task', variables.id], ['checkpoints', variables.id], ['diff'], ['tasks']),
+  });
+}
+

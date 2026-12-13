@@ -1,0 +1,23 @@
+{
+  "id": "git-pack",
+  "name": "Git 工作流",
+  "version": "1.0.0",
+  "description": "解决冲突、整理提交与准备 PR",
+  "author": "YFY",
+  "templates": [
+    {
+      "id": "rebase-conflict",
+      "name": "解决 rebase 冲突",
+      "description": "安全解决冲突并验证构建",
+      "title": "解决 rebase 冲突",
+      "spec": "当前分支 rebase 出现冲突。请逐个文件解决冲突，保留双方意图，运行构建与相关测试；完成后给出提交历史与验证结果，不要强推。"
+    },
+    {
+      "id": "pr-ready",
+      "name": "PR 准备",
+      "description": "整理提交、补描述与自测",
+      "title": "准备 PR",
+      "spec": "请检查当前分支相对 main 的改动：整理提交粒度、补全 PR 描述（背景、改动、测试、风险）、运行必要的检查，并列出 reviewer 需要关注的点。"
+    }
+  ]
+}

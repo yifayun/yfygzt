@@ -157,7 +157,69 @@ export class Repo {
     return next;
   }
 
-  // ---------- team / members ----------
+  // ---------- agent accounts ----------
+
+  listAgentAccounts(agentId: string): {
+    id: string;
+    agentId: string;
+    label: string;
+    runtime: string | null;
+    providerId: string | null;
+    model: string | null;
+    thinking: string | null;
+    quotaRemaining: number | null;
+    createdAt: number;
+  }[] {
+    return this.db.all<Row>('SELECT * FROM agent_accounts WHERE agent_id = ? ORDER BY created_at', [agentId]).map((row) => ({
+      id: String(row.id),
+      agentId: String(row.agent_id),
+      label: String(row.label),
+      runtime: (row.runtime as string | null) ?? null,
+      providerId: (row.provider_id as string | null) ?? null,
+      model: (row.model as string | null) ?? null,
+      thinking: (row.thinking as string | null) ?? null,
+      quotaRemaining: row.quota_remaining == null ? null : Number(row.quota_remaining),
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  addAgentAccount(input: {
+    agentId: string;
+    label: string;
+    runtime?: string | null;
+    providerId?: string | null;
+    model?: string | null;
+    thinking?: string | null;
+    quotaRemaining?: number | null;
+  }): string {
+    const id = `acct_${nanoid(10)}`;
+    this.db.run(
+      'INSERT INTO agent_accounts (id, agent_id, label, runtime, provider_id, model, thinking, quota_remaining, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, input.agentId, input.label, input.runtime ?? null, input.providerId ?? null, input.model ?? null, input.thinking ?? null, input.quotaRemaining ?? null, now()],
+    );
+    return id;
+  }
+
+  deleteAgentAccount(id: string): void {
+    this.db.run('DELETE FROM agent_accounts WHERE id = ?', [id]);
+  }
+
+  activateAgentAccount(id: string): Agent {
+    const row = this.db.get<Row>('SELECT * FROM agent_accounts WHERE id = ?', [id]);
+    if (!row) throw new Error('账号不存在');
+    const agentId = String(row.agent_id);
+    const patch: Partial<AgentInput> = {
+      accountLabel: String(row.label),
+      quotaRemaining: row.quota_remaining == null ? null : Number(row.quota_remaining),
+    };
+    if (row.runtime) patch.runtime = row.runtime as Agent['runtime'];
+    if (row.provider_id) patch.providerId = String(row.provider_id);
+    if (row.model) patch.model = String(row.model);
+    if (row.thinking) patch.thinking = row.thinking as Agent['thinking'];
+    return this.updateAgent(agentId, patch);
+  }
+
+  // ---------- team / members ----------  // ---------- team / members ----------
 
   getTeam(): Team {
     const row = this.db.get<Row>('SELECT * FROM team LIMIT 1');

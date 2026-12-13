@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Brain, Pencil, Plus, Shield, Trash2 } from 'lucide-react';
 import type { Agent } from '../../shared/types';
-import { useAddMemory, useAgentMemory, useBootstrap, useDeleteMemory, useMemories, useSaveAgentMemory, useTasks, useUpdateAgent } from '../lib/hooks';
+import { useActivateAgentAccount, useAddAgentAccount, useAddMemory, useAgentAccounts, useAgentMemory, useBootstrap, useDeleteAgentAccount, useDeleteMemory, useMemories, useSaveAgentMemory, useTasks, useUpdateAgent } from '../lib/hooks';
 import { useT } from '../i18n';
 import { Avatar, Badge, Button, EmptyState, IconButton, Input, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, cn } from '../components/ui';
 import { AgentDialog } from '../components/dialogs/AgentDialog';
@@ -31,6 +31,12 @@ export function AgentPage() {
   const [quotaRemaining, setQuotaRemaining] = useState('');
   const [quotaResetAt, setQuotaResetAt] = useState('');
   const [quotaNote, setQuotaNote] = useState('');
+  const accounts = useAgentAccounts(id ?? '');
+  const addAccount = useAddAgentAccount();
+  const activateAccount = useActivateAgentAccount();
+  const deleteAccount = useDeleteAgentAccount();
+  const [newAccountLabel, setNewAccountLabel] = useState('');
+  const [newAccountModel, setNewAccountModel] = useState('');
 
   useEffect(() => {
     if (agentMemory.data) setSummaryDraft(agentMemory.data.content);
@@ -203,6 +209,61 @@ export function AgentPage() {
             </TabsContent>
 
             <TabsContent value="quota" className="pt-3">
+              <div className="mb-3 rounded-xl border border-line bg-surface p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <div className="text-[12px] font-medium text-ink">{t('team.accounts')}</div>
+                  <Badge tone="neutral">{(accounts.data?.accounts ?? []).length}</Badge>
+                </div>
+                <div className="space-y-1.5">
+                  {(accounts.data?.accounts ?? []).length ? (
+                    (accounts.data?.accounts ?? []).map((account) => (
+                      <div key={account.id} className="flex items-center gap-2 rounded-lg border border-line/70 px-2 py-1.5 text-[11.5px]">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 text-ink">
+                            <span className="truncate">{account.label}</span>
+                            {agent.accountLabel === account.label ? <Badge tone="success">{t('team.activeAccount')}</Badge> : null}
+                          </div>
+                          <div className="truncate text-[10.5px] text-faint">
+                            {account.model || t('team.accountDefaultModel')}
+                            {account.quotaRemaining == null ? '' : ` · ${t('team.quotaRemaining')} ${account.quotaRemaining}`}
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={activateAccount.isPending || agent.accountLabel === account.label}
+                          onClick={() => activateAccount.mutate({ accountId: account.id, agentId: agent.id }, { onError: (error) => alert(error.message) })}
+                        >
+                          {t('team.switchTo')}
+                        </Button>
+                        <IconButton title={t('common.delete')} aria-label={t('common.delete')} onClick={() => deleteAccount.mutate({ accountId: account.id, agentId: agent.id })}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </IconButton>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="py-2 text-[11px] text-faint">{t('team.noAccounts')}</div>
+                  )}
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <Input value={newAccountLabel} onChange={(event) => setNewAccountLabel(event.target.value)} placeholder={t('team.accountLabelHint')} className="h-7 text-[11.5px]" />
+                  <Input value={newAccountModel} onChange={(event) => setNewAccountModel(event.target.value)} placeholder={t('team.accountModelHint')} className="h-7 text-[11.5px]" />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={addAccount.isPending || !newAccountLabel.trim()}
+                    onClick={() => {
+                      addAccount.mutate(
+                        { agentId: agent.id, label: newAccountLabel.trim(), model: newAccountModel.trim() || null },
+                        { onSuccess: () => { setNewAccountLabel(''); setNewAccountModel(''); }, onError: (error) => alert(error.message) },
+                      );
+                    }}
+                  >
+                    <Plus className="mr-1 h-3.5 w-3.5" />
+                    {t('common.add')}
+                  </Button>
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-surface p-4">
                 <label className="text-[11px] text-muted">
                   {t('team.accountLabel')}
@@ -272,3 +333,4 @@ export function AgentPage() {
     </div>
   );
 }
+

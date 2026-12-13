@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Download, Expand, FileDiff, FileText, Filter, FolderTree, GitBranch, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { Artifact, ChangeFile, ChangesMeta, Task } from '../../../shared/types';
 import type { TaskDetail } from '../../lib/hooks';
-import { useAmendCommit, useCheckpoints, useCreateCheckpoint, useCreatePr, useDiff, usePushTaskBranch, useRestoreCheckpoint } from '../../lib/hooks';
+import { useAmendCommit, useCheckpoints, useCreateCheckpoint, useCreatePr, useDiff, usePushTaskBranch, useRestoreCheckpoint, useRewindTask } from '../../lib/hooks';
 import { useT } from '../../i18n';
 import { useAppStore } from '../../store/app';
 import { Badge, Button, Dialog, DialogContent, EmptyState, Field, IconButton, Input, Spinner, Tabs, TabsList, TabsTrigger, cn } from '../ui';
@@ -265,6 +265,7 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
   const createPr = useCreatePr();
   const createCheckpoint = useCreateCheckpoint();
   const restoreCheckpoint = useRestoreCheckpoint();
+  const rewindTask = useRewindTask();
   const buildRun = [...detail.runs].reverse().find((run) => run.kind === 'build' && run.branch);
   const [notes, setNotes] = useState<DiffNote[]>([]);
   const [commitOpen, setCommitOpen] = useState(false);
@@ -704,6 +705,22 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
                       }
                     >
                       {t('task.restoreCheckpoint')}
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={rewindTask.isPending}
+                      onClick={() =>
+                        rewindTask.mutate(
+                          { id: task.id, checkpointId: checkpoint.id },
+                          {
+                            onSuccess: () => toast.success(t('task.rewound')),
+                            onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                          },
+                        )
+                      }
+                    >
+                      {t('task.rewind')}
                     </Button>
                   </div>
                 ))

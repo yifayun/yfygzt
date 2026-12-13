@@ -671,6 +671,19 @@ export class Orchestrator {
     return task;
   }
 
+  async rewind(taskId: string, checkpointId?: string): Promise<Task> {
+    if (this.active.has(taskId)) throw new HostError('任务运行中', '先停止任务再回滚');
+    const checkpoints = await this.listCheckpoints(taskId);
+    if (!checkpoints.length) throw new HostError('没有可回滚的检查点', '先创建一个检查点');
+    const target = checkpointId ? checkpoints.find((item) => item.id === checkpointId || item.sha === checkpointId) : checkpoints[0];
+    if (!target) throw new HostError('检查点不存在');
+    const { headSha } = await this.restoreCheckpoint(taskId, target.id);
+    const updated = this.deps.repo.updateTask(taskId, { phase: 'todo', lastError: null, gate: null, gateSince: null, reviewing: false });
+    this.addSystemMessage(taskId, 'notice', 'run.rewound', { checkpointId: target.id, headSha });
+    this.publishTask(updated);
+    return updated;
+  }
+
   async routePreview(taskId: string, machineId?: string | null, agentId?: string | null): Promise<Route> {
     const task = this.requireTask(taskId);
     const project = this.requireProject(task.projectId);

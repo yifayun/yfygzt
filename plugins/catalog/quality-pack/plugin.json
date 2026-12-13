@@ -1,0 +1,23 @@
+{
+  "id": "quality-pack",
+  "name": "质量守护",
+  "version": "1.0.0",
+  "description": "补测试、修 flaky 与性能回归",
+  "author": "YFY",
+  "templates": [
+    {
+      "id": "add-tests",
+      "name": "补测试",
+      "description": "为变更补最小回归测试",
+      "title": "补回归测试",
+      "spec": "请为最近改动的代码补一组最小但有效的回归测试，覆盖正常路径、边界与失败路径；运行测试并给出覆盖率变化，不要为了测试改动生产行为。"
+    },
+    {
+      "id": "flaky-test",
+      "name": "修复 flaky 测试",
+      "description": "定位不稳定的根因",
+      "title": "修复 flaky 测试",
+      "spec": "请复现不稳定的测试，定位根因（时序、共享状态、端口、随机数或外部依赖），做最小修复并连续运行 20 次验证；说明根因与验证命令。"
+    }
+  ]
+}

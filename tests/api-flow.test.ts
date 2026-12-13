@@ -192,6 +192,9 @@ describe('API integration', () => {
     expect(listed.checkpoints.some((item) => item.id === created.checkpoint.id)).toBe(true);
     const restored = await api<{ ok: boolean; headSha: string }>('POST', `/api/tasks/${task.id}/checkpoints/${created.checkpoint.id}/restore`, {});
     expect(restored.headSha).toBe(created.checkpoint.sha);
+    const rewound = await api<{ ok: boolean; task: { phase: string } }>('POST', `/api/tasks/${task.id}/rewind`, { checkpointId: created.checkpoint.id });
+    expect(rewound.ok).toBe(true);
+    expect(rewound.task.phase).toBe('todo');
 
     await api('DELETE', '/api/github/config').catch(() => undefined);
     const tree = await api<{ files: string[] }>('GET', `/api/tasks/${task.id}/tree`);
@@ -568,7 +571,11 @@ describe('API integration', () => {
   it('installs plugins and exposes their templates', async () => {
     const initial = await api<{ installed: unknown[]; catalog: { id: string }[] }>('GET', '/api/plugins');
     expect(initial.installed).toHaveLength(0);
-    expect(initial.catalog.map((item) => item.id)).toEqual(expect.arrayContaining(['frontend-pack', 'backend-pack']));
+    expect(initial.catalog.map((item) => item.id)).toEqual(expect.arrayContaining(['frontend-pack', 'backend-pack', 'git-pack', 'quality-pack']));
+
+    const quality = await api<{ id: string; enabled: boolean; templates: { title: string }[] }>('POST', '/api/plugins/install', { id: 'quality-pack' });
+    expect(quality.templates.length).toBe(2);
+    await api('DELETE', '/api/plugins/quality-pack', undefined);
 
     const installed = await api<{ id: string; enabled: boolean; templates: { title: string }[] }>('POST', '/api/plugins/install', { id: 'frontend-pack' });
     expect(installed.enabled).toBe(true);
@@ -673,6 +680,27 @@ describe('API integration', () => {
     expect(memory.content).toBe('Prefer small diffs');
 
     await api('DELETE', `/api/skills/${skill.id}`, undefined);
+  }, 60_000);
+
+  it('switches agent accounts hot', async () => {
+    const bootstrap = await api<{ agents: { id: string; model: string | null; accountLabel: string | null }[] }>('GET', '/api/bootstrap');
+    const agent = bootstrap.agents[0]!;
+    const created = await api<{ id: string }>('POST', `/api/agents/${agent.id}/accounts`, {
+      label: '工作账号',
+      model: 'account-model',
+      quotaRemaining: 12,
+    });
+    expect(created.id).toBeTruthy();
+    const accounts = await api<{ accounts: { id: string; label: string }[] }>('GET', `/api/agents/${agent.id}/accounts`);
+    expect(accounts.accounts.find((item) => item.id === created.id)?.label).toBe('工作账号');
+    const activated = await api<{ agent: { accountLabel: string; model: string; quotaRemaining: number } }>('POST', `/api/agent-accounts/${created.id}/activate`, {});
+    expect(activated.agent.accountLabel).toBe('工作账号');
+    expect(activated.agent.model).toBe('account-model');
+    expect(activated.agent.quotaRemaining).toBe(12);
+    await api('PATCH', `/api/agents/${agent.id}`, { model: agent.model, accountLabel: agent.accountLabel, quotaRemaining: null });
+    await api('DELETE', `/api/agent-accounts/${created.id}`, undefined);
+    const left = await api<{ accounts: { id: string }[] }>('GET', `/api/agents/${agent.id}/accounts`);
+    expect(left.accounts.some((item) => item.id === created.id)).toBe(false);
   }, 60_000);
 
   it('advances tasks automatically when a topic has autopilot', async () => {

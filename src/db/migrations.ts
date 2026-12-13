@@ -407,4 +407,17 @@ export const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
+  `
+  CREATE TABLE IF NOT EXISTS agent_accounts (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    runtime TEXT,
+    provider_id TEXT,
+    model TEXT,
+    thinking TEXT,
+    quota_remaining INTEGER,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
