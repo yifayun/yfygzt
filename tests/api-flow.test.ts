@@ -24,6 +24,21 @@ async function api<T>(method: string, url: string, body?: unknown): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** 本机 socket 偶发 ECONNRESET（Windows 上 keep-alive 连接被回收）时重试，最多 3 次。 */
+async function apiRetry<T>(method: string, url: string, body?: unknown, attempts = 3): Promise<T> {
+  let last: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await api<T>(method, url, body);
+    } catch (error) {
+      last = error;
+      if (!/fetch failed|ECONNRESET|socket hang up|ECONNREFUSED/i.test(String(error))) throw error;
+      await sleep(250 * (attempt + 1));
+    }
+  }
+  throw last;
+}
+
 async function startMockModel(payload: Record<string, unknown>): Promise<{ modelServer: http.Server; port: number }> {
   const modelServer = http.createServer((request, response) => {
     request.on('data', () => undefined);
@@ -552,7 +567,11 @@ describe('API integration', () => {
 
   it('serves the web UI remotely with token authentication', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-remote-'));
-    const remote = await startServer({ dataDir, port: 0, token: 'remote-secret', seed: false, staticDir: path.join(process.cwd(), 'dist', 'web') });
+    // The test must not depend on `npm run build:web` having run first:
+    // a minimal static root with the same index marker is enough.
+    const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-static-'));
+    fs.writeFileSync(path.join(staticDir, 'index.html'), '<!doctype html><html><body><div id="root"></div></body></html>');
+    const remote = await startServer({ dataDir, port: 0, token: 'remote-secret', seed: false, staticDir });
     try {
       const base = `http://127.0.0.1:${remote.port}`;
       const denied = await fetch(`${base}/api/usage`);
@@ -565,6 +584,7 @@ describe('API integration', () => {
     } finally {
       await remote.close();
       fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
     }
   }, 60_000);
 
@@ -887,12 +907,12 @@ describe('API integration', () => {
       await waitForPhase(task.id, ['confirm']);
       await api('POST', `/api/tasks/${task.id}/confirm`, {});
       await waitForPhase(task.id, ['review']);
-      const status = await api<{ configured: boolean; pull: { number: number } | null; checks: unknown[]; reviews: unknown[] }>('GET', `/api/tasks/${task.id}/github`);
+      const status = await apiRetry<{ configured: boolean; pull: { number: number } | null; checks: unknown[]; reviews: unknown[] }>('GET', `/api/tasks/${task.id}/github`);
       expect(status.configured).toBe(true);
       expect(status.pull?.number).toBe(12);
       expect(status.checks.length).toBe(1);
       expect(status.reviews.length).toBe(1);
-      const reviewed = await api<{ ok: boolean }>('POST', `/api/tasks/${task.id}/github/review`, { event: 'APPROVE', body: 'ship it' });
+      const reviewed = await apiRetry<{ ok: boolean }>('POST', `/api/tasks/${task.id}/github/review`, { event: 'APPROVE', body: 'ship it' });
       expect(reviewed.ok).toBe(true);
     } finally {
       delete process.env.GITHUB_API_BASE;

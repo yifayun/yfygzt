@@ -28,6 +28,7 @@ import type {
   Topic,
   TopicBrief,
 } from '../shared/types';
+import { APP_VERSION } from '../shared/version';
 import type { Db, SqlValue } from './index';
 
 const now = () => Date.now();
@@ -131,7 +132,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.10.11',
+      version: APP_VERSION,
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -1051,7 +1052,7 @@ export class Repo {
     return this.agentMemory(agentId);
   }
 
-  // ---------- schedules ----------  // ---------- schedules ----------
+  // ---------- schedules ----------
 
   listSchedules(): Schedule[] {
     return this.db.all<Row>('SELECT * FROM task_automations ORDER BY created_at DESC').map(mapSchedule);

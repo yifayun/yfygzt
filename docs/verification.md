@@ -806,3 +806,44 @@ resources.pak / *.dll / locales / …
 - Service Worker 增加 push/notificationclick，缓存版本 v2
 - Chief 输入框支持 Web Speech API 语音输入（中文/英文自动）
 - 测试：成员角色、推送订阅注册/注销；全套 94 个测试通过
+
+
+## 81. 账号热切换、检查点与插件市场（0.10.12）
+
+- Agent 多账号：`agent_accounts` 表（label / runtime / provider / model / thinking / quota_remaining）+ `GET|POST /api/agents/:id/accounts`、`POST /api/agent-accounts/:id/activate`、`DELETE /api/agent-accounts/:id`；Agent 详情页「团队账号」可添加、一键切换、删除
+- 任务检查点：`GET|POST /api/tasks/:id/checkpoints`、`POST /api/tasks/:id/checkpoints/:checkpointId/restore`、`POST /api/tasks/:id/rewind`；检查点按仓库写入 `refs/yfy/checkpoints/<taskId>/<repoId>/`，回滚重置构建分支并把任务打回待办
+- 插件市场：`GET /api/plugins`（已装 + 目录）、`/api/plugins/templates`、`/api/plugins/registry`（远端注册表）、`POST /api/plugins/install-manifest`、`POST /api/plugins/install`、`PATCH|DELETE /api/plugins/:id`；设置页可浏览、安装、启停、卸载
+- 测试：`tests/api-flow.test.ts`「switches agent accounts hot」「installs plugins and exposes their templates」「installs plugins from a remote registry」；`tests/checkpoints.test.ts` 覆盖检查点读取与 409 契约
+
+
+## 82. 企业策略、匿名遥测与 OAuth 回调（0.10.13）
+
+- `GET|PUT /api/enterprise`：读取 MDM 策略（org / telemetry = required|optional|disabled / plugins / remoteShell / providers）与来源（env|file|default），回报遥测聚合统计与 `appBaseUrl`、`callbackPath`；设置页「企业策略」
+- `POST /api/telemetry/event`：策略允许时记录事件名与属性；策略为 disabled 时 403「企业策略已禁用遥测」
+- OAuth：`/api/oauth/providers` 配置 Provider 的 client id/secret 与回调地址，`PUT /api/oauth/providers/:id` 保存，`/api/oauth/:provider/start` 发起授权，`/api/oauth/:provider/callback` 收码换 token（该回调路径免 token 鉴权）；设置页「OAuth 连接」展示连接状态
+- 权限仍是角色元数据（admin / member / viewer），未做接口级 RBAC
+- 测试：`tests/api-flow.test.ts`「completes an OAuth connection and stores the token」「applies enterprise policy and opt-in telemetry」
+
+
+## 83. 项目规则与换机重试（0.10.14）
+
+- 项目规则：`project_rules` 表 + `GET|PUT /api/projects/:id/rules`，执行任务时拼进提示词（`src/server/orchestrator.ts` 的 `getProjectRules(project.id)`）；项目页可直接编辑保存
+- 换机重试：`POST /api/tasks/:id/retry` 接受 `{ agentId, machineId, mode }`，失败任务可换一台机器重跑；任务页「更多」菜单按机器列表生成「在 {machine} 上重试」
+- 测试：`tests/api-flow.test.ts`「stores project rules for prompt injection」；重试链路另由 `tests/state-machine.test.ts`、`tests/merge-conflict.test.ts` 覆盖
+
+
+## 84. 日程表、检查点面板与端到端冒烟（0.10.15）
+
+- 日程表：`/schedules` 从占位页换成真实页面，`/api/schedules`（列表 / 新建 / 编辑 / 启停 / 删除 / `:id/run` / `run-due`）全部可用；卡片显示项目、间隔或每日时间、下次运行、上次运行（可点进生成的任务），导航栏新增「日程」
+- 检查点面板：任务页「更多 → 检查点」可创建检查点、回滚单个检查点、回滚重做；没有 worktree 时直接显示接口错误说明；后端 0.10.12 已具备，本次补齐 UI
+- 版本号单一来源：`src/shared/version.ts` 的 `APP_VERSION` 与 `package.json` / `package-lock.json` 保持一致，设置页与 server 默认版本都读它（`tests/version.test.ts` 校验）
+- 开发与构建：新增 `src/server/dev.ts`（`npm run dev:server`，默认 8787、data/dev），`npm run dev` 并行起 API 与 Vite；`npm run build` 产出 `dist/`（node）与 `dist/web`（vite）；`npm run seed` 走 `dist/db/seed-cli.js`；`npm run dist` 输出 `artifacts/`
+- 8GB 机器上 `vite build` 会撞 V8 默认堆上限，`build:web` 用 `cross-env NODE_OPTIONS=--max-old-space-size=3200` 修复
+- 修复：任务页把「GitHub / 浏览器」两个按钮塞进同一个 `<Tooltip asChild>` 触发 Radix Slot 报错，整页白屏；现拆成两个 Tooltip
+- 端到端：Playwright（本机 Edge）覆盖 16 条路由（含项目 / 任务 / Agent 详情页）零 console 错误、日程 CRUD 与检查点弹窗，`npm run e2e` 3 个用例通过
+- 打包：`npm run dist` 用 electron-builder 26.18.0 + NSIS 3.0.4.1 出包，再由 `scripts/make-setup-launcher.mjs` 包一层启动器（启动前把 TEMP/TMP 指到 `%SystemDrive%\yfy-temp`，规避中文用户名下临时目录写入失败）；产物 `artifacts/Yifuyun-Workspace-Setup-0.10.15.exe` 共 167,311,812 字节 = 7,168B 启动器 + 167,304,636B NSIS + 8B 长度尾标，SHA256 `13adb974a81474b2e7d4f75fcb63492c9d17ad31fff63d3e117cfc862891d226`，原始 NSIS 留在 `.nsis-inner.exe`
+- 打包机要重新编译 `cpu-features`（ssh2 的可选加速器）时才会用到 node-gyp/Python；本机没有 Python 与 VS 工具链，用 `--config.npmRebuild=false` 跳过原生重建（缺省时 ssh2 回落纯 JS 实现）
+- 下载加速：本机直连 GitHub 只有约 40KB/s，改用 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/` 9 秒取到 Electron 44.10.2；`ELECTRON_BUILDER_BINARIES_MIRROR` 同理取 nsis / winCodeSign / 7zip
+- 包内校验：`app.asar` 含 `dist/web/index.html`、`dist/server/index.js`、`plugins/`，不含 vitest / playwright / typescript / esbuild 等 devDependencies；解包后的应用带 `YFY_DATA_DIR` 启动后 `/api/health` 返回 `{"ok":true,"version":"0.10.15"}`，首页 200
+- 注意：本机 DSH 环境自带 `ELECTRON_RUN_AS_NODE=1`，直接启动 Electron 会进 Node 模式（`--version` 只打印 Node 版本、进程立刻退出 0），验证打包应用前要先清掉这个环境变量
+- 测试：全套 105 个测试通过（GitHub PR 用例对本机 socket 偶发 ECONNRESET 做了最多 3 次重试）

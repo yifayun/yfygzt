@@ -8,7 +8,7 @@
  *
  * Usage:
  *   node scripts/make-setup-launcher.mjs
- *   node scripts/make-setup-launcher.mjs --from D:/yfy-dist
+ *   node scripts/make-setup-launcher.mjs --from artifacts
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

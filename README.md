@@ -1,8 +1,8 @@
 # 易付云工作台
 
 > 授权与生态：[易付云生态](https://edgeone.yfyidc.cn/ecosystem)（关注公众号「易付云网络」获取 24 小时授权码，赞助后免码）
-> 下载：[GitHub Releases v0.5.0](https://github.com/yifayun/yfygzt/releases/tag/v0.5.0) · `Yifuyun-Workspace-Setup-0.5.0.exe`
-> SHA256 `c7a37fdc4b573ad8b09dc261a0dbad6533d5a7f47df9d1eb1b2c773b606e4681`
+> 下载：[GitHub Releases v0.10.15](https://github.com/yifayun/yfygzt/releases/tag/v0.10.15) · `Yifuyun-Workspace-Setup-0.10.15.exe`
+> SHA256 `13adb974a81474b2e7d4f75fcb63492c9d17ad31fff63d3e117cfc862891d226`
 
 ![易付云](docs/logo.png) · Yifuyun Workspace
 
@@ -24,6 +24,13 @@
 - 添加机器时可从本机 `hosts`、`~/.ssh/config`、`known_hosts` 一键填入地址/端口/用户/私钥
 - 项目级 CLI 执行位置：`服务器 CLI`（远端跑）或 `本机 CLI`（本地跑，自动克隆/同步远端仓库并把分支推回服务器）
 - 新建项目时可直接**浏览服务器/本机目录**选择 git 仓库；模型渠道支持**拉取模型列表**后选择或直接输入
+- 定时重跑：每个工作区可建多条日程（5 段 cron 或「每 N 分钟」），自动建任务、可暂停/立即运行，并直接跳到上次运行的任务
+- 检查点与回退：在任务页随时给工作区打检查点，失败后可恢复检查点，或把任务整体回退到待办重来
+- 插件市场：从 npm 或远程注册表一键安装插件包（执行器模板 + 技能），装完立即出现在模板与技能列表里
+- Agent 账号热切换：同一个 CLI 配多个账号，切换立即生效，不用重启应用
+- 项目规则：每个项目可保存 AGENTS.md 式规则，建任务时自动注入提示词
+- 企业策略与遥测：策略文件/环境变量可锁定执行器白名单与遥测级别，遥测只在 opt-in 后上报
+- OAuth 回调：外部服务走授权码流程时，令牌回调后写入本机安全存储
 
 ![工作台](docs/screenshots/workspace-dark.png)
 
@@ -195,15 +202,19 @@ Built-in (pi)、Claude Code、Codex、Grok Build、Cursor、Antigravity、Devin�
 
 ```bash
 npm install
+npm run seed         # 可选：写入示例项目（数据目录 data/dev）
 npm run dev          # 浏览器开发：API :8787 + Vite :5173
+npm run e2e          # Playwright 冒烟：13 个页面 + 日程 / 检查点交互
 npm run desktop      # 先构建，再以 Electron 打开
 npm run build        # 构建 node（tsc）与 web（vite）
 npm run dist         # 生成 Windows 安装包（artifacts/）
-npm test             # 单元测试（状态机 / 路由 / i18n 对齐）
+npm test             # 单元测试（105 个：状态机 / 路由 / SSE / i18n / 检查点 / 日程…）
 npm run typecheck    # 前后端类型检查
 ```
 
 数据目录可用 `YFY_DATA_DIR` 覆盖；端口可用 `YFY_PORT` 覆盖。
+
+前端打包默认给 Node 开到 3.2GB 堆（`build:web` 里的 `NODE_OPTIONS`），内存更小的机器请把 `--max-old-space-size` 调低到 2048 左右。
 
 ## 目录结构
 
@@ -217,7 +228,8 @@ src/
   web/       React 前端：工作台、任务页、团队、机器、设置…
   desktop/   Electron 主进程与 preload
 tests/       单元测试
-scripts/     图标生成、截图、页面与流程冒烟脚本
+e2e/         Playwright 端到端冒烟
+scripts/     图标生成、安装包启动器、截图脚本
 docs/        架构与设计文档、截图
 ```
 
@@ -228,7 +240,9 @@ docs/        架构与设计文档、截图
 
 ## 路线图
 
-- [ ] 技能库（SKILL.md Playbook）与定时重跑
+- [x] 技能库（SKILL.md Playbook）、插件市场与定时重跑
+- [ ] 检查点的 diff 对比与逐文件回滚
+- [ ] 插件市场的内置索引与版本升级
 - [ ] 团队/多用户与权限
 - [ ] 代码签名安装包与自动更新
 

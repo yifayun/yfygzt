@@ -25,11 +25,15 @@ import {
 import type { Artifact, Run, Task } from '../../shared/types';
 import {
   useChooseRace,
+  useCheckpoints,
   useConfirmTask,
+  useCreateCheckpoint,
   useDeleteTask,
   useBootstrap,
   useDoneTask,
+  useRestoreCheckpoint,
   useReviewTask,
+  useRewindTask,
   useSendTaskMessage,
   useTask,
   useTaskChildren,
@@ -40,7 +44,7 @@ import { useAppStore } from '../store/app';
 import { useLiveStore } from '../store/events';
 import { useT } from '../i18n';
 import { PHASE_META, formatDuration, formatRelative, formatTokens, isWaitingOnYou } from '../lib/format';
-import { Avatar, Badge, Button, Checkbox, Dialog, DialogContent, Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger, EmptyState, IconButton, Spinner, Tip, cn } from '../components/ui';
+import { Avatar, Badge, Button, Checkbox, Dialog, DialogContent, Dropdown, DropdownContent, DropdownItem, DropdownLabel, DropdownSeparator, DropdownTrigger, EmptyState, IconButton, Input, Spinner, Tip, cn } from '../components/ui';
 import { Markdown } from '../components/Markdown';
 import { DocPanel } from '../components/task/DocPanel';
 import { RaceDialog } from '../components/dialogs/RaceDialog';
@@ -194,6 +198,120 @@ function RunHistory({ runs }: { runs: Run[] }) {
   );
 }
 
+function CheckpointDialog({ task, open, onOpenChange }: { task: Task; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useT();
+  const language = useAppStore((state) => state.language);
+  const checkpoints = useCheckpoints(task.id, open);
+  const createCheckpoint = useCreateCheckpoint();
+  const restoreCheckpoint = useRestoreCheckpoint();
+  const rewindTask = useRewindTask();
+  const [message, setMessage] = useState('');
+
+  const create = () => {
+    createCheckpoint.mutate(
+      { id: task.id, message: message.trim() || t('task.checkpoints') },
+      {
+        onSuccess: () => {
+          setMessage('');
+          toast.success(t('task.checkpointCreated'));
+        },
+        onError: (error: Error) => toast.error(error.message),
+      },
+    );
+  };
+
+  const restore = (checkpointId: string) => {
+    restoreCheckpoint.mutate(
+      { id: task.id, checkpointId },
+      {
+        onSuccess: () => {
+          toast.success(t('task.checkpointRestored'));
+          onOpenChange(false);
+        },
+        onError: (error: Error) => toast.error(error.message),
+      },
+    );
+  };
+
+  const rewind = () => {
+    rewindTask.mutate(
+      { id: task.id },
+      {
+        onSuccess: () => {
+          toast.success(t('task.rewound'));
+          onOpenChange(false);
+        },
+        onError: (error: Error) => toast.error(error.message),
+      },
+    );
+  };
+
+  const list = checkpoints.data?.checkpoints ?? [];
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        title={t('task.checkpoints')}
+        description={`#${task.seq} ${task.title}`}
+        width="w-[520px]"
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={rewind} disabled={rewindTask.isPending}>
+              <RotateCcw className="h-3 w-3" />
+              {t('task.rewind')}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+              {t('common.cancel')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[11.5px] leading-5 text-muted">{t('task.checkpointHint')}</p>
+          <div className="flex items-center gap-2">
+            <Input
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              placeholder={t('task.checkpointPlaceholder')}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') create();
+              }}
+            />
+            <Button variant="secondary" size="sm" onClick={create} disabled={createCheckpoint.isPending}>
+              {createCheckpoint.isPending ? <Spinner /> : null}
+              {t('task.createCheckpoint')}
+            </Button>
+          </div>
+
+          {checkpoints.isError ? (
+            <div className="rounded-md border border-danger/30 bg-danger/5 px-2 py-1.5 text-[11.5px] text-danger">
+              {(checkpoints.error as Error).message}
+            </div>
+          ) : list.length ? (
+            <div className="max-h-[300px] space-y-1 overflow-y-auto scroll-thin">
+              {list.map((checkpoint) => (
+                <div
+                  key={checkpoint.id}
+                  className="flex items-center gap-2 rounded-md border border-line bg-raised/40 px-2 py-1.5 text-[11.5px]"
+                >
+                  <span className="font-mono text-[10.5px] text-brand">{checkpoint.sha.slice(0, 7)}</span>
+                  <span className="min-w-0 flex-1 truncate text-ink">{checkpoint.message || '—'}</span>
+                  <span className="shrink-0 text-[10.5px] text-faint">{formatRelative(checkpoint.createdAt, language)}</span>
+                  <Button variant="ghost" size="xs" onClick={() => restore(checkpoint.id)} disabled={restoreCheckpoint.isPending}>
+                    {t('task.restoreCheckpoint')}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon={<RotateCcw className="h-5 w-5" />} title={t('task.noCheckpoints')} hint={t('task.checkpointHint')} />
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function loadTaskUi(taskId: string): { panelOpen?: boolean; terminalOpen?: boolean; browserOpen?: boolean } {
   try {
     return JSON.parse(localStorage.getItem(`yfy.task.${taskId}.ui`) ?? '{}') as { panelOpen?: boolean; terminalOpen?: boolean; browserOpen?: boolean };
@@ -224,6 +342,7 @@ export function TaskPage() {
   const [raceOpen, setRaceOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(savedUi.browserOpen ?? false);
   const [githubOpen, setGithubOpen] = useState(false);
+  const [checkpointOpen, setCheckpointOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
   const live = useLiveStore((state) => state.byRun);
@@ -389,11 +508,13 @@ export function TaskPage() {
               </span>
             </Tip>
           ) : null}
-          <Tip label={t('task.browser')} side="bottom">
+          <Tip label={t('task.github')} side="bottom">
             <IconButton aria-label={t('task.github')} title={t('task.github')} onClick={() => setGithubOpen(true)}>
-            <GitPullRequest className="h-3.5 w-3.5" />
-          </IconButton>
-          <IconButton aria-label={t('task.browser')} title={t('task.browser')} onClick={() => setBrowserOpen((open) => !open)}>
+              <GitPullRequest className="h-3.5 w-3.5" />
+            </IconButton>
+          </Tip>
+          <Tip label={t('task.browser')} side="bottom">
+            <IconButton aria-label={t('task.browser')} title={t('task.browser')} onClick={() => setBrowserOpen((open) => !open)}>
               <Globe className={browserOpen ? 'h-3.5 w-3.5 text-brand' : 'h-3.5 w-3.5'} />
             </IconButton>
           </Tip>
@@ -439,6 +560,11 @@ export function TaskPage() {
               {!running && task.phase !== 'closed' ? (
                 <DropdownItem onSelect={() => taskAction.mutate({ id: task.id, action: 'close' })}>{t('task.close')}</DropdownItem>
               ) : null}
+              <DropdownSeparator />
+              <DropdownItem onSelect={() => setCheckpointOpen(true)}>
+                <RotateCcw className="mr-1 h-3 w-3" />
+                {t('task.checkpoints')}
+              </DropdownItem>
               <DropdownSeparator />
               <DropdownItem
                 onSelect={() =>
@@ -641,6 +767,7 @@ export function TaskPage() {
       {doneOpen ? <DoneDialog task={task} open={doneOpen} onOpenChange={setDoneOpen} onDone={(merge) => doneTask.mutate({ id: task.id, merge }, { onSuccess: () => setDoneOpen(false) })} /> : null}
       <StartDialog task={task} open={startOpen} onOpenChange={setStartOpen} />
       <RaceDialog task={task} open={raceOpen} onOpenChange={setRaceOpen} />
+      <CheckpointDialog task={task} open={checkpointOpen} onOpenChange={setCheckpointOpen} />
       <TaskBrowser
         task={task}
         open={browserOpen}

@@ -19,11 +19,11 @@ import { ProjectPage } from './pages/ProjectPage';
 import { InboxPage } from './pages/InboxPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { RuntimePage } from './pages/RuntimePage';
-import { StubPage } from './pages/StubPage';
 import { SkillsPage } from './pages/SkillsPage';
 import { DrivePage } from './pages/DrivePage';
 import { RunsPage } from './pages/RunsPage';
 import { ComputerPage } from './pages/ComputerPage';
+import { SchedulesPage } from './pages/SchedulesPage';
 import { useBootstrap, useEventStream } from './lib/hooks';
 import { useAppStore } from './store/app';
 import { useT } from './i18n';
@@ -182,7 +182,7 @@ function Layout() {
           <Route path="/drive" element={<DrivePage />} />
           <Route path="/runs" element={<RunsPage />} />
           <Route path="/computer" element={<ComputerPage />} />
-          <Route path="/schedules" element={<StubPage ns="schedules" />} />
+      <Route path="/schedules" element={<SchedulesPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

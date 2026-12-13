@@ -9,6 +9,7 @@ import { EventBus } from './events';
 import { HostRegistry } from './hosts';
 import { Orchestrator } from './orchestrator';
 import { seedDefaults } from './seed';
+import { APP_VERSION } from '../shared/version';
 
 export interface ServerOptions {
   dataDir: string;
@@ -57,7 +58,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     secrets,
     token: options.token ?? null,
     staticDir: options.staticDir ?? null,
-    version: options.version ?? '0.10.11',
+    version: options.version ?? APP_VERSION,
   });
 
   const port = options.port ?? 8787;

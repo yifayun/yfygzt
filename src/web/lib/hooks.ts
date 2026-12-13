@@ -856,6 +856,7 @@ export interface ScheduleItem {
   dailyTime?: string | null;
   enabled: boolean;
   lastRunAt: number | null;
+  lastTaskId?: string | null;
   nextRunAt: number;
   createdAt: number;
 }
@@ -867,7 +868,7 @@ export function useSchedules() {
 export function useCreateSchedule() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (body: { projectId: string; title: string; spec?: string; intervalMinutes?: number; dailyTime?: string; mode?: 'plan' | 'run' }) =>
+    mutationFn: (body: { projectId: string; title: string; spec?: string; agentId?: string | null; intervalMinutes?: number; dailyTime?: string | null; mode?: 'plan' | 'run' }) =>
       api.post<ScheduleItem>('/api/schedules', body),
     onSuccess: () => invalidate(['schedules']),
   });
@@ -876,7 +877,13 @@ export function useCreateSchedule() {
 export function useUpdateSchedule() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: { enabled?: boolean; title?: string; intervalMinutes?: number } }) =>
+    mutationFn: ({
+      id,
+      patch,
+    }: {
+      id: string;
+      patch: { enabled?: boolean; title?: string; spec?: string; agentId?: string | null; mode?: 'plan' | 'run'; intervalMinutes?: number; dailyTime?: string | null };
+    }) =>
       api.patch<ScheduleItem>(`/api/schedules/${id}`, patch),
     onSuccess: () => invalidate(['schedules']),
   });
@@ -894,6 +901,14 @@ export function useRunDueSchedules() {
   const invalidate = useInvalidate();
   return useMutation({
     mutationFn: () => api.post<{ created: { scheduleId: string; taskId: string }[] }>('/api/schedules/run-due?force=1', {}),
+    onSuccess: () => invalidate(['tasks'], ['schedules']),
+  });
+}
+
+export function useRunSchedule() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ created: { scheduleId: string; taskId: string; title: string } }>(`/api/schedules/${id}/run`, {}),
     onSuccess: () => invalidate(['tasks'], ['schedules']),
   });
 }
@@ -1437,4 +1452,3 @@ export function useRewindTask() {
     onSuccess: (_data, variables) => invalidate(['task', variables.id], ['checkpoints', variables.id], ['diff'], ['tasks']),
   });
 }
-

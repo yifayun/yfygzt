@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, Cpu, HardDrive, History, Inbox, Monitor, Moon, PanelLeft, Plus, Search, Settings, Sun, Users } from 'lucide-react';
+import { Activity, BookOpen, CalendarClock, Cpu, HardDrive, History, Inbox, Monitor, Moon, PanelLeft, Plus, Search, Settings, Sun, Users } from 'lucide-react';
 import { useBootstrap } from '../lib/hooks';
 import { useAppStore } from '../store/app';
 import { useT } from '../i18n';
@@ -90,6 +90,7 @@ export function Rail() {
       <RailButton label={t('drive.title')} icon={<HardDrive className="h-[16px] w-[16px]" />} active={path.startsWith('/drive')} onClick={() => navigate('/drive')} />
       <RailButton label={t('computer.title')} icon={<Monitor className="h-[16px] w-[16px]" />} active={path.startsWith('/computer')} onClick={() => navigate('/computer')} />
       <RailButton label={t('runs.title')} icon={<History className="h-[16px] w-[16px]" />} active={path.startsWith('/runs')} onClick={() => navigate('/runs')} />
+      <RailButton label={t('schedules.title')} icon={<CalendarClock className="h-[16px] w-[16px]" />} active={path.startsWith('/schedules')} onClick={() => navigate('/schedules')} />
       <RailButton label={t('nav.machines')} tour="rail-machines" icon={<Cpu className="h-[16px] w-[16px]" />} active={path.startsWith('/machines')} onClick={() => navigate('/machines')} />
       <RailButton label={t('team.title')} tour="rail-team" icon={<Users className="h-[16px] w-[16px]" />} active={path.startsWith('/team') || path.startsWith('/agents')} onClick={() => navigate('/team')} />
       <RailButton label={t('nav.runtime')} icon={<Activity className="h-[16px] w-[16px]" />} active={path.startsWith('/runtime')} onClick={() => navigate('/runtime')} />

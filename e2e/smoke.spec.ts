@@ -1,0 +1,119 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+
+const STATIC_ROUTES = [
+  '/',
+  '/projects',
+  '/team',
+  '/machines',
+  '/runtime',
+  '/inbox',
+  '/settings',
+  '/guide',
+  '/skills',
+  '/drive',
+  '/runs',
+  '/computer',
+  '/schedules',
+];
+
+function collectErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+  return errors;
+}
+
+/** Loads the sample project and hides the first-run tour for a fresh data dir. */
+async function seedWorkspace(request: APIRequestContext): Promise<void> {
+  await request.post('/api/demo');
+  await request.patch('/api/settings', { data: { tourCompleted: true } });
+}
+
+test('every route renders without console errors', async ({ page, request }) => {
+  await seedWorkspace(request);
+
+  const projects = (await (await request.get('/api/projects')).json()) as { id: string }[];
+  const tasks = (await (await request.get('/api/tasks')).json()) as { id: string }[];
+  const agents = (await (await request.get('/api/agents')).json()) as { id: string }[];
+
+  const routes = [
+    ...STATIC_ROUTES,
+    ...(projects[0] ? [`/p/${projects[0].id}`] : []),
+    ...(tasks[0] ? [`/t/${tasks[0].id}`] : []),
+    ...(agents[0] ? [`/agents/${agents[0].id}`] : []),
+  ];
+
+  for (const route of routes) {
+    const errors = collectErrors(page);
+    await page.goto(route);
+    await expect(page.locator('body')).not.toBeEmpty();
+    await expect(page.locator('#root')).not.toBeEmpty();
+    await page.waitForTimeout(150);
+    expect(errors, `console errors on ${route}`).toEqual([]);
+  }
+});
+
+test('schedules page creates, runs and deletes a schedule', async ({ page, request }) => {
+  const title = `e2e schedule ${Date.now()}`;
+  // A fresh data directory only has a seeded team, so load the sample project
+  // before touching the page (the "new schedule" button needs a project).
+  await seedWorkspace(request);
+  await page.goto('/schedules');
+  await expect(page.locator('header')).toContainText(/日程|Schedules/);
+
+  await page.getByRole('button', { name: /新建日程|New schedule/ }).click();
+  await page.getByPlaceholder(/例如：每天早上检查依赖更新|e.g. Check dependency updates/).fill(title);
+  await page.getByPlaceholder(/写清楚要做什么|Describe what to do/).fill('e2e spec body');
+  await page.getByRole('button', { name: /^保存$|^Save$/ }).click();
+
+  const card = page.locator('div.rounded-xl', { hasText: title }).first();
+  await expect(card).toBeVisible();
+
+  // Pause / resume through the switch in the card header.
+  await card.getByRole('switch').click();
+  await expect(card.getByText(/已暂停|Paused/)).toBeVisible();
+  await card.getByRole('switch').click();
+  await expect(card.getByText(/启用中|Active/)).toBeVisible();
+
+  // "Run now" creates a task and opens it.
+  await card.getByRole('button', { name: /立即运行|Run now/ }).click();
+  await page.waitForURL(/\/t\/task_/, { timeout: 20_000 });
+  const taskId = page.url().split('/t/')[1] ?? '';
+  expect(taskId).toMatch(/^task_/);
+  await expect(page.locator('body')).toBeVisible();
+  await expect(page.getByText(title).first()).toBeVisible();
+
+  // The card links back to the run it just started.
+  await page.goto('/schedules');
+  const again = page.locator('div.rounded-xl', { hasText: title }).first();
+  await expect(again).toBeVisible();
+  await again.getByTestId('schedule-last-run').click();
+  await page.waitForURL(new RegExp(`/t/${taskId}`));
+
+  // Clean up through the UI list.
+  await page.goto('/schedules');
+  const last = page.locator('div.rounded-xl', { hasText: title }).first();
+  await expect(last).toBeVisible();
+-  await last.locator('button').last().click();
+  await expect(page.locator('div.rounded-xl', { hasText: title })).toHaveCount(0);
+});
+
+test('task page opens the checkpoint dialog', async ({ page, request }) => {
+  await seedWorkspace(request);
+  const tasks = (await (await request.get('/api/tasks')).json()) as { id: string }[];
+  expect(tasks[0]?.id).toBeTruthy();
+
+  await page.goto(`/t/${tasks[0]!.id}`);
+  await expect(page.locator('#root')).not.toBeEmpty();
+
+  await page.getByRole('button', { name: /更多|More/ }).click();
+  await page.getByRole('menuitem', { name: /检查点|Checkpoints/ }).click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(/检查点|Checkpoints/);
+  // Either the list is empty or the API explains that no worktree exists yet.
+  await expect(dialog.getByRole('button', { name: /创建检查点|Create checkpoint/ })).toBeVisible();
+});

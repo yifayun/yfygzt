@@ -1,6 +1,6 @@
 {
   "name": "yifuyun-workspace",
-  "version": "0.10.14",
+  "version": "0.10.15",
   "private": true,
   "description": "易付云工作台 — the task-driven workspace for humans and agents",
   "author": "yifayun",
@@ -12,20 +12,20 @@
     "dev:web": "vite",
     "build": "npm run build:node && npm run build:web",
     "build:node": "tsc -p tsconfig.node.json",
-    "build:web": "vite build",
+    "build:web": "cross-env NODE_OPTIONS=--max-old-space-size=3200 vite build",
     "start": "node dist/server/index.js",
     "desktop": "node scripts/launch-electron.mjs",
     "desktop:dev": "cross-env YFY_DEV=1 YFY_WEB_URL=http://localhost:5173 node scripts/launch-electron.mjs",
-    "dist": "npm run build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis --x64 --config.directories.output=D:/yfy-dist && node scripts/make-setup-launcher.mjs --from D:/yfy-dist",
-    "dist:wrap": "node scripts/make-setup-launcher.mjs --from D:/yfy-dist",
+    "dist": "npm run build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis --x64 --config.directories.output=artifacts && node scripts/make-setup-launcher.mjs --from artifacts",
+    "dist:wrap": "node scripts/make-setup-launcher.mjs --from artifacts",
     "seed": "node dist/db/seed-cli.js",
     "icon": "python scripts/make-icon.py",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "playwright test",
+    "e2e": "npm run build:web && playwright test",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css,json}\"",
-    "dist:raw": "npm run build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis --x64 --config.directories.output=D:/yfy-dist"
+    "dist:raw": "npm run build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis --x64 --config.directories.output=artifacts"
   },
   "build": {
     "appId": "cn.yifuyun.workspace",

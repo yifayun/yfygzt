@@ -6,7 +6,7 @@ import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import cookie from '@fastify/cookie';
 import { z } from 'zod';
-import type { Agent, ChangesMeta, Machine, Project, Route, Task } from '../shared/types';
+import type { Agent, ChangesMeta, Machine, Project, Route, Schedule, Task } from '../shared/types';
 import { isRepo, listBranches, listFilesAt, diffPatch, showFile } from '../host/git';
 import { HostError } from '../host/types';
 import type { Db } from '../db';
@@ -1940,30 +1940,40 @@ export function createApp(ctx: AppContext): FastifyInstance {
     };
   });
 
-  const runDueSchedules = async (force: boolean) => {
-    const due = repo.dueSchedules(Date.now(), force);
-    const created: { scheduleId: string; taskId: string; title: string }[] = [];
-    for (const schedule of due) {
-      const ts = Date.now();
-      const task = repo.createTask({
-        projectId: schedule.projectId,
-        title: schedule.title,
-        spec: schedule.spec,
-        agentId: schedule.agentId,
-        origin: `schedule:${schedule.id}:${ts}`,
-        createdBy: 'mcp',
-      });
-      repo.markScheduleRun(schedule.id, ts);
-      bus.publish({ type: 'task.update', taskId: task.id, payload: { schedule: true } });
-      created.push({ scheduleId: schedule.id, taskId: task.id, title: task.title });
-      if (schedule.mode === 'run') {
-        void orchestrator.start(task.id, { mode: 'run' }).catch(() => undefined);
-      }
+  const createTaskFromSchedule = (schedule: Schedule, createdBy: 'mcp' | 'human') => {
+    const ts = Date.now();
+    const task = repo.createTask({
+      projectId: schedule.projectId,
+      title: schedule.title,
+      spec: schedule.spec,
+      agentId: schedule.agentId,
+      origin: `schedule:${schedule.id}:${ts}`,
+      createdBy,
+    });
+    repo.markScheduleRun(schedule.id, ts);
+    bus.publish({ type: 'task.update', taskId: task.id, payload: { schedule: true } });
+    if (schedule.mode === 'run') {
+      void orchestrator.start(task.id, { mode: 'run' }).catch(() => undefined);
     }
-    return { created };
+    return { scheduleId: schedule.id, taskId: task.id, title: task.title };
   };
 
-  app.get('/api/schedules', async () => ({ schedules: repo.listSchedules() }));
+  const runDueSchedules = async (force: boolean) => {
+    const due = repo.dueSchedules(Date.now(), force);
+    return { created: due.map((schedule) => createTaskFromSchedule(schedule, 'mcp')) };
+  };
+
+  app.get('/api/schedules', async () => {
+    // Each generated run is a task whose origin is `schedule:<id>:<timestamp>`;
+    // surface the newest one so the UI can link its run history.
+    const latest = new Map<string, string>();
+    for (const task of repo.listTasks({})) {
+      const match = /^schedule:([^:]+):/.exec(task.origin ?? '');
+      if (!match || latest.has(match[1])) continue;
+      latest.set(match[1], task.id);
+    }
+    return { schedules: repo.listSchedules().map((schedule) => ({ ...schedule, lastTaskId: latest.get(schedule.id) ?? null })) };
+  });
 
   app.post('/api/schedules', async (request, reply) => {
     const body = (request.body ?? {}) as { projectId?: string; title?: string; spec?: string; agentId?: string | null; mode?: 'plan' | 'run'; intervalMinutes?: number; dailyTime?: string };
@@ -1996,6 +2006,15 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const { id } = request.params as { id: string };
     repo.deleteSchedule(id);
     return { ok: true };
+  });
+
+  // Run one schedule right away, from the UI or a script, without waiting for
+  // its next slot and without touching the other entries.
+  app.post('/api/schedules/:id/run', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const schedule = repo.listSchedules().find((item) => item.id === id);
+    if (!schedule) return reply.code(404).send({ error: '自动化任务不存在' });
+    return { created: createTaskFromSchedule(schedule, 'human') };
   });
 
   app.post('/api/schedules/run-due', async (request) => {
