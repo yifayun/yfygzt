@@ -950,3 +950,51 @@ export function usePluginTemplates() {
     queryFn: () => api.get<{ templates: { id: string; name: string; title: string; spec: string; description?: string }[] }>('/api/plugins/templates'),
   });
 }
+
+export interface RemoteInstance {
+  id: string;
+  name: string;
+  url: string;
+  hasToken: boolean;
+  createdAt: number;
+}
+
+export function useRemotes() {
+  return useQuery({ queryKey: ['remotes'], queryFn: () => api.get<{ servers: RemoteInstance[] }>('/api/remotes') });
+}
+
+export function useAddRemote() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { name: string; url: string; token?: string }) => api.post<RemoteInstance>('/api/remotes', body),
+    onSuccess: () => invalidate(['remotes']),
+  });
+}
+
+export function useDeleteRemote() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.del(`/api/remotes/${id}`),
+    onSuccess: () => invalidate(['remotes']),
+  });
+}
+
+export function useCheckRemote() {
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ ok: boolean; version?: string; error?: string }>(`/api/remotes/${id}/check`, {}),
+  });
+}
+
+export function usePluginRegistry() {
+  return useMutation({
+    mutationFn: (url: string) => api.get<{ plugins: PluginItem[] }>(`/api/plugins/registry?url=${encodeURIComponent(url)}`),
+  });
+}
+
+export function useInstallManifest() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (manifest: PluginItem) => api.post<PluginItem>('/api/plugins/install-manifest', { manifest }),
+    onSuccess: () => invalidate(['plugins'], ['plugin-templates']),
+  });
+}

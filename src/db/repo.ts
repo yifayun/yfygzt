@@ -123,7 +123,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.9.1',
+      version: '0.9.2',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -669,6 +669,40 @@ export class Repo {
     );
     if (input.tagIds?.length) this.setTaskTags(id, input.tagIds);
     return this.getTask(id)!;
+  }
+
+  // ---------- remote servers ----------
+
+  remoteServers(): { id: string; name: string; url: string; tokenCipher: string | null; createdAt: number }[] {
+    return this.db.all<Row>('SELECT * FROM remote_servers ORDER BY created_at ASC').map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      url: String(row.url),
+      tokenCipher: (row.token_cipher as string | null) ?? null,
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  createRemoteServer(input: { name: string; url: string; tokenCipher: string | null }): { id: string; name: string; url: string; tokenCipher: string | null; createdAt: number } {
+    const id = `remote_${nanoid(10)}`;
+    this.db.run('INSERT INTO remote_servers (id, name, url, token_cipher, created_at) VALUES (?, ?, ?, ?, ?)', [id, input.name, input.url, input.tokenCipher, now()]);
+    return this.remoteServers().find((item) => item.id === id)!;
+  }
+
+  updateRemoteServer(id: string, patch: { name?: string; url?: string; tokenCipher?: string | null }): { id: string; name: string; url: string; tokenCipher: string | null; createdAt: number } {
+    const current = this.remoteServers().find((item) => item.id === id);
+    if (!current) throw new Error('远程实例不存在');
+    this.db.run('UPDATE remote_servers SET name = ?, url = ?, token_cipher = ? WHERE id = ?', [
+      patch.name ?? current.name,
+      patch.url ?? current.url,
+      patch.tokenCipher === undefined ? current.tokenCipher : patch.tokenCipher,
+      id,
+    ]);
+    return this.remoteServers().find((item) => item.id === id)!;
+  }
+
+  deleteRemoteServer(id: string): void {
+    this.db.run('DELETE FROM remote_servers WHERE id = ?', [id]);
   }
 
   // ---------- schedules ----------

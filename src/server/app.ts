@@ -615,6 +615,30 @@ export function createApp(ctx: AppContext): FastifyInstance {
   app.get('/api/plugins', async () => ({ installed: pluginService.list(), catalog: pluginService.catalog() }));
   app.get('/api/plugins/templates', async () => ({ templates: pluginService.templates() }));
 
+  app.get('/api/plugins/registry', async (request, reply) => {
+    const url = (request.query as { url?: string }).url;
+    if (!url || !/^https?:\/\//i.test(url)) return reply.code(400).send({ error: '需要 http(s) registry URL' });
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      if (!response.ok) return reply.code(409).send({ error: `HTTP ${response.status}` });
+      const payload = (await response.json()) as unknown;
+      const list = Array.isArray(payload) ? payload : payload && typeof payload === 'object' && Array.isArray((payload as { plugins?: unknown[] }).plugins) ? (payload as { plugins: unknown[] }).plugins : [];
+      const plugins = list.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string' && typeof (item as { name?: unknown }).name === 'string');
+      return { plugins };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.post('/api/plugins/install-manifest', async (request, reply) => {
+    const body = (request.body ?? {}) as { manifest?: unknown };
+    try {
+      return pluginService.installFromManifest(body.manifest as never);
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
   app.post('/api/plugins/install', async (request, reply) => {
     const body = (request.body ?? {}) as { id?: string };
     if (!body.id) return reply.code(400).send({ error: '缺少插件 ID' });
@@ -1031,6 +1055,65 @@ export function createApp(ctx: AppContext): FastifyInstance {
     const task = repo.createTask({ projectId: project.id, title, spec: body.spec ?? '', origin, createdBy: 'mcp' });
     bus.publish({ type: 'task.update', taskId: task.id, payload: { external: true } });
     return { ok: true, task };
+  });
+
+  const publicRemote = (item: { id: string; name: string; url: string; tokenCipher: string | null; createdAt: number }) => ({
+    id: item.id,
+    name: item.name,
+    url: item.url,
+    hasToken: Boolean(item.tokenCipher),
+    createdAt: item.createdAt,
+  });
+
+  app.get('/api/remotes', async () => ({ servers: repo.remoteServers().map(publicRemote) }));
+
+  app.post('/api/remotes', async (request, reply) => {
+    const body = (request.body ?? {}) as { name?: string; url?: string; token?: string };
+    if (!body.url?.trim()) return reply.code(400).send({ error: 'URL 不能为空' });
+    const url = body.url.trim().replace(/\/+$/, '');
+    const server = repo.createRemoteServer({
+      name: body.name?.trim() || url,
+      url,
+      tokenCipher: body.token ? await ctx.secrets.encrypt(body.token) : null,
+    });
+    return publicRemote(server);
+  });
+
+  app.patch('/api/remotes/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as { name?: string; url?: string; token?: string };
+    try {
+      const server = repo.updateRemoteServer(id, {
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.url !== undefined ? { url: body.url.replace(/\/+$/, '') } : {}),
+        ...(body.token !== undefined ? { tokenCipher: body.token ? await ctx.secrets.encrypt(body.token) : null } : {}),
+      });
+      return publicRemote(server);
+    } catch (error) {
+      return reply.code(404).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
+
+  app.delete('/api/remotes/:id', async (request) => {
+    repo.deleteRemoteServer((request.params as { id: string }).id);
+    return { ok: true };
+  });
+
+  app.post('/api/remotes/:id/check', async (request, reply) => {
+    const server = repo.remoteServers().find((item) => item.id === (request.params as { id: string }).id);
+    if (!server) return reply.code(404).send({ error: '远程实例不存在' });
+    const token = server.tokenCipher ? await ctx.secrets.decrypt(server.tokenCipher) : '';
+    try {
+      const response = await fetch(`${server.url}/api/health${token ? `?t=${encodeURIComponent(token)}` : ''}`, {
+        headers: token ? { 'x-yfy-token': token } : {},
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) return { ok: false, error: `HTTP ${response.status}` };
+      const health = (await response.json()) as { version?: string };
+      return { ok: true, version: health.version ?? null };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
   });
 
   const connectorConfig = () => ({

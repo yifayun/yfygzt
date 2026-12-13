@@ -112,6 +112,21 @@ export class PluginService {
     return this.list().find((item) => item.id === manifest.id)!;
   }
 
+  installFromManifest(manifest: PluginManifest): InstalledPlugin {
+    if (!manifest?.id || !ID_PATTERN.test(manifest.id) || !manifest.name || !manifest.version) throw new Error('插件清单不合法');
+    const templates = Array.isArray(manifest.templates)
+      ? manifest.templates.filter((item) => item && typeof item.id === 'string' && typeof item.title === 'string' && typeof item.spec === 'string')
+      : [];
+    const target = path.join(this.pluginsDir, manifest.id);
+    fs.rmSync(target, { recursive: true, force: true });
+    fs.mkdirSync(target, { recursive: true });
+    fs.writeFileSync(path.join(target, 'plugin.json'), JSON.stringify({ ...manifest, templates }, null, 2));
+    const state = this.state();
+    state.enabled[manifest.id] = true;
+    this.saveState(state);
+    return this.list().find((item) => item.id === manifest.id)!;
+  }
+
   setEnabled(id: string, enabled: boolean): InstalledPlugin {
     const plugin = this.list().find((item) => item.id === id);
     if (!plugin) throw new Error('插件未安装');

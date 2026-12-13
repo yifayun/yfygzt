@@ -29,3 +29,10 @@ createRoot(container).render(
     </QueryClientProvider>
   </React.StrictMode>,
 );
+
+// PWA shell for browser/mobile access; Electron keeps its own window.
+if ('serviceWorker' in navigator && !window.yfy) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  });
+}

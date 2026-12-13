@@ -311,4 +311,13 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE tasks ADD COLUMN parent_id TEXT;
   `,
+  `
+  CREATE TABLE IF NOT EXISTS remote_servers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    token_cipher TEXT,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];

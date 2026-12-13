@@ -626,3 +626,13 @@ resources.pak / *.dll / locales / …
 - 合并、推送、检查点、提交信息 amend 逐仓库执行；本机 CLI 模式不支持多仓库
 - 测试：两个仓库 → 单任务 plan/build/review → 检查点/回滚/amend → 合并，验证两仓库都出现 Merge 与文件；全套 75 个测试通过
 - 截图：`docs/screenshots/multi-repo-run.png`
+
+
+## 61. Design Mode 2.0 / 远程实例 / 远程插件 / PWA（0.9.2）
+
+- Design Mode 2.0：元素点选后可改文本与颜色/背景/字号/内边距/圆角，应用实时预览、撤销、复制 CSS，并把结构化修改发送给 Agent
+- 远程实例：新增 `remote_servers` 表与 `/api/remotes`（增删改查、健康检查、打开）；Token 加密保存
+- 远程插件：`GET /api/plugins/registry` 加载 registry JSON，`POST /api/plugins/install-manifest` 安装；设置页支持目录 URL
+- PWA：`manifest.webmanifest`、`sw.js`、192/512 图标；Web 端注册 service worker，可添加到手机主屏幕
+- 测试：远程实例注册/健康检查/删除；远程 registry 加载与安装；Design Mode UI 以 mock webview 验证；PWA 文件服务 200；全套 77 个测试通过
+- 截图：`design-mode.png`、`remote-instances.png`

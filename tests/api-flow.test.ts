@@ -587,6 +587,58 @@ describe('API integration', () => {
     expect(comfortable.settings.uiDensity).toBe('comfortable');
   }, 30_000);
 
+  it('registers and checks remote server instances', async () => {
+    const remoteDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-remote-instance-'));
+    const remote = await startServer({ dataDir: remoteDir, port: 0, token: 'instance-secret', seed: false });
+    try {
+      const created = await api<{ id: string; hasToken: boolean }>('POST', '/api/remotes', {
+        name: 'staging',
+        url: `http://127.0.0.1:${remote.port}`,
+        token: 'instance-secret',
+      });
+      expect(created.hasToken).toBe(true);
+      const checked = await api<{ ok: boolean; version?: string }>('POST', `/api/remotes/${created.id}/check`, {});
+      expect(checked.ok).toBe(true);
+      expect(checked.version).toBeTruthy();
+      const listed = await api<{ servers: { id: string }[] }>('GET', '/api/remotes');
+      expect(listed.servers.some((item) => item.id === created.id)).toBe(true);
+      await api('DELETE', `/api/remotes/${created.id}`, undefined);
+      expect((await api<{ servers: unknown[] }>('GET', '/api/remotes')).servers).toHaveLength(0);
+    } finally {
+      await remote.close();
+      fs.rmSync(remoteDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('installs plugins from a remote registry', async () => {
+    const registry = http.createServer((request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify([
+          {
+            id: 'remote-pack',
+            name: 'Remote Pack',
+            version: '1.0.0',
+            description: 'from registry',
+            templates: [{ id: 'remote-template', name: 'Remote template', title: 'Remote task', spec: 'do it' }],
+          },
+        ]),
+      );
+    });
+    await new Promise<void>((resolve) => registry.listen(0, '127.0.0.1', () => resolve()));
+    const port = (registry.address() as AddressInfo).port;
+    try {
+      const catalog = await api<{ plugins: { id: string }[] }>('GET', `/api/plugins/registry?url=${encodeURIComponent(`http://127.0.0.1:${port}/catalog.json`)}`);
+      expect(catalog.plugins.map((item) => item.id)).toContain('remote-pack');
+      const installed = await api<{ id: string; templates: unknown[] }>('POST', '/api/plugins/install-manifest', { manifest: catalog.plugins[0] });
+      expect(installed.id).toBe('remote-pack');
+      expect(installed.templates.length).toBe(1);
+      await api('DELETE', '/api/plugins/remote-pack', undefined);
+    } finally {
+      registry.close();
+    }
+  }, 60_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

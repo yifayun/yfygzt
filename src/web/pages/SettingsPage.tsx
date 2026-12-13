@@ -18,7 +18,13 @@ import {
   useSyncConnectors,
   useSchedules,
   useSyncGithubIssues,
+  useAddRemote,
+  useCheckRemote,
+  useDeleteRemote,
+  useInstallManifest,
   useInstallPlugin,
+  usePluginRegistry,
+  useRemotes,
   useNetwork,
   usePlugins,
   useSetPluginEnabled,
@@ -86,10 +92,22 @@ export function SettingsPage() {
   const [jiraJql, setJiraJql] = useState('');
   const usage = useUsageSummary();
   const network = useNetwork();
+  const remotes = useRemotes();
+  const addRemote = useAddRemote();
+  const deleteRemote = useDeleteRemote();
+  const checkRemote = useCheckRemote();
+  const [remoteName, setRemoteName] = useState('');
+  const [remoteUrl, setRemoteUrl] = useState('');
+  const [remoteToken, setRemoteToken] = useState('');
+  const [remoteStatus, setRemoteStatus] = useState<Record<string, string>>({});
   const plugins = usePlugins();
   const installPlugin = useInstallPlugin();
   const setPluginEnabled = useSetPluginEnabled();
   const uninstallPlugin = useUninstallPlugin();
+  const pluginRegistry = usePluginRegistry();
+  const installManifest = useInstallManifest();
+  const [registryUrl, setRegistryUrl] = useState('');
+  const [remotePlugins, setRemotePlugins] = useState<{ id: string; name: string; version: string }[]>([]);
   const [restoreSession, setRestoreSession] = useState(true);
   const [quotaEnabled, setQuotaEnabled] = useState(false);
   const [dailyTokens, setDailyTokens] = useState('0');
@@ -543,6 +561,40 @@ export function SettingsPage() {
               ))}
               {!plugins.data?.installed.length ? <div className="py-1 text-[11px] text-faint">{t('settings.pluginNone')}</div> : null}
             </div>
+            <div className="mt-3 flex items-center gap-1.5 border-t border-line/60 pt-2">
+              <Input value={registryUrl} onChange={(event) => setRegistryUrl(event.target.value)} placeholder={t('settings.pluginRegistry')} className="h-7 flex-1 font-mono text-[10.5px]" />
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!registryUrl.trim() || pluginRegistry.isPending}
+                onClick={() =>
+                  pluginRegistry.mutate(registryUrl.trim(), {
+                    onSuccess: (data) => {
+                      setRemotePlugins(data.plugins ?? []);
+                      toast.success(t('settings.pluginRegistryLoaded', { count: data.plugins?.length ?? 0 }));
+                    },
+                    onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                  })
+                }
+              >
+                {t('settings.pluginRegistryLoad')}
+              </Button>
+            </div>
+            {remotePlugins.length ? (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {remotePlugins.map((remote) => (
+                  <Button
+                    key={remote.id}
+                    variant="ghost"
+                    size="sm"
+                    disabled={installManifest.isPending}
+                    onClick={() => installManifest.mutate(remote as never, { onSuccess: () => toast.success(t('settings.pluginInstalled')), onError: (error) => toast.error(error instanceof Error ? error.message : String(error)) })}
+                  >
+                    + {remote.name} v{remote.version}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
             <div className="mt-2 flex flex-wrap gap-1.5">
               {(plugins.data?.catalog ?? [])
                 .filter((item) => !(plugins.data?.installed ?? []).some((installed) => installed.id === item.id))
@@ -551,6 +603,70 @@ export function SettingsPage() {
                     + {item.name}
                   </Button>
                 ))}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
+            <h2 className="text-[13px] font-semibold text-ink">{t('settings.remotes')}</h2>
+            <p className="mt-1.5 text-[11px] text-faint">{t('settings.remotesHint')}</p>
+            <div className="mt-2 space-y-1">
+              {(remotes.data?.servers ?? []).map((remote) => (
+                <div key={remote.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px]">
+                  <span className="min-w-0 flex-1 truncate text-ink">{remote.name}</span>
+                  <span className="max-w-[260px] truncate font-mono text-[10px] text-faint">{remote.url}</span>
+                  <span className="text-[10px] text-faint">{remoteStatus[remote.id] ?? (remote.hasToken ? t('settings.remoteTokenSet') : '')}</span>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={checkRemote.isPending}
+                    onClick={() =>
+                      checkRemote.mutate(remote.id, {
+                        onSuccess: (result) =>
+                          setRemoteStatus((current) => ({
+                            ...current,
+                            [remote.id]: result.ok ? `OK · v${result.version ?? '?'}` : `✗ ${result.error ?? ''}`,
+                          })),
+                        onError: (error) => setRemoteStatus((current) => ({ ...current, [remote.id]: `✗ ${error.message}` })),
+                      })
+                    }
+                  >
+                    {t('settings.remoteCheck')}
+                  </Button>
+                  <Button variant="ghost" size="xs" onClick={() => void window.yfy?.openExternal?.(remote.url)}>
+                    {t('settings.remoteOpen')}
+                  </Button>
+                  <button type="button" className="text-faint hover:text-danger" onClick={() => deleteRemote.mutate(remote.id)}>
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+              {!remotes.data?.servers.length ? <div className="py-1 text-[11px] text-faint">{t('settings.remoteEmpty')}</div> : null}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <Input value={remoteName} onChange={(event) => setRemoteName(event.target.value)} placeholder={t('settings.remoteName')} className="h-7 w-[140px] text-[11px]" />
+              <Input value={remoteUrl} onChange={(event) => setRemoteUrl(event.target.value)} placeholder="https://host:8787" className="h-7 w-[220px] font-mono text-[11px]" />
+              <Input type="password" value={remoteToken} onChange={(event) => setRemoteToken(event.target.value)} placeholder={t('settings.remoteToken')} className="h-7 flex-1 text-[11px]" autoComplete="off" />
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!remoteUrl.trim() || addRemote.isPending}
+                onClick={() =>
+                  addRemote.mutate(
+                    { name: remoteName.trim() || remoteUrl.trim(), url: remoteUrl.trim(), token: remoteToken || undefined },
+                    {
+                      onSuccess: () => {
+                        setRemoteName('');
+                        setRemoteUrl('');
+                        setRemoteToken('');
+                        toast.success(t('settings.remoteAdded'));
+                      },
+                      onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                    },
+                  )
+                }
+              >
+                {t('settings.remoteAdd')}
+              </Button>
             </div>
           </section>
 
