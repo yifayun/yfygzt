@@ -764,3 +764,11 @@ resources.pak / *.dll / locales / …
 - 设置连接器新增「浏览条目」抽屉：Linear/Jira 切换、查看描述、打开原链接、一键建任务
 - 创建任务归属连接器配置的项目
 - 测试：mock Linear GraphQL 返回 ENG-1 并可列出；全套 87 个测试通过
+
+
+## 76. CLI 守护进程注册（0.10.7）
+
+- daemon_workers 表 + 心跳注册接口 `/api/daemons/register`
+- 设置新增「CLI 守护进程」：生成 Token、查看在线 worker、hostname/runtimes/concurrency、删除
+- 远程或本地 CLI 执行器可通过 HTTP 注册容量，供后续调度
+- 测试：生成 Token → 注册 mac-mini → 列表 → 删除；全套 88 个测试通过

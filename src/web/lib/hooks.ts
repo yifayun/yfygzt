@@ -1284,3 +1284,28 @@ export function useConnectorItems(provider: 'linear' | 'jira' | 'slack', enabled
     staleTime: 60_000,
   });
 }
+
+export interface DaemonWorker {
+  id: string;
+  name: string;
+  hostname: string;
+  runtimes: Record<string, string>;
+  concurrency: number;
+  status: string;
+  lastSeen: number;
+  createdAt: number;
+}
+
+export function useDaemons() {
+  return useQuery({ queryKey: ['daemons'], queryFn: () => api.get<{ workers: DaemonWorker[]; configured: boolean }>('/api/daemons'), refetchInterval: 15_000 });
+}
+
+export function useCreateDaemonToken() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: () => api.post<{ token: string }>('/api/daemons/token', {}), onSuccess: () => invalidate(['daemons']) });
+}
+
+export function useDeleteDaemon() {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (id: string) => api.del(`/api/daemons/${id}`), onSuccess: () => invalidate(['daemons']) });
+}

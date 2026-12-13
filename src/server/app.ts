@@ -1400,6 +1400,30 @@ export function createApp(ctx: AppContext): FastifyInstance {
     }
   };
 
+  app.get('/api/daemons', async () => ({ workers: repo.daemonWorkers(), configured: Boolean(repo.getMeta('daemon_token_cipher')) }));
+
+  app.post('/api/daemons/token', async () => {
+    const token = crypto.randomBytes(24).toString('hex');
+    repo.setMeta('daemon_token_cipher', await ctx.secrets.encrypt(token));
+    return { token };
+  });
+
+  app.delete('/api/daemons/:id', async (request) => {
+    repo.deleteDaemonWorker((request.params as { id: string }).id);
+    return { ok: true };
+  });
+
+  app.post('/api/daemons/register', async (request, reply) => {
+    const cipher = repo.getMeta('daemon_token_cipher');
+    if (!cipher) return reply.code(404).send({ error: '未配置 daemon token' });
+    const expected = await ctx.secrets.decrypt(cipher);
+    if (String(request.headers['x-yfy-daemon-token'] ?? '') !== expected) return reply.code(401).send({ error: 'unauthorized' });
+    const body = (request.body ?? {}) as { name?: string; hostname?: string; runtimes?: Record<string, string>; concurrency?: number };
+    if (!body.hostname?.trim()) return reply.code(400).send({ error: 'hostname required' });
+    repo.upsertDaemonWorker({ name: body.name?.trim() || body.hostname.trim(), hostname: body.hostname.trim(), runtimes: body.runtimes ?? {}, concurrency: Math.max(1, Math.min(32, Number(body.concurrency) || 1)) });
+    return { ok: true };
+  });
+
   app.get('/api/bots/config', async () => ({ configured: Boolean(repo.getMeta('bot_token_cipher')), endpoint: '/api/bots/message' }));
 
   app.post('/api/bots/token', async () => {

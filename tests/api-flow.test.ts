@@ -888,6 +888,23 @@ describe('API integration', () => {
     }
   }, 60_000);
 
+  it('registers CLI daemon workers', async () => {
+    const issued = await api<{ token: string }>('POST', '/api/daemons/token', {});
+    expect(issued.token.length).toBeGreaterThan(20);
+    const response = await fetch(`${base}/api/daemons/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-yfy-daemon-token': issued.token },
+      body: JSON.stringify({ name: 'builder-1', hostname: 'mac-mini', runtimes: { claude: '/usr/local/bin/claude' }, concurrency: 2 }),
+    });
+    expect(response.ok).toBe(true);
+    const listed = await api<{ workers: { id: string; name: string; runtimes: Record<string, string> }[]; configured: boolean }>('GET', '/api/daemons');
+    expect(listed.configured).toBe(true);
+    const worker = listed.workers.find((item) => item.hostname === undefined || item.name === 'builder-1');
+    expect(worker).toBeTruthy();
+    await api('DELETE', `/api/daemons/${worker!.id}`, undefined);
+    expect((await api<{ workers: unknown[] }>('GET', '/api/daemons')).workers.some((item) => (item as { id: string }).id === worker!.id)).toBe(false);
+  }, 30_000);
+
   it('races agents and closes the losing attempts', async () => {
     const bootstrap = await api<{ projects: { id: string }[]; agents: { id: string; runtime: string }[] }>('GET', '/api/bootstrap');
     const project = bootstrap.projects[0]!;

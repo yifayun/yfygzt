@@ -47,6 +47,7 @@ import { RuntimeTemplates } from '../components/RuntimeTemplates';
 import { ProviderDialog } from '../components/dialogs/ProviderDialog';
 import { OAuthSettings } from '../components/OAuthSettings';
 import { BotSettings } from '../components/BotSettings';
+import { DaemonSettings } from '../components/DaemonSettings';
 import { ConnectorDrawer } from '../components/ConnectorDrawer';
 import { YunapiPanel } from '../components/YunapiPanel';
 import { toast } from 'sonner';
@@ -390,6 +391,7 @@ export function SettingsPage() {
             </div>
           </section>
 
+          <DaemonSettings />
           <BotSettings />
           <OAuthSettings />
 

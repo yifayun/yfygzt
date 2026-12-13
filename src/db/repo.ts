@@ -131,7 +131,7 @@ export class Repo {
       chiefAgentId: null,
       routerMode: 'heuristic',
       dataDir: '',
-      version: '0.10.6',
+      version: '0.10.7',
       restoreSession: true,
       uiDensity: 'comfortable',
       usageQuotaEnabled: false,
@@ -688,7 +688,39 @@ export class Repo {
     return this.getTask(id)!;
   }
 
-  // ---------- oauth connections ----------
+  // ---------- daemon workers ----------
+
+  daemonWorkers(): { id: string; name: string; hostname: string; runtimes: Record<string, string>; concurrency: number; status: string; lastSeen: number; createdAt: number }[] {
+    return this.db.all<Row>('SELECT * FROM daemon_workers ORDER BY last_seen DESC').map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      hostname: String(row.hostname),
+      runtimes: parseJson<Record<string, string>>(row.runtimes, {}),
+      concurrency: Number(row.concurrency ?? 1),
+      status: String(row.status ?? 'online'),
+      lastSeen: Number(row.last_seen),
+      createdAt: Number(row.created_at),
+    }));
+  }
+
+  upsertDaemonWorker(input: { name: string; hostname: string; runtimes?: Record<string, string>; concurrency?: number }): void {
+    const existing = this.db.all<Row>('SELECT id FROM daemon_workers WHERE hostname = ?', [input.hostname])[0];
+    if (existing) {
+      this.db.run('UPDATE daemon_workers SET name = ?, runtimes = ?, concurrency = ?, status = ?, last_seen = ? WHERE id = ?', [
+        input.name, json(input.runtimes ?? {}), input.concurrency ?? 1, 'online', now(), String(existing.id),
+      ]);
+      return;
+    }
+    this.db.run('INSERT INTO daemon_workers (id, name, hostname, runtimes, concurrency, status, last_seen, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+      `daemon_${nanoid(10)}`, input.name, input.hostname, json(input.runtimes ?? {}), input.concurrency ?? 1, 'online', now(), now(),
+    ]);
+  }
+
+  deleteDaemonWorker(id: string): void {
+    this.db.run('DELETE FROM daemon_workers WHERE id = ?', [id]);
+  }
+
+  // ---------- oauth connections ----------  // ---------- oauth connections ----------
 
   oauthConnections(): { id: string; provider: string; account: string | null; accessCipher: string; refreshCipher: string | null; expiresAt: number | null; scopes: string | null; createdAt: number; updatedAt: number }[] {
     return this.db.all<Row>('SELECT * FROM oauth_connections ORDER BY updated_at DESC').map((row) => ({

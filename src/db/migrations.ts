@@ -384,4 +384,16 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE agents ADD COLUMN quota_note TEXT;
   ALTER TABLE agents ADD COLUMN account_label TEXT;
   `,
+  `
+  CREATE TABLE IF NOT EXISTS daemon_workers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    hostname TEXT NOT NULL,
+    runtimes TEXT,
+    concurrency INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'online',
+    last_seen INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
