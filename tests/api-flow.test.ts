@@ -1006,6 +1006,26 @@ describe('API integration', () => {
     expect((await api<{ members: { id: string }[] }>('GET', '/api/members')).members.some((item) => item.id === created.id)).toBe(false);
   }, 30_000);
 
+  it('applies enterprise policy and opt-in telemetry', async () => {
+    const initial = await api<{ policy: { telemetry: string; plugins: boolean }; telemetry: { enabled: boolean } }>('GET', '/api/enterprise');
+    expect(initial.policy.plugins).toBe(true);
+    expect(initial.telemetry.enabled).toBe(false);
+
+    await api('PUT', '/api/enterprise', { telemetryEnabled: true, appBaseUrl: 'https://example.com/' });
+    const configured = await api<{ telemetryEnabled: boolean; appBaseUrl: string }>('PUT', '/api/enterprise', { telemetryEnabled: true });
+    expect(configured.telemetryEnabled).toBe(true);
+    await api('POST', '/api/telemetry/event', { event: 'test.event', props: { ok: true } });
+    await api('POST', '/api/telemetry/event', { event: 'test.event' });
+    const stats = await api<{ telemetry: { enabled: boolean; total: number; events: Record<string, number> }; appBaseUrl: string }>('GET', '/api/enterprise');
+    expect(stats.telemetry.enabled).toBe(true);
+    expect(stats.telemetry.events['test.event']).toBe(2);
+    expect(stats.appBaseUrl).toBe('https://example.com');
+
+    await api('PUT', '/api/enterprise', { telemetryEnabled: false, appBaseUrl: null });
+    const off = await api<{ telemetry: { enabled: boolean } }>('GET', '/api/enterprise');
+    expect(off.telemetry.enabled).toBe(false);
+  }, 60_000);
+
   it('stores encrypted team secrets', async () => {
     await api('PUT', '/api/secrets/DEPLOY_TOKEN', { value: 'super-secret', note: 'deploy' });
     const listed = await api<{ secrets: { key: string; note: string | null; cipher?: string }[] }>('GET', '/api/secrets');

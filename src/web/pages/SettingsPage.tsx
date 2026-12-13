@@ -51,6 +51,7 @@ import { DaemonSettings } from '../components/DaemonSettings';
 import { SecretSettings } from '../components/SecretSettings';
 import { MemberSettings } from '../components/MemberSettings';
 import { PushSettings } from '../components/PushSettings';
+import { EnterpriseSettings } from '../components/EnterpriseSettings';
 import { ConnectorDrawer } from '../components/ConnectorDrawer';
 import { YunapiPanel } from '../components/YunapiPanel';
 import { toast } from 'sonner';
@@ -397,6 +398,7 @@ export function SettingsPage() {
           </section>
 
           <PushSettings />
+          <EnterpriseSettings />
           <MemberSettings />
           <SecretSettings />
           <DaemonSettings />

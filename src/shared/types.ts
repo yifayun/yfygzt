@@ -380,6 +380,8 @@ export interface AppSettings {
   usageQuotaEnabled?: boolean;
   usageDailyTokens?: number;
   usageMonthlyTokens?: number;
+  telemetryEnabled?: boolean;
+  appBaseUrl?: string | null;
 }
 
 export interface Team {

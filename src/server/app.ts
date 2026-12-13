@@ -28,6 +28,7 @@ import { YUNAPI, findYunapiProvider } from '../shared/yunapi';
 import { seedDemo } from './seed';
 import { readSshSuggestions } from './ssh-suggestions';
 import { browseDirectories } from './browse';
+import { loadMdmPolicy, recordTelemetry, telemetryStats } from './enterprise';
 import { syncGithubIssues } from './github-issues';
 import { syncConnectors } from './connectors';
 import { PluginService } from './plugins';
@@ -148,6 +149,42 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.get('/api/health', async () => ({ ok: true, version: ctx.version, dataDir: ctx.dataDir }));
 
+  app.get('/api/enterprise', async () => {
+    const { policy, source } = loadMdmPolicy(ctx.dataDir);
+    const settings = repo.getSettings();
+    const enabled = policy.telemetry === 'required' || (policy.telemetry === 'optional' && Boolean(settings.telemetryEnabled));
+    return {
+      policy,
+      source,
+      telemetry: { enabled, forced: policy.telemetry === 'required' ? 'on' : policy.telemetry === 'disabled' ? 'off' : null, ...telemetryStats(ctx.dataDir) },
+      appBaseUrl: settings.appBaseUrl ?? null,
+      callbackPath: '/api/oauth/:provider/callback',
+    };
+  });
+
+  app.put('/api/enterprise', async (request, reply) => {
+    const { policy } = loadMdmPolicy(ctx.dataDir);
+    if (policy.telemetry === 'disabled') return reply.code(403).send({ error: '企业策略已禁用遥测' });
+    const body = (request.body ?? {}) as { telemetryEnabled?: boolean; appBaseUrl?: string | null };
+    const patch: Record<string, unknown> = {};
+    if (typeof body.telemetryEnabled === 'boolean' && policy.telemetry === 'optional') patch.telemetryEnabled = body.telemetryEnabled;
+    if (body.appBaseUrl !== undefined) patch.appBaseUrl = body.appBaseUrl ? String(body.appBaseUrl).replace(/\/+$/, '') : null;
+    const settings = repo.saveSettings(patch);
+    return { ok: true, telemetryEnabled: Boolean(settings.telemetryEnabled), appBaseUrl: settings.appBaseUrl ?? null };
+  });
+
+  app.post('/api/telemetry/event', async (request) => {
+    const { policy } = loadMdmPolicy(ctx.dataDir);
+    const settings = repo.getSettings();
+    const enabled = policy.telemetry === 'required' || (policy.telemetry === 'optional' && Boolean(settings.telemetryEnabled));
+    const body = (request.body ?? {}) as { event?: string; props?: Record<string, unknown> };
+    if (!enabled) return { ok: false, skipped: 'disabled' };
+    if (!body.event?.trim()) return { ok: false, skipped: 'invalid' };
+    recordTelemetry(ctx.dataDir, body.event.trim(), body.props ?? {});
+    return { ok: true };
+  });
+
+
   app.get('/api/bootstrap', async () => {
     const settings = repo.getSettings();
     const projects = repo.listProjects();
@@ -155,7 +192,9 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return {
       team: repo.getTeam(),
       members: repo.listMembers(),
-      agents: repo.listAgents(),
+      agents: repo.listAgents().map((agent) =>
+        loadMdmPolicy(ctx.dataDir).policy.remoteShell ? agent : { ...agent, permissions: { ...agent.permissions, remoteShell: false } },
+      ),
       machines: repo.listMachines(),
       projects,
       providers: repo.listProviders(),
@@ -878,6 +917,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
   });
 
   app.post('/api/plugins/install-manifest', async (request, reply) => {
+    if (!loadMdmPolicy(ctx.dataDir).policy.plugins) return reply.code(403).send({ error: '企业策略已禁用插件安装' });
     const body = (request.body ?? {}) as { manifest?: unknown };
     try {
       return pluginService.installFromManifest(body.manifest as never);
@@ -887,6 +927,7 @@ export function createApp(ctx: AppContext): FastifyInstance {
   });
 
   app.post('/api/plugins/install', async (request, reply) => {
+    if (!loadMdmPolicy(ctx.dataDir).policy.plugins) return reply.code(403).send({ error: '企业策略已禁用插件安装' });
     const body = (request.body ?? {}) as { id?: string };
     if (!body.id) return reply.code(400).send({ error: '缺少插件 ID' });
     try {
@@ -1674,7 +1715,8 @@ export function createApp(ctx: AppContext): FastifyInstance {
     if (!config.clientId) return reply.code(409).send({ error: '请先配置 Client ID' });
     const state = crypto.randomBytes(18).toString('hex');
     const host = String(request.headers.host ?? '127.0.0.1:8787');
-    const redirectUri = `${config.redirectBase?.replace(/\/+$/, '') ?? `http://${host}`}/api/oauth/${provider}/callback`;
+    const base = config.redirectBase || repo.getSettings().appBaseUrl || `http://${host}`;
+    const redirectUri = `${base.replace(/\/+$/, '')}/api/oauth/${provider}/callback`;
     oauthStates.set(state, { provider, redirectUri, createdAt: Date.now() });
     const authUrl = config.authUrl || definition.authUrl;
     const params = new URLSearchParams({
