@@ -192,6 +192,14 @@ function RunHistory({ runs }: { runs: Run[] }) {
   );
 }
 
+function loadTaskUi(taskId: string): { panelOpen?: boolean; terminalOpen?: boolean; browserOpen?: boolean } {
+  try {
+    return JSON.parse(localStorage.getItem(`yfy.task.${taskId}.ui`) ?? '{}') as { panelOpen?: boolean; terminalOpen?: boolean; browserOpen?: boolean };
+  } catch {
+    return {};
+  }
+}
+
 export function TaskPage() {
   const { id } = useParams<{ id: string }>();
   const t = useT();
@@ -208,14 +216,24 @@ export function TaskPage() {
   const deleteTask = useDeleteTask();
   const [doneOpen, setDoneOpen] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const savedUi = loadTaskUi(id ?? '');
+  const [panelOpen, setPanelOpen] = useState(savedUi.panelOpen ?? true);
+  const [terminalOpen, setTerminalOpen] = useState(savedUi.terminalOpen ?? false);
   const [raceOpen, setRaceOpen] = useState(false);
-  const [browserOpen, setBrowserOpen] = useState(false);
+  const [browserOpen, setBrowserOpen] = useState(savedUi.browserOpen ?? false);
   const [draft, setDraft] = useState('');
   const [infoOpen, setInfoOpen] = useState(false);
   const live = useLiveStore((state) => state.byRun);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    try {
+      localStorage.setItem(`yfy.task.${id}.ui`, JSON.stringify({ panelOpen, terminalOpen, browserOpen }));
+    } catch {
+      // storage unavailable
+    }
+  }, [id, panelOpen, terminalOpen, browserOpen]);
 
   const task = detail?.task;
   const children = useTaskChildren(task?.id ?? '');

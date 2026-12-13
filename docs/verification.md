@@ -704,3 +704,11 @@ resources.pak / *.dll / locales / …
 - DocPanel 当前 tab 按任务持久化，刷新后恢复
 - 实测：README.md + about.md 两个 tab、Monaco 渲染；截图 `editor-tabs.png`
 - 全套 82 个测试通过
+
+
+## 69. 会话恢复与任务布局持久化（0.10.0）
+
+- 任务页 DocPanel 开合、终端开合、浏览器开合按任务存 localStorage
+- 结合已有：上次路由、DocPanel tab、编辑器 tabs、浏览器 URL
+- 刷新/重启后回到上次任务与布局；终端重新启动 shell
+- 全套 82 个测试通过
