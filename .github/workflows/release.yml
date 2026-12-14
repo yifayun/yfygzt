@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要构建并上传安装包的发布标签，例如 v0.10.18
+        required: true
+        type: string
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build installer
+        run: npm run dist
+
+      - name: Verify installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $file = "artifacts/Yifuyun-Workspace-Setup-$version.exe"
+          if (-not (Test-Path $file)) { throw "missing installer $file" }
+          Get-ChildItem artifacts | Format-Table Name, Length
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          "SHA256=$hash"
+          "InstallerSize=$((Get-Item $file).Length)"
+
+      - name: Upload installer to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
+          $file = "artifacts/Yifuyun-Workspace-Setup-$env:VERSION.exe"
+          gh release view $tag --json tagName | Out-Null
+          gh release upload $tag $file --clobber
+          gh release view $tag --json assets --jq '.assets[] | "\(.name) \(.size) \(.state)"'
