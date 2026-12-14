@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
-import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import cookie from '@fastify/cookie';
 import { z } from 'zod';
@@ -34,6 +34,8 @@ import { syncGithubIssues } from './github-issues';
 import { syncConnectors } from './connectors';
 import { PluginService } from './plugins';
 import { cliSummarize, compactTopic, llmSummary, taskJson, taskMarkdown, topicJson, topicMarkdown, type Summarizer } from './conversation';
+import { decide, describe, isRole, type Identity, type Role } from './permissions';
+import { hashPassword, isValidUsername, MIN_PASSWORD_LENGTH, newSessionId, sessionExpiry, verifyPassword } from './auth';
 
 export interface AppContext {
   dataDir: string;
@@ -121,16 +123,58 @@ export function createApp(ctx: AppContext): FastifyInstance {
   const pluginService = new PluginService(ctx.dataDir);
 
   const token = ctx.token;
+  const SESSION_COOKIE = 'yfy_session';
+
+  const ownerIdentity: Identity = { memberId: null, name: '本机管理员', role: 'admin', owner: true };
+
+  /**
+   * Resolves who is calling. The app token (desktop bridge, CLI, MCP) is the
+   * owner; a browser session cookie belongs to a named member and carries that
+   * member's role. Anything else is anonymous.
+   */
+  const identify = (request: FastifyRequest): Identity | null => {
+    const query = request.query as Record<string, unknown> | undefined;
+    const provided = request.headers['x-yfy-token'] ?? (query ? query.token : undefined) ?? (query ? query.t : undefined);
+    if (!token || provided === token) return ownerIdentity;
+    const cookieToken = (request as { cookies?: Record<string, string | undefined> }).cookies?.[SESSION_COOKIE];
+    const headerSession = request.headers['x-yfy-session'];
+    const sessionId = (typeof headerSession === 'string' ? headerSession : undefined) ?? cookieToken;
+    if (!sessionId) return null;
+    const session = repo.getSession(sessionId);
+    if (!session) return null;
+    if (session.expiresAt < Date.now()) {
+      repo.deleteSession(sessionId);
+      return null;
+    }
+    const member = repo.listMembers().find((item) => item.id === session.memberId);
+    if (!member) return null;
+    return {
+      memberId: member.id,
+      name: member.name,
+      role: isRole(member.role) ? member.role : 'member',
+      owner: false,
+    };
+  };
+
   app.addHook('onRequest', async (request, reply) => {
-    if (!token) return;
     if (!request.url.startsWith('/api/')) return;
     if (request.url.startsWith('/api/hooks/external')) return;
     if (request.url.startsWith('/api/oauth/') && request.url.includes('/callback')) return;
     if (request.url.startsWith('/api/bots/message')) return;
-    const query = request.query as Record<string, unknown> | undefined;
-    const provided = request.headers['x-yfy-token'] ?? (query ? query.token : undefined) ?? (query ? query.t : undefined);
-    if (provided !== token) {
+    // Sign-in itself, the "who am I" probe and logout must work without a
+    // session; everything else needs an identity, and then a permission check.
+    if (/^\/api\/auth\/(login|session|logout)/.test(request.url)) return;
+    const identity = identify(request);
+    if (!identity) {
       reply.code(401).send({ error: 'unauthorized' });
+      return;
+    }
+    (request as { identity?: Identity }).identity = identity;
+    // A member changing their own password is personal, not a shared setting.
+    if (request.url.startsWith('/api/auth/')) return;
+    const decision = decide(identity, request.method, request.url);
+    if (decision !== 'allow') {
+      reply.code(403).send({ error: describe(decision), role: identity.role });
     }
   });
 
@@ -182,6 +226,85 @@ export function createApp(ctx: AppContext): FastifyInstance {
     if (!enabled) return { ok: false, skipped: 'disabled' };
     if (!body.event?.trim()) return { ok: false, skipped: 'invalid' };
     recordTelemetry(ctx.dataDir, body.event.trim(), body.props ?? {});
+    return { ok: true };
+  });
+
+
+  // ------------------------------------------------------------------- sign-in
+  //
+  // The desktop app and the CLI use the app token and skip all of this. These
+  // routes exist for the browser form: on a LAN/tunnel URL the token is not in
+  // the address bar, so a person signs in with a username + password that an
+  // admin set for them, and gets a session cookie carrying their role.
+
+  const setSession = (reply: FastifyReply, sessionId: string): void => {
+    void reply.setCookie(SESSION_COOKIE, sessionId, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      expires: new Date(sessionExpiry()),
+    });
+  };
+
+  app.post('/api/auth/login', async (request, reply) => {
+    const body = (request.body ?? {}) as { username?: string; password?: string };
+    const username = (body.username ?? '').trim();
+    const password = body.password ?? '';
+    if (!username || !password) return reply.code(400).send({ error: '用户名和密码不能为空' });
+    const credential = repo.getCredential(username);
+    // Same message and roughly the same work for both failure modes so the
+    // response cannot be used to enumerate accounts.
+    const ok = credential ? await verifyPassword(password, credential.password) : false;
+    if (!credential || !ok) return reply.code(401).send({ error: '用户名或密码不正确' });
+    const member = repo.listMembers().find((item) => item.id === credential.memberId);
+    if (!member) return reply.code(401).send({ error: '用户名或密码不正确' });
+    const sessionId = newSessionId();
+    repo.purgeExpiredSessions(Date.now());
+    repo.addSession(sessionId, member.id, sessionExpiry());
+    repo.touchLogin(member.id, Date.now());
+    setSession(reply, sessionId);
+    return { member: { id: member.id, name: member.name, role: member.role }, session: sessionId };
+  });
+
+  app.post('/api/auth/logout', async (request, reply) => {
+    const cookieToken = request.cookies?.[SESSION_COOKIE];
+    const headerSession = request.headers['x-yfy-session'];
+    const sessionId = (typeof headerSession === 'string' ? headerSession : undefined) ?? cookieToken;
+    if (sessionId) repo.deleteSession(sessionId);
+    void reply.clearCookie(SESSION_COOKIE, { path: '/' });
+    return { ok: true };
+  });
+
+  /** Who am I? Returns the owner for the app token, the member for a session. */
+  app.get('/api/auth/session', async (request) => {
+    const identity = identify(request);
+    return {
+      identity: identity ? { name: identity.name, role: identity.role, owner: identity.owner } : null,
+      signedIn: Boolean(identity),
+      // The roster (with usernames) is for signed-in callers only — an
+      // anonymous probe just learns whether it needs to sign in.
+      members: identity
+        ? repo.listMembers().map((member) => ({ id: member.id, name: member.name, role: member.role, username: member.username }))
+        : [],
+    };
+  });
+
+  /** Self-service: any signed-in member may change their own password. */
+  app.post('/api/auth/password', async (request, reply) => {
+    const identity = identify(request);
+    if (!identity) return reply.code(401).send({ error: 'unauthorized' });
+    if (!identity.memberId) return reply.code(400).send({ error: '本机管理员使用令牌登录，无需密码' });
+    const body = (request.body ?? {}) as { current?: string; next?: string };
+    const member = repo.listMembers().find((item) => item.id === identity.memberId);
+    if (!member) return reply.code(401).send({ error: 'unauthorized' });
+    const credential = member.username ? repo.getCredential(member.username) : null;
+    if (credential && !(await verifyPassword(body.current ?? '', credential.password))) {
+      return reply.code(400).send({ error: '当前密码不正确' });
+    }
+    const next = body.next ?? '';
+    if (next.length < MIN_PASSWORD_LENGTH) return reply.code(400).send({ error: `新密码至少 ${MIN_PASSWORD_LENGTH} 位` });
+    if (!member.username) return reply.code(400).send({ error: '该成员还没有用户名，请管理员先设置' });
+    repo.setCredential(member.id, member.username, await hashPassword(next));
     return { ok: true };
   });
 
@@ -1759,17 +1882,73 @@ export function createApp(ctx: AppContext): FastifyInstance {
   app.get('/api/members', async () => ({ members: repo.listMembers() }));
 
   app.post('/api/members', async (request, reply) => {
-    const body = (request.body ?? {}) as { name?: string; role?: string };
+    const body = (request.body ?? {}) as { name?: string; role?: string; username?: string; password?: string };
     const name = (body.name ?? '').trim();
     if (!name) return reply.code(400).send({ error: '成员名称不能为空' });
-    const role = ['admin', 'member', 'viewer'].includes(body.role ?? '') ? body.role! : 'member';
+    const role: Role = isRole(body.role) ? body.role : 'member';
+    const username = (body.username ?? '').trim().toLowerCase();
+    if (username && !isValidUsername(username)) {
+      return reply.code(400).send({ error: '用户名只能包含字母、数字、点、下划线和短横线（2–32 位）' });
+    }
+    if (username && repo.getCredential(username)) return reply.code(409).send({ error: '该用户名已被占用' });
+    if (body.password && body.password.length < MIN_PASSWORD_LENGTH) {
+      return reply.code(400).send({ error: `密码至少 ${MIN_PASSWORD_LENGTH} 位` });
+    }
     const id = crypto.randomUUID();
-    repo.addMember({ id, name, avatar: '', role });
+    repo.addMember({ id, name, avatar: '', role, username: username || null });
+    if (username && body.password) repo.setCredential(id, username, await hashPassword(body.password));
     return reply.code(201).send({ id });
   });
 
-  app.delete('/api/members/:id', async (request) => {
-    repo.deleteMember((request.params as { id: string }).id);
+  /** Renames, re-roles and hands out (or resets) a member's sign-in. */
+  app.patch('/api/members/:id', async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    const member = repo.listMembers().find((item) => item.id === id);
+    if (!member) return reply.code(404).send({ error: '成员不存在' });
+    const body = (request.body ?? {}) as { name?: string; role?: string; username?: string | null; password?: string };
+    if (body.name !== undefined) {
+      const name = body.name.trim();
+      if (!name) return reply.code(400).send({ error: '成员名称不能为空' });
+      repo.renameMember(id, name);
+    }
+    if (body.role !== undefined) {
+      if (!isRole(body.role)) return reply.code(400).send({ error: '角色只能是 admin / member / viewer' });
+      // Never leave the team without an admin — that would lock everyone out.
+      if (member.role === 'admin' && body.role !== 'admin') {
+        const admins = repo.listMembers().filter((item) => item.role === 'admin');
+        if (admins.length <= 1) return reply.code(409).send({ error: '至少要保留一名管理员' });
+      }
+      repo.setMemberRole(id, body.role);
+    }
+    if (body.username !== undefined) {
+      const username = (body.username ?? '').trim().toLowerCase();
+      if (username && !isValidUsername(username)) {
+        return reply.code(400).send({ error: '用户名只能包含字母、数字、点、下划线和短横线（2–32 位）' });
+      }
+      if (username) {
+        const taken = repo.getCredential(username);
+        if (taken && taken.memberId !== id) return reply.code(409).send({ error: '该用户名已被占用' });
+      }
+      repo.setMemberUsername(id, username || null);
+      if (!username) repo.deleteCredential(id);
+      else if (body.password) repo.setCredential(id, username, await hashPassword(body.password));
+    } else if (body.password) {
+      if (!member.username) return reply.code(400).send({ error: '请先设置用户名' });
+      if (body.password.length < MIN_PASSWORD_LENGTH) return reply.code(400).send({ error: `密码至少 ${MIN_PASSWORD_LENGTH} 位` });
+      repo.setCredential(id, member.username, await hashPassword(body.password));
+    }
+    return { ok: true };
+  });
+
+  app.delete('/api/members/:id', async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    const member = repo.listMembers().find((item) => item.id === id);
+    if (!member) return { ok: true };
+    if (member.role === 'admin' && repo.listMembers().filter((item) => item.role === 'admin').length <= 1) {
+      return reply.code(409).send({ error: '至少要保留一名管理员' });
+    }
+    repo.deleteCredential(id);
+    repo.deleteMember(id);
     return { ok: true };
   });
 

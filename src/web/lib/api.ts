@@ -47,6 +47,36 @@ function resolveToken(): string {
   }
 }
 
+/**
+ * The browser sign-in session. Kept in localStorage rather than only in the
+ * cookie so the header path also works when the page is served from a
+ * different origin than the API (the desktop shell does this) and so a
+ * refreshed tab can say who it is before the first request.
+ */
+function readSession(): string {
+  try {
+    return localStorage.getItem('yfy.session') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+let SESSION = readSession();
+
+export function setSession(sessionId: string | null): void {
+  SESSION = sessionId ?? '';
+  try {
+    if (sessionId) localStorage.setItem('yfy.session', sessionId);
+    else localStorage.removeItem('yfy.session');
+  } catch {
+    // storage unavailable
+  }
+}
+
+export function currentSession(): string {
+  return SESSION;
+}
+
 const TOKEN = resolveToken();
 
 export class ApiError extends Error {
@@ -66,6 +96,7 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     headers: {
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       ...(TOKEN ? { 'x-yfy-token': TOKEN } : {}),
+      ...(SESSION ? { 'x-yfy-session': SESSION } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -93,6 +124,8 @@ export const api = {
   put: <T>(url: string, body?: unknown) => request<T>('PUT', url, body),
   del: <T>(url: string) => request<T>('DELETE', url),
   token: TOKEN,
+  setSession,
+  currentSession,
 };
 
 export const bridge = {

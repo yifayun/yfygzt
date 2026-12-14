@@ -31,6 +31,9 @@ import { useT } from './i18n';
 import { Toaster } from 'sonner';
 import { Tour } from './components/Tour';
 import { ActivationGate } from './components/ActivationGate';
+import { LoginGate } from './components/LoginGate';
+import { api, ApiError } from './lib/api';
+import { queryClient } from './lib/query';
 
 function SessionRestore() {
   const location = useLocation();
@@ -237,6 +240,22 @@ export function App() {
   }, [theme]);
 
   useEventStream(Boolean(bootstrap.data));
+
+  // A 401 means this browser has no session yet: show the sign-in card and
+  // keep the rest of the app unmounted so nothing polls a URL it cannot read.
+  if (bootstrap.isError && bootstrap.error instanceof ApiError && bootstrap.error.status === 401) {
+    return (
+      <TooltipProvider delayDuration={250}>
+        <LoginGate
+          expired={Boolean(api.currentSession())}
+          onSignedIn={() => {
+            void queryClient.invalidateQueries();
+            void bootstrap.refetch();
+          }}
+        />
+      </TooltipProvider>
+    );
+  }
 
   if (bootstrap.isLoading) {
     return (

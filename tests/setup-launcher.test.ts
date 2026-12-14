@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { concatPayload } from '../scripts/make-setup-launcher.mjs';
+import { concatPayload, pickInstaller } from '../scripts/make-setup-launcher.mjs';
 
 const tempDirs: string[] = [];
 
@@ -13,6 +13,39 @@ afterEach(() => {
 });
 
 describe('setup launcher packaging', () => {
+  it('picks the current version even when an older wrapped installer is larger', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-launcher-pick-'));
+    tempDirs.push(dir);
+    // A wrapped installer = stub + payload + 8-byte trailer, so it is always a
+    // few bytes LARGER than the raw NSIS file of the same build. That is exactly
+    // how wrapping 0.10.18 once re-wrapped 0.10.17 instead.
+    const previousWrapped = path.join(dir, 'Yifuyun-Workspace-Setup-0.10.17.exe');
+    const currentRaw = path.join(dir, 'Yifuyun-Workspace-Setup-0.10.18.exe');
+    const currentInner = path.join(dir, 'Yifuyun-Workspace-Setup-0.10.18.nsis-inner.exe');
+    const portable = path.join(dir, 'Yifuyun-Workspace-Setup-0.10.18-portable.exe');
+    fs.writeFileSync(previousWrapped, Buffer.alloc(500, 1));
+    fs.writeFileSync(currentRaw, Buffer.alloc(400, 2));
+    fs.writeFileSync(currentInner, Buffer.alloc(450, 3));
+    fs.writeFileSync(portable, Buffer.alloc(900, 4));
+
+    const picked = pickInstaller(dir, '0.10.18', 10);
+    expect(picked?.name).toBe('Yifuyun-Workspace-Setup-0.10.18.exe');
+    expect(picked?.size).toBe(400);
+  });
+
+  it('falls back to the largest real installer when the version is absent', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-launcher-fallback-'));
+    tempDirs.push(dir);
+    fs.writeFileSync(path.join(dir, 'Yifuyun-Workspace-Setup-0.10.17.exe'), Buffer.alloc(500, 1));
+    fs.writeFileSync(path.join(dir, 'Yifuyun-Workspace-Setup-0.10.16.exe'), Buffer.alloc(300, 1));
+
+    expect(pickInstaller(dir, '0.10.18', 10)?.name).toBe('Yifuyun-Workspace-Setup-0.10.17.exe');
+
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-launcher-empty-'));
+    tempDirs.push(emptyDir);
+    expect(pickInstaller(emptyDir, '0.10.18')).toBe(null);
+  });
+
   it('appends an NSIS payload and little-endian length trailer', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yfy-launcher-'));
     tempDirs.push(dir);

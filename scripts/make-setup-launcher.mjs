@@ -35,7 +35,22 @@ function parseFromArg(argv) {
 
 function findNsisInstaller(dir) {
   if (!fs.existsSync(dir)) fail(`installer dir missing: ${dir}`);
-  const files = fs
+  // Pick by the version in package.json, not by size: a previously wrapped
+  // installer is *larger* than a fresh raw one (stub + payload + 8 bytes), so
+  // sorting by size would happily re-wrap the last release instead of this one.
+  const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+  const picked = pickInstaller(dir, version);
+  if (!picked) fail(`no NSIS installer found in ${dir}`);
+  return picked;
+}
+
+/**
+ * Exposed for the unit test: given a directory of releases, which file would
+ * the wrap step pick? Deliberately version-first so wrapping 0.10.18 can never
+ * accidentally re-wrap the (larger, already wrapped) 0.10.17 installer.
+ */
+export function pickInstaller(dir, version, minSize = 10 * 1024 * 1024) {
+  const all = fs
     .readdirSync(dir)
     .filter((name) => /^Yifuyun-Workspace-Setup-.*\.exe$/i.test(name))
     .filter((name) => !/portable|nsis-inner/i.test(name))
@@ -43,11 +58,11 @@ function findNsisInstaller(dir) {
       const full = path.join(dir, name);
       return { name, full, size: fs.statSync(full).size };
     })
-    // Prefer the freshly built NSIS payload (large). Ignore leftover tiny stubs.
-    .filter((item) => item.size > 10 * 1024 * 1024)
-    .sort((a, b) => b.size - a.size);
-  if (!files.length) fail(`no NSIS installer found in ${dir}`);
-  return files[0];
+    .filter((item) => item.size > minSize);
+  const matching = all.filter((item) => item.name.includes(`-${version}.exe`));
+  const candidates = matching.length ? matching : all;
+  if (!candidates.length) return null;
+  return candidates.sort((a, b) => b.size - a.size)[0];
 }
 
 function findCsc() {

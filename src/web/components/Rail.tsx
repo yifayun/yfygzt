@@ -1,11 +1,12 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, CalendarClock, Cpu, HardDrive, History, Inbox, LibraryBig, Monitor, Moon, PanelLeft, Plus, Search, Settings, Sun, Users } from 'lucide-react';
-import { useBootstrap } from '../lib/hooks';
+import { Activity, BookOpen, CalendarClock, Cpu, HardDrive, History, Inbox, LibraryBig, LogOut, Monitor, Moon, PanelLeft, Plus, Search, Settings, Sun, Users } from 'lucide-react';
+import { useBootstrap, useSession } from '../lib/hooks';
 import { useAppStore } from '../store/app';
 import { useT } from '../i18n';
 import { BrandMark } from './Brand';
 import { Avatar, Tip } from './ui';
 import { cn } from './ui';
+import { api, setSession } from '../lib/api';
 
 function RailButton({
   label,
@@ -57,6 +58,8 @@ export function Rail() {
   const navigate = useNavigate();
   const location = useLocation();
   const { data } = useBootstrap();
+  const session = useSession();
+  const identity = session.data?.identity;
   const { openCompose, setPaletteOpen, theme, setTheme, sidebarCollapsed, toggleSidebar } = useAppStore();
   const unread = data?.counts.inboxUnread ?? 0;
   const path = location.pathname;
@@ -109,9 +112,30 @@ export function Rail() {
           onClick={() => setTheme(isDark ? 'light' : 'dark')}
         />
         <RailButton label={t('nav.settings')} tour="rail-settings" icon={<Settings className="h-[16px] w-[16px]" />} active={path.startsWith('/settings')} onClick={() => navigate('/settings')} />
-        <button type="button" onClick={() => navigate('/settings')} className="mt-1" aria-label="account">
-          <Avatar name={data?.members[0]?.name ?? 'Y'} size={26} color="#A78BFA" />
+        <button
+          type="button"
+          onClick={() => navigate('/settings')}
+          className="mt-1"
+          aria-label={identity?.name ?? 'account'}
+          title={identity ? `${identity.name} · ${identity.role}` : undefined}
+        >
+          <Avatar name={identity?.name ?? data?.members[0]?.name ?? 'Y'} size={26} color="#A78BFA" />
         </button>
+        {identity && !identity.owner ? (
+          <button
+            type="button"
+            title={t('license.signOut')}
+            aria-label={t('license.signOut')}
+            className="flex h-6 w-6 items-center justify-center rounded-md text-faint transition-colors hover:bg-raised hover:text-ink"
+            onClick={async () => {
+              await api.post('/api/auth/logout').catch(() => undefined);
+              setSession(null);
+              window.location.reload();
+            }}
+          >
+            <LogOut className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
       </div>
     </nav>
   );

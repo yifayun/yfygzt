@@ -253,22 +253,79 @@ export class Repo {
     this.db.run('INSERT INTO team (id, name, charter) VALUES (?, ?, ?)', [team.id, team.name, team.charter]);
   }
 
-  addMember(input: { id: string; name: string; avatar: string; role?: string }): void {
-    this.db.run('INSERT INTO members (id, name, avatar, role) VALUES (?, ?, ?, ?)', [
+  addMember(input: { id: string; name: string; avatar: string; role?: string; username?: string | null }): void {
+    this.db.run('INSERT INTO members (id, name, avatar, role, username) VALUES (?, ?, ?, ?, ?)', [
       input.id,
       input.name,
       input.avatar,
       input.role ?? 'admin',
+      input.username ?? null,
     ]);
   }
 
-  listMembers(): { id: string; name: string; avatar: string; role: string }[] {
-    return this.db.all<Row>('SELECT * FROM members ORDER BY rowid').map((row) => ({
+  listMembers(): { id: string; name: string; avatar: string; role: string; username: string | null; lastLoginAt: number | null }[] {
+    return this.db.all<Row>('SELECT *, last_login_at FROM members ORDER BY rowid').map((row) => ({
       id: String(row.id),
       name: String(row.name),
       avatar: String(row.avatar),
       role: String(row.role ?? 'member'),
+      username: row.username ? String(row.username) : null,
+      lastLoginAt: row.last_login_at ? Number(row.last_login_at) : null,
     }));
+  }
+
+  findMemberByUsername(username: string): { id: string; name: string; role: string } | null {
+    const row = this.db.get<Row>('SELECT id, name, role FROM members WHERE username = ? COLLATE NOCASE', [username]);
+    return row ? { id: String(row.id), name: String(row.name), role: String(row.role ?? 'member') } : null;
+  }
+
+  renameMember(id: string, name: string): void {
+    this.db.run('UPDATE members SET name = ? WHERE id = ?', [name, id]);
+  }
+
+  setMemberRole(id: string, role: string): void {
+    this.db.run('UPDATE members SET role = ? WHERE id = ?', [role, id]);
+  }
+
+  setMemberUsername(id: string, username: string | null): void {
+    this.db.run('UPDATE members SET username = ? WHERE id = ?', [username, id]);
+  }
+
+  touchLogin(id: string, at: number): void {
+    this.db.run('UPDATE members SET last_login_at = ? WHERE id = ?', [at, id]);
+  }
+
+  getCredential(username: string): { memberId: string; password: string } | null {
+    const row = this.db.get<Row>('SELECT member_id, password FROM member_credentials WHERE username = ? COLLATE NOCASE', [username]);
+    return row ? { memberId: String(row.member_id), password: String(row.password) } : null;
+  }
+
+  setCredential(memberId: string, username: string, password: string): void {
+    this.db.run(
+      'INSERT INTO member_credentials (member_id, username, password, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(member_id) DO UPDATE SET username = excluded.username, password = excluded.password, updated_at = excluded.updated_at',
+      [memberId, username, password, Date.now()],
+    );
+  }
+
+  deleteCredential(memberId: string): void {
+    this.db.run('DELETE FROM member_credentials WHERE member_id = ?', [memberId]);
+  }
+
+  addSession(id: string, memberId: string, expiresAt: number): void {
+    this.db.run('INSERT INTO sessions (id, member_id, created_at, expires_at) VALUES (?, ?, ?, ?)', [id, memberId, Date.now(), expiresAt]);
+  }
+
+  getSession(id: string): { memberId: string; expiresAt: number } | null {
+    const row = this.db.get<Row>('SELECT member_id, expires_at FROM sessions WHERE id = ?', [id]);
+    return row ? { memberId: String(row.member_id), expiresAt: Number(row.expires_at) } : null;
+  }
+
+  deleteSession(id: string): void {
+    this.db.run('DELETE FROM sessions WHERE id = ?', [id]);
+  }
+
+  purgeExpiredSessions(now: number): void {
+    this.db.run('DELETE FROM sessions WHERE expires_at < ?', [now]);
   }
 
   deleteMember(id: string): void {

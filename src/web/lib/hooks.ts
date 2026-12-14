@@ -1610,16 +1610,47 @@ export interface TeamMember {
   name: string;
   avatar: string;
   role: string;
+  username?: string | null;
+  lastLoginAt?: number | null;
 }
 
 export function useMembers() {
   return useQuery({ queryKey: ['members'], queryFn: () => api.get<{ members: TeamMember[] }>('/api/members') });
 }
 
+export interface SessionIdentity {
+  name: string;
+  role: string;
+  owner: boolean;
+}
+
+/**
+ * Who the current tab is signed in as. The desktop shell reports `owner`;
+ * a browser session reports the member and its role, which is what decides
+ * whether write buttons are shown at all.
+ */
+export function useSession() {
+  return useQuery({
+    queryKey: ['session'],
+    queryFn: () => api.get<{ identity: SessionIdentity | null; signedIn: boolean }>('/api/auth/session'),
+    staleTime: 60_000,
+  });
+}
+
 export function useAddMember() {
   const invalidate = useInvalidate();
   return useMutation({
-    mutationFn: (input: { name: string; role: string }) => api.post<{ id: string }>('/api/members', input),
+    mutationFn: (input: { name: string; role: string; username?: string; password?: string }) =>
+      api.post<{ id: string }>('/api/members', input),
+    onSuccess: () => invalidate(['members']),
+  });
+}
+
+export function useUpdateMember() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string; name?: string; role?: string; username?: string | null; password?: string }) =>
+      api.patch<{ ok: boolean }>(`/api/members/${id}`, input),
     onSuccess: () => invalidate(['members']),
   });
 }
