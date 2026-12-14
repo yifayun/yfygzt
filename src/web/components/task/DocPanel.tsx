@@ -1,18 +1,20 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Download, Expand, FileDiff, FileText, Filter, FolderTree, GitBranch, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
+﻿import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Copy, Download, Expand, FileDiff, FileText, Filter, FolderTree, GitBranch, History, Search, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import type { Artifact, ChangeFile, ChangesMeta, Task } from '../../../shared/types';
 import type { TaskDetail } from '../../lib/hooks';
-import { useAmendCommit, useCheckpoints, useCreateCheckpoint, useCreatePr, useDiff, usePushTaskBranch, useRestoreCheckpoint, useRewindTask } from '../../lib/hooks';
+import { useAmendCommit, useCreatePr, useDiff, usePushTaskBranch } from '../../lib/hooks';
 import { useT } from '../../i18n';
 import { useAppStore } from '../../store/app';
 import { Badge, Button, Dialog, DialogContent, EmptyState, Field, IconButton, Input, Spinner, Tabs, TabsList, TabsTrigger, cn } from '../ui';
 import { Markdown } from '../Markdown';
+import { DiffView, type DiffNote } from './diff-view';
 const FileExplorer = lazy(() => import('./FileExplorer').then((module) => ({ default: module.FileExplorer })));
+const CheckpointPanel = lazy(() => import('./CheckpointPanel').then((module) => ({ default: module.CheckpointPanel })));
 import { formatRelative } from '../../lib/format';
 import { bridge } from '../../lib/api';
 import { toast } from 'sonner';
 
-type DocTab = 'plan' | 'changes' | 'review' | 'files';
+type DocTab = 'plan' | 'changes' | 'checkpoints' | 'review' | 'files';
 
 function downloadArtifact(artifact: Artifact, name: string): void {
   const blob = new Blob([artifact.content || ''], { type: 'text/markdown;charset=utf-8' });
@@ -46,181 +48,6 @@ function FileRow({ file, active, onSelect }: { file: ChangeFile; active: boolean
         {file.deletions ? <span className="text-danger"> −{file.deletions}</span> : null}
       </span>
     </button>
-  );
-}
-
-interface DiffRow {
-  kind: 'add' | 'del' | 'ctx' | 'hunk' | 'meta';
-  text: string;
-  oldNo: number | null;
-  newNo: number | null;
-  file: string | null;
-}
-
-interface DiffNote {
-  id: string;
-  file: string;
-  line: number;
-  side: 'old' | 'new';
-  text: string;
-}
-
-function parseUnified(patch: string): DiffRow[] {
-  const rows: DiffRow[] = [];
-  let oldNo = 0;
-  let newNo = 0;
-  let currentFile: string | null = null;
-  for (const raw of patch.split('\n')) {
-    if (raw.startsWith('+++ ')) {
-      const target = raw.slice(4).trim();
-      currentFile = target === '/dev/null' ? null : target.replace(/^b\//, '');
-    }
-    if (raw.startsWith('@@')) {
-      const match = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-      oldNo = match ? Number(match[1]) : oldNo;
-      newNo = match ? Number(match[2]) : newNo;
-      rows.push({ kind: 'hunk', text: raw, oldNo: null, newNo: null, file: currentFile });
-      continue;
-    }
-    if (raw.startsWith('diff --git') || raw.startsWith('index ') || raw.startsWith('--- ') || raw.startsWith('+++ ') || raw.startsWith('new file') || raw.startsWith('deleted file') || raw.startsWith('similarity') || raw.startsWith('rename ')) {
-      rows.push({ kind: 'meta', text: raw, oldNo: null, newNo: null, file: currentFile });
-      continue;
-    }
-    if (raw.startsWith('+')) {
-      rows.push({ kind: 'add', text: raw.slice(1), oldNo: null, newNo, file: currentFile });
-      newNo += 1;
-      continue;
-    }
-    if (raw.startsWith('-')) {
-      rows.push({ kind: 'del', text: raw.slice(1), oldNo, newNo: null, file: currentFile });
-      oldNo += 1;
-      continue;
-    }
-    if (raw.startsWith('\\')) {
-      rows.push({ kind: 'meta', text: raw, oldNo: null, newNo: null, file: currentFile });
-      continue;
-    }
-    rows.push({ kind: 'ctx', text: raw.slice(1), oldNo, newNo, file: currentFile });
-    oldNo += 1;
-    newNo += 1;
-  }
-  return rows;
-}
-
-function DiffView({
-  patch,
-  notes,
-  onAdd,
-  onRemove,
-}: {
-  patch: string;
-  notes: DiffNote[];
-  onAdd: (note: Omit<DiffNote, 'id'>) => void;
-  onRemove: (id: string) => void;
-}) {
-  const t = useT();
-  const rows = useMemo(() => parseUnified(patch), [patch]);
-  const [draft, setDraft] = useState<{ file: string; line: number; side: 'old' | 'new'; text: string } | null>(null);
-
-  return (
-    <div className="min-w-full font-mono text-[11px] leading-[1.65]">
-      {rows.map((row, index) => {
-        const line = row.newNo ?? row.oldNo;
-        const side: 'old' | 'new' = row.newNo ? 'new' : 'old';
-        const file = row.file ?? 'unknown';
-        const rowNotes = line
-          ? notes.filter((note) => note.file === file && note.line === line && note.side === side)
-          : [];
-        const editing = draft !== null && draft.file === file && draft.line === line && draft.side === side;
-        return (
-          <div key={index} className="group">
-            <div
-              className={cn(
-                'flex min-w-max',
-                row.kind === 'add' && 'bg-success/[0.08]',
-                row.kind === 'del' && 'bg-danger/[0.08]',
-                row.kind === 'hunk' && 'bg-raised/70 text-info/80',
-                row.kind === 'meta' && 'text-faint',
-              )}
-            >
-              <span className="w-9 shrink-0 select-none border-r border-line/40 pr-1 text-right text-[9.5px] text-faint/60">
-                {row.oldNo ?? ''}
-              </span>
-              <span className="w-9 shrink-0 select-none border-r border-line/40 pr-1 text-right text-[9.5px] text-faint/60">
-                {row.newNo ?? ''}
-              </span>
-              <span
-                className={cn(
-                  'w-4 shrink-0 select-none pl-1',
-                  row.kind === 'add' ? 'text-success' : row.kind === 'del' ? 'text-danger' : 'text-transparent',
-                )}
-              >
-                {row.kind === 'add' ? '+' : row.kind === 'del' ? '−' : ''}
-              </span>
-              {line && row.kind !== 'hunk' && row.kind !== 'meta' ? (
-                <button
-                  type="button"
-                  title={t('task.addNote')}
-                  className="w-4 shrink-0 select-none text-center text-[10px] text-faint opacity-0 hover:text-brand group-hover:opacity-100"
-                  onClick={() => setDraft({ file, line, side, text: '' })}
-                >
-                  +
-                </button>
-              ) : (
-                <span className="w-4 shrink-0" />
-              )}
-              <span className={cn('whitespace-pre pr-4', row.kind === 'add' && 'text-success/90', row.kind === 'del' && 'text-danger/90')}>
-                {row.text || ' '}
-              </span>
-              {rowNotes.length ? <span className="pr-3 text-[9.5px] text-waiting">● {rowNotes.length}</span> : null}
-            </div>
-
-            {rowNotes.map((note) => (
-              <div key={note.id} className="flex items-start gap-2 border-l-2 border-waiting/60 bg-waiting/10 py-1 pl-[4.5rem] pr-3 text-[10.5px] text-muted">
-                <span className="text-waiting">{t('task.diffNotes')}</span>
-                <span className="min-w-0 flex-1 whitespace-pre-wrap">{note.text}</span>
-                <button type="button" className="text-faint hover:text-danger" onClick={() => onRemove(note.id)} aria-label="remove">
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
-
-            {editing && draft ? (
-              <div className="flex items-center gap-1.5 bg-raised/50 py-1 pl-[4.5rem] pr-3">
-                <input
-                  autoFocus
-                  value={draft.text}
-                  onChange={(event) => setDraft({ ...draft, text: event.target.value })}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && draft.text.trim()) {
-                      onAdd({ file, line, side, text: draft.text.trim() });
-                      setDraft(null);
-                    }
-                    if (event.key === 'Escape') setDraft(null);
-                  }}
-                  placeholder={t('task.notePlaceholder')}
-                  className="h-6 min-w-0 flex-1 rounded border border-line bg-canvas px-1.5 font-sans text-[10.5px] text-ink outline-none"
-                />
-                <Button
-                  size="xs"
-                  variant="primary"
-                  disabled={!draft.text.trim()}
-                  onClick={() => {
-                    onAdd({ file, line, side, text: draft.text.trim() });
-                    setDraft(null);
-                  }}
-                >
-                  {t('task.saveNote')}
-                </Button>
-                <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
-                  {t('common.cancel')}
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -263,9 +90,6 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
   const push = usePushTaskBranch();
   const amend = useAmendCommit();
   const createPr = useCreatePr();
-  const createCheckpoint = useCreateCheckpoint();
-  const restoreCheckpoint = useRestoreCheckpoint();
-  const rewindTask = useRewindTask();
   const buildRun = [...detail.runs].reverse().find((run) => run.kind === 'build' && run.branch);
   const [notes, setNotes] = useState<DiffNote[]>([]);
   const [commitOpen, setCommitOpen] = useState(false);
@@ -274,9 +98,6 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
   const [prTitle, setPrTitle] = useState('');
   const [prBody, setPrBody] = useState('');
   const [prUrl, setPrUrl] = useState<string | null>(null);
-  const [checkpointOpen, setCheckpointOpen] = useState(false);
-  const [checkpointMessage, setCheckpointMessage] = useState('');
-  const checkpoints = useCheckpoints(task.id, checkpointOpen);
   const notesKey = changeArtifact ? `yfy.diff-notes.${task.id}.${changeArtifact.id}` : '';
   const notesLoaded = useRef('');
 
@@ -359,6 +180,10 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
             <TabsTrigger value="files">
               <FolderTree className="mr-1 inline h-3 w-3" />
               {t('task.files')}
+            </TabsTrigger>
+            <TabsTrigger value="checkpoints">
+              <History className="mr-1 inline h-3 w-3" />
+              {t('task.checkpoints')}
             </TabsTrigger>
             {verifications.length ? (
               <TabsTrigger value="review">
@@ -491,7 +316,7 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
                 PR
               </button>
             ) : null}
-            <Button size="xs" variant="ghost" onClick={() => setCheckpointOpen(true)}>
+            <Button size="xs" variant="ghost" onClick={() => setTab('checkpoints')}>
               {t('task.checkpoints')}
             </Button>
           </div>
@@ -622,6 +447,10 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
         <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner /></div>}>
           <FileExplorer taskId={task.id} />
         </Suspense>
+      ) : tab === 'checkpoints' ? (
+        <Suspense fallback={<div className="flex h-full items-center justify-center"><Spinner /></div>}>
+          <CheckpointPanel task={task} onSendFeedback={onSendFeedback} />
+        </Suspense>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 scroll-thin">
           {reviewArtifact ? (
@@ -643,94 +472,6 @@ export function DocPanel({ task, detail, onSendFeedback , onClose }: { task: Tas
           )}
         </div>
       )}
-
-      <Dialog open={checkpointOpen} onOpenChange={setCheckpointOpen}>
-        <DialogContent
-          title={t('task.checkpoints')}
-          description={t('task.checkpointHint')}
-          width="w-[560px]"
-          footer={
-            <Button variant="ghost" size="sm" onClick={() => setCheckpointOpen(false)}>
-              {t('common.close')}
-            </Button>
-          }
-        >
-          <div className="space-y-3">
-            <div className="flex items-center gap-1.5">
-              <Input
-                value={checkpointMessage}
-                onChange={(event) => setCheckpointMessage(event.target.value)}
-                placeholder={t('task.checkpointPlaceholder')}
-              />
-              <Button
-                variant="secondary"
-                size="sm"
-                className="shrink-0 whitespace-nowrap"
-                disabled={createCheckpoint.isPending}
-                onClick={() =>
-                  createCheckpoint.mutate(
-                    { id: task.id, message: checkpointMessage.trim() || 'checkpoint' },
-                    {
-                      onSuccess: () => {
-                        setCheckpointMessage('');
-                        toast.success(t('task.checkpointCreated'));
-                      },
-                      onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
-                    },
-                  )
-                }
-              >
-                {t('task.createCheckpoint')}
-              </Button>
-            </div>
-            <div className="max-h-[280px] space-y-1 overflow-y-auto scroll-thin">
-              {checkpoints.data?.checkpoints.length ? (
-                checkpoints.data.checkpoints.map((checkpoint) => (
-                  <div key={checkpoint.id} className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5 text-[11px]">
-                    <span className="min-w-0 flex-1 truncate text-ink">{checkpoint.message}</span>
-                    <span className="font-mono text-[10px] text-faint">{checkpoint.sha.slice(0, 7)}</span>
-                    <span className="text-[10px] text-faint">{formatRelative(checkpoint.createdAt, language)}</span>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      disabled={restoreCheckpoint.isPending}
-                      onClick={() =>
-                        restoreCheckpoint.mutate(
-                          { id: task.id, checkpointId: checkpoint.id },
-                          {
-                            onSuccess: () => toast.success(t('task.checkpointRestored')),
-                            onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
-                          },
-                        )
-                      }
-                    >
-                      {t('task.restoreCheckpoint')}
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      disabled={rewindTask.isPending}
-                      onClick={() =>
-                        rewindTask.mutate(
-                          { id: task.id, checkpointId: checkpoint.id },
-                          {
-                            onSuccess: () => toast.success(t('task.rewound')),
-                            onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
-                          },
-                        )
-                      }
-                    >
-                      {t('task.rewind')}
-                    </Button>
-                  </div>
-                ))
-              ) : (
-                <div className="py-3 text-center text-[11px] text-faint">{t('task.noCheckpoints')}</div>
-              )}
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={commitOpen} onOpenChange={setCommitOpen}>
         <DialogContent

@@ -57,4 +57,19 @@ describe('task checkpoints', () => {
     expect(create.status).toBe(409);
     expect((await create.json()) as { error: string }).toHaveProperty('error');
   });
+
+  test('reports a conflict for checkpoint diff and per-file restore without a worktree', async () => {
+    const diff = await call('GET', `/api/tasks/${taskId}/checkpoints/1/diff`);
+    expect(diff.status).toBe(409);
+    expect((await diff.json()) as { error: string }).toHaveProperty('error');
+
+    const missingFile = await call('POST', `/api/tasks/${taskId}/checkpoints/1/restore-file`, {});
+    expect(missingFile.status).toBe(400);
+    expect((await missingFile.json()) as { error: string }).toHaveProperty('error');
+
+    const restore = await call('POST', `/api/tasks/${taskId}/checkpoints/1/restore-file`, { file: 'src/index.ts' });
+    expect(restore.status).toBe(409);
+    const payload = (await restore.json()) as { error: string };
+    expect(payload.error.length).toBeGreaterThan(0);
+  });
 });

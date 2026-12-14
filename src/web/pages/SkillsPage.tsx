@@ -1,6 +1,18 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, History, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useBootstrap, useCreateSkill, useDeleteSkill, useRollbackSkill, useSkillVersions, useSkills, useUpdateSkill, type SkillItem } from '../lib/hooks';
+import { BookOpen, History, Import, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  useBootstrap,
+  useCreateSkill,
+  useDeleteSkill,
+  useImportSkills,
+  useRollbackSkill,
+  useScanSkillDir,
+  useSkillVersions,
+  useSkills,
+  useUpdateSkill,
+  type SkillItem,
+} from '../lib/hooks';
+import { MarkdownImportDialog } from '../components/dialogs/MarkdownImportDialog';
 import { useT } from '../i18n';
 import { Badge, Button, Dialog, DialogContent, EmptyState, Field, Input, Textarea } from '../components/ui';
 import { toast } from 'sonner';
@@ -13,6 +25,9 @@ export function SkillsPage() {
   const update = useUpdateSkill();
   const remove = useDeleteSkill();
   const rollback = useRollbackSkill();
+  const scanDir = useScanSkillDir();
+  const importSkills = useImportSkills();
+  const [importOpen, setImportOpen] = useState(false);
 
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<SkillItem | null>(null);
@@ -66,10 +81,13 @@ export function SkillsPage() {
           <div className="mb-3 flex items-center gap-2">
             <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t('skills.search')} className="h-7 max-w-[280px] text-[11.5px]" />
             <span className="text-[11px] text-faint">{t('skills.count', { count: list.length })}</span>
+            <Button variant="secondary" size="sm" className="ml-auto" onClick={() => setImportOpen(true)}>
+              <Import className="h-3.5 w-3.5" />
+              {t('skills.import')}
+            </Button>
             <Button
               variant="primary"
               size="sm"
-              className="ml-auto"
               onClick={() => {
                 setEditing(null);
                 setOpen(true);
@@ -214,6 +232,23 @@ export function SkillsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <MarkdownImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        namespace="skills"
+        placeholder="C:\\path\\to\\skills"
+        scan={async ({ dir, machineId }) => {
+          const preview = await scanDir.mutateAsync({ dir, machineId });
+          return {
+            dir: preview.dir,
+            truncated: preview.truncated,
+            items: preview.items.map((item) => ({ file: item.file, label: item.name, exists: item.exists })),
+          };
+        }}
+        commit={({ dir, machineId, overwrite }) => importSkills.mutateAsync({ dir, machineId, overwrite })}
+        onDone={() => undefined}
+      />
     </div>
   );
 }

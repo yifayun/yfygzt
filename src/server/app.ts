@@ -8,7 +8,7 @@ import cookie from '@fastify/cookie';
 import { z } from 'zod';
 import type { Agent, ChangesMeta, Machine, Project, Route, Schedule, Task } from '../shared/types';
 import { isRepo, listBranches, listFilesAt, diffPatch, showFile } from '../host/git';
-import { HostError } from '../host/types';
+import { HostError, type Host } from '../host/types';
 import type { Db } from '../db';
 import type { Repo } from '../db/repo';
 import type { EventBus } from './events';
@@ -27,7 +27,8 @@ import { presetById } from '../shared/runtimes';
 import { YUNAPI, findYunapiProvider } from '../shared/yunapi';
 import { seedDemo } from './seed';
 import { readSshSuggestions } from './ssh-suggestions';
-import { browseDirectories } from './browse';
+import { browseDirectories, scanMarkdownFiles } from './browse';
+import { parseKnowledgeDocument, parseSkillDocument } from '../shared/markdown-import';
 import { loadMdmPolicy, recordTelemetry, telemetryStats } from './enterprise';
 import { syncGithubIssues } from './github-issues';
 import { syncConnectors } from './connectors';
@@ -526,6 +527,27 @@ export function createApp(ctx: AppContext): FastifyInstance {
     }
   });
 
+  app.get('/api/tasks/:id/checkpoints/:checkpointId/diff', async (request, reply) => {
+    const { id, checkpointId } = request.params as { id: string; checkpointId: string };
+    const query = request.query as { file?: string; repo?: string };
+    try {
+      return await orchestrator.checkpointDiff(id, checkpointId, query.file, query.repo);
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.post('/api/tasks/:id/checkpoints/:checkpointId/restore-file', async (request, reply) => {
+    const { id, checkpointId } = request.params as { id: string; checkpointId: string };
+    const body = (request.body ?? {}) as { file?: string };
+    if (!body.file) return reply.code(400).send({ error: '缺少文件路径' });
+    try {
+      return { ok: true, ...(await orchestrator.restoreCheckpointFile(id, checkpointId, body.file)) };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
   app.post('/api/tasks/:id/commit-message', async (request, reply) => {
     const { id } = request.params as { id: string };
     const body = (request.body ?? {}) as { message?: string };
@@ -898,6 +920,153 @@ export function createApp(ctx: AppContext): FastifyInstance {
     return repo.saveAgentMemory(id, body.content ?? '');
   });
 
+  // ---- Markdown import: bulk SKILL.md playbooks and knowledge notes ----
+
+  const resolveImportHost = async (machineId?: string | null) => {
+    if (machineId) return hosts.get(machineId);
+    const local = repo.listMachines().find((item) => item.kind === 'local');
+    if (!local) throw new HostError('没有可用的本机机器');
+    return hosts.get(local.id);
+  };
+
+  const readDocuments = async (dir: string, machineId?: string | null): Promise<{ host: Host; dir: string; truncated: boolean; docs: { file: string; text: string }[] }> => {
+    const host = await resolveImportHost(machineId);
+    const scan = await scanMarkdownFiles(host, dir);
+    const docs: { file: string; text: string }[] = [];
+    for (const file of scan.files) {
+      try {
+        docs.push({ file, text: (await host.readFile(file)).toString('utf8') });
+      } catch {
+        // Skip unreadable files instead of failing the whole batch.
+      }
+    }
+    return { host, dir: scan.dir, truncated: scan.truncated, docs };
+  };
+
+  app.post('/api/skills/scan', async (request, reply) => {
+    const body = (request.body ?? {}) as { dir?: string; machineId?: string };
+    if (!body.dir?.trim()) return reply.code(400).send({ error: '请填写目录' });
+    try {
+      const { dir, truncated, docs } = await readDocuments(body.dir, body.machineId);
+      const existing = new Set(repo.listSkills().map((skill) => skill.name));
+      return {
+        dir,
+        truncated,
+        items: docs.map(({ file, text }) => {
+          const parsed = parseSkillDocument(file, text);
+          return { file, name: parsed.name, description: parsed.description, content: parsed.content, exists: existing.has(parsed.name) };
+        }),
+      };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.post('/api/skills/import', async (request, reply) => {
+    const body = (request.body ?? {}) as { dir?: string; machineId?: string; scope?: 'team' | 'project' | 'agent'; projectId?: string; agentId?: string; overwrite?: boolean };
+    if (!body.dir?.trim()) return reply.code(400).send({ error: '请填写目录' });
+    try {
+      const { dir, truncated, docs } = await readDocuments(body.dir, body.machineId);
+      const scope = body.scope ?? 'team';
+      const byName = new Map(repo.listSkills().map((skill) => [skill.name, skill]));
+      let imported = 0;
+      let updated = 0;
+      let skipped = 0;
+      const items: { file: string; name: string; action: 'created' | 'updated' | 'skipped' }[] = [];
+      for (const { file, text } of docs) {
+        const parsed = parseSkillDocument(file, text);
+        const match = byName.get(parsed.name);
+        if (match) {
+          if (!body.overwrite) {
+            skipped += 1;
+            items.push({ file, name: parsed.name, action: 'skipped' });
+            continue;
+          }
+          repo.updateSkill(match.id, { name: parsed.name, description: parsed.description, content: parsed.content });
+          updated += 1;
+          items.push({ file, name: parsed.name, action: 'updated' });
+          continue;
+        }
+        const created = repo.createSkill({
+          name: parsed.name,
+          description: parsed.description,
+          content: parsed.content,
+          scope,
+          projectId: scope === 'project' ? (body.projectId ?? null) : null,
+          agentId: scope === 'agent' ? (body.agentId ?? null) : null,
+          source: file,
+        });
+        byName.set(created.name, created);
+        imported += 1;
+        items.push({ file, name: created.name, action: 'created' });
+      }
+      return { dir, truncated, imported, updated, skipped, items };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.post('/api/knowledge/scan', async (request, reply) => {
+    const body = (request.body ?? {}) as { dir?: string; machineId?: string };
+    if (!body.dir?.trim()) return reply.code(400).send({ error: '请填写目录' });
+    try {
+      const { dir, truncated, docs } = await readDocuments(body.dir, body.machineId);
+      const existing = new Set(repo.listKnowledge().map((entry) => entry.title));
+      return {
+        dir,
+        truncated,
+        items: docs.map(({ file, text }) => {
+          const parsed = parseKnowledgeDocument(file, text);
+          return { file, title: parsed.title, tags: parsed.tags, content: parsed.content, exists: existing.has(parsed.title) };
+        }),
+      };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
+  app.post('/api/knowledge/import', async (request, reply) => {
+    const body = (request.body ?? {}) as { dir?: string; machineId?: string; scope?: 'team' | 'project'; projectId?: string; overwrite?: boolean };
+    if (!body.dir?.trim()) return reply.code(400).send({ error: '请填写目录' });
+    try {
+      const { dir, truncated, docs } = await readDocuments(body.dir, body.machineId);
+      const scope = body.scope ?? 'team';
+      const byTitle = new Map(repo.listKnowledge().map((entry) => [entry.title, entry]));
+      let imported = 0;
+      let updated = 0;
+      let skipped = 0;
+      const items: { file: string; title: string; action: 'created' | 'updated' | 'skipped' }[] = [];
+      for (const { file, text } of docs) {
+        const parsed = parseKnowledgeDocument(file, text);
+        const match = byTitle.get(parsed.title);
+        if (match) {
+          if (!body.overwrite) {
+            skipped += 1;
+            items.push({ file, title: parsed.title, action: 'skipped' });
+            continue;
+          }
+          repo.updateKnowledge(match.id, { title: parsed.title, content: parsed.content, tags: parsed.tags });
+          updated += 1;
+          items.push({ file, title: parsed.title, action: 'updated' });
+          continue;
+        }
+        const created = repo.createKnowledge({
+          title: parsed.title,
+          content: parsed.content,
+          scope,
+          projectId: scope === 'project' ? (body.projectId ?? null) : null,
+          tags: parsed.tags,
+        });
+        byTitle.set(created.title, created);
+        imported += 1;
+        items.push({ file, title: created.title, action: 'created' });
+      }
+      return { dir, truncated, imported, updated, skipped, items };
+    } catch (error) {
+      return reply.code(409).send({ error: error instanceof Error ? error.message : String(error), detail: error instanceof HostError ? error.detail : undefined });
+    }
+  });
+
   app.get('/api/knowledge', async (request) => {
     const query = request.query as { scope?: string; projectId?: string };
     return { entries: repo.listKnowledge({ scope: query.scope, projectId: query.projectId }) };
@@ -931,6 +1100,23 @@ export function createApp(ctx: AppContext): FastifyInstance {
 
   app.get('/api/plugins', async () => ({ installed: pluginService.list(), catalog: pluginService.catalog() }));
   app.get('/api/plugins/templates', async () => ({ templates: pluginService.templates() }));
+  app.get('/api/plugins/market', async () => ({
+    plugins: pluginService.marketplace(),
+    index: pluginService.index(),
+  }));
+  app.get('/api/plugins/updates', async () => ({ updates: pluginService.updates() }));
+
+  app.post('/api/plugins/update', async (request, reply) => {
+    if (!loadMdmPolicy(ctx.dataDir).policy.plugins) return reply.code(403).send({ error: '企业策略已禁用插件安装' });
+    const body = (request.body ?? {}) as { id?: string; all?: boolean };
+    try {
+      if (body.all) return pluginService.updateAll();
+      if (!body.id) return reply.code(400).send({ error: '缺少插件 ID' });
+      return pluginService.updateInstalled(body.id);
+    } catch (error) {
+      return reply.code(400).send({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
 
   app.get('/api/plugins/registry', async (request, reply) => {
     const url = (request.query as { url?: string }).url;

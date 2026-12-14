@@ -20,6 +20,9 @@ import {
   isRepo,
   mergeBranch,
   removeWorktree,
+  restorePathFromCommit,
+  snapshotMeta,
+  snapshotPatch,
 } from '../host/git';
 import { llmReview, mockReview, renderReview } from './review';
 import { resolveProvider } from './providers';
@@ -27,7 +30,7 @@ import { buildMcpToolbox } from './mcp-client';
 import { effectivePreset } from './runtime-config';
 import { ensureLocalClone, localClonePath, pushBranch, sshCommand } from './local-clone';
 import { parse as parseYaml } from 'yaml';
-import { HostError } from '../host/types';
+import { HostError, type Host } from '../host/types';
 
 type JobMode = 'plan' | 'build' | 'merge';
 
@@ -409,6 +412,90 @@ export class Orchestrator {
     const headSha = await currentSha(host, worktree, 'HEAD');
     this.deps.repo.updateRun(run.id, { headSha });
     return { headSha };
+  }
+
+  /**
+   * Resolves a checkpoint id (or sha) to the repo directories it covers, so the
+   * diff/restore helpers know which worktree each path belongs to.
+   */
+  private async checkpointTargets(taskId: string, id: string): Promise<{ host: Host; items: { name: string | null; repoId: string | null; dir: string; sha: string }[] }> {
+    const { host, worktree, repos } = await this.worktreeContext(taskId);
+    if (repos?.length) {
+      const items: { name: string | null; repoId: string | null; dir: string; sha: string }[] = [];
+      for (const item of repos) {
+        const resolved = await host.exec(['git', '-C', item.worktree, 'rev-parse', `refs/yfy/checkpoints/${taskId}/${item.repoId}/${id}`], { timeoutMs: 30_000 });
+        if (resolved.code !== 0) throw new HostError('检查点不存在', item.name);
+        items.push({ name: item.name, repoId: item.repoId, dir: item.worktree, sha: resolved.stdout.trim() });
+      }
+      return { host, items };
+    }
+    const checkpoints = await this.listCheckpoints(taskId);
+    const checkpoint = checkpoints.find((item) => item.id === id || item.sha === id);
+    if (!checkpoint) throw new HostError('检查点不存在');
+    return { host, items: [{ name: null, repoId: null, dir: worktree, sha: checkpoint.sha }] };
+  }
+
+  /** Splits `repoName/path` into its repo directory and the repo-relative path. */
+  private splitCheckpointPath(items: { name: string | null; repoId: string | null; dir: string; sha: string }[], rel: string) {
+    if (items.length === 1 && !items[0].name) return { item: items[0], path: this.safeRelativePath(rel) };
+    const [head, ...rest] = rel.split('/');
+    const item = items.find((entry) => entry.name === head || entry.repoId === head);
+    if (!item) throw new HostError('请选择仓库内的文件', rel);
+    return { item, path: this.safeRelativePath(rest.join('/')) };
+  }
+
+  async checkpointDiff(taskId: string, id: string, file?: string, repo?: string): Promise<{ patch: string; truncated: boolean; meta: ChangesMeta; file: string | null }> {
+    const { host, items } = await this.checkpointTargets(taskId, id);
+    if (items.length > 1) {
+      const target = repo ? items.find((item) => item.name === repo || item.repoId === repo) : undefined;
+      if (!target) {
+        const metas = await Promise.all(items.map(async (item) => ({ item, meta: await snapshotMeta(host, item.dir, item.sha) })));
+        const all = metas.flatMap(({ item, meta }) => meta.files.map((entry) => ({ ...entry, path: `${item.name}/${entry.path}` })));
+        all.sort((a, b) => a.path.localeCompare(b.path));
+        const meta: ChangesMeta = {
+          baseSha: metas[0]?.meta.baseSha ?? '',
+          headSha: 'WORKTREE',
+          files: all.slice(0, 2000),
+          additions: metas.reduce((sum, entry) => sum + entry.meta.additions, 0),
+          deletions: metas.reduce((sum, entry) => sum + entry.meta.deletions, 0),
+          truncated: all.length > 2000 || metas.some((entry) => entry.meta.truncated),
+          repos: metas.map(({ item, meta }) => ({
+            name: item.name ?? '',
+            repoId: item.repoId ?? '',
+            baseSha: meta.baseSha,
+            headSha: 'WORKTREE',
+            files: meta.files,
+            additions: meta.additions,
+            deletions: meta.deletions,
+          })),
+        };
+        return { patch: '', truncated: meta.truncated, meta, file: null };
+      }
+      const prefix = `${target.name}/`;
+      const relative = file ? this.safeRelativePath(file.startsWith(prefix) ? file.slice(prefix.length) : file) : undefined;
+      const patch = await snapshotPatch(host, target.dir, target.sha, relative);
+      const truncated = patch.length > 400_000;
+      const meta = await snapshotMeta(host, target.dir, target.sha);
+      return {
+        patch: truncated ? patch.slice(0, 400_000) : patch,
+        truncated,
+        meta: { ...meta, files: meta.files.map((entry) => ({ ...entry, path: `${target.name}/${entry.path}` })) },
+        file: relative ?? null,
+      };
+    }
+    const item = items[0];
+    const relative = file ? this.safeRelativePath(file) : undefined;
+    const [patch, meta] = await Promise.all([snapshotPatch(host, item.dir, item.sha, relative), snapshotMeta(host, item.dir, item.sha)]);
+    const truncated = patch.length > 400_000;
+    return { patch: truncated ? patch.slice(0, 400_000) : patch, truncated, meta, file: relative ?? null };
+  }
+
+  /** Rolls one file back to how it looked at the checkpoint (or deletes it if new). */
+  async restoreCheckpointFile(taskId: string, id: string, file: string): Promise<{ path: string; action: 'restored' | 'removed' }> {
+    const { host, items } = await this.checkpointTargets(taskId, id);
+    const { item, path } = this.splitCheckpointPath(items, file);
+    const action = await restorePathFromCommit(host, item.dir, item.sha, path);
+    return { path: item.name ? `${item.name}/${path}` : path, action };
   }
 
   /** Rewrite the build commit message (the agent commit is local to the worktree). */

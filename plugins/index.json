@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-14",
+  "plugins": [
+    {
+      "id": "frontend-pack",
+      "category": "frontend",
+      "tags": ["landing", "responsive", "a11y"],
+      "featured": true,
+      "changelog": [{ "version": "1.0.0", "notes": "首个版本：落地页与响应式修复模板" }]
+    },
+    {
+      "id": "backend-pack",
+      "category": "backend",
+      "tags": ["api", "database", "migration"],
+      "featured": true,
+      "changelog": [{ "version": "1.0.0", "notes": "首个版本：接口排错与数据库迁移模板" }]
+    },
+    {
+      "id": "quality-pack",
+      "category": "quality",
+      "tags": ["tests", "flaky", "performance"],
+      "featured": true,
+      "changelog": [{ "version": "1.0.0", "notes": "首个版本：补测试与 flaky 定位模板" }]
+    },
+    {
+      "id": "git-pack",
+      "category": "git",
+      "tags": ["rebase", "conflict", "pull-request"],
+      "featured": false,
+      "changelog": [{ "version": "1.0.0", "notes": "首个版本：冲突解决与 PR 准备模板" }]
+    }
+  ]
+}

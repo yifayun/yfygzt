@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
-import { LibraryBig, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useBootstrap, useCreateKnowledge, useDeleteKnowledge, useKnowledge, useUpdateKnowledge, type KnowledgeItem } from '../lib/hooks';
+import { Import, LibraryBig, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  useBootstrap,
+  useCreateKnowledge,
+  useDeleteKnowledge,
+  useImportKnowledge,
+  useKnowledge,
+  useScanKnowledgeDir,
+  useUpdateKnowledge,
+  type KnowledgeItem,
+} from '../lib/hooks';
+import { MarkdownImportDialog } from '../components/dialogs/MarkdownImportDialog';
 import { useT } from '../i18n';
 import { Badge, Button, Dialog, DialogContent, EmptyState, Field, Input, Textarea } from '../components/ui';
 import { toast } from 'sonner';
@@ -12,6 +22,9 @@ export function KnowledgePage() {
   const create = useCreateKnowledge();
   const update = useUpdateKnowledge();
   const remove = useDeleteKnowledge();
+  const scanDir = useScanKnowledgeDir();
+  const importEntries = useImportKnowledge();
+  const [importOpen, setImportOpen] = useState(false);
 
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<KnowledgeItem | null>(null);
@@ -80,10 +93,13 @@ export function KnowledgePage() {
               className="h-7 max-w-[280px] text-[11.5px]"
             />
             <span className="text-[11px] text-faint">{t('knowledge.count', { count: list.length })}</span>
+            <Button variant="secondary" size="sm" className="ml-auto" onClick={() => setImportOpen(true)}>
+              <Import className="h-3.5 w-3.5" />
+              {t('knowledge.import')}
+            </Button>
             <Button
               variant="primary"
               size="sm"
-              className="ml-auto"
               onClick={() => {
                 setEditing(null);
                 setOpen(true);
@@ -201,6 +217,23 @@ export function KnowledgePage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <MarkdownImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        namespace="knowledge"
+        placeholder="C:\\path\\to\\notes"
+        scan={async ({ dir, machineId }) => {
+          const preview = await scanDir.mutateAsync({ dir, machineId });
+          return {
+            dir: preview.dir,
+            truncated: preview.truncated,
+            items: preview.items.map((item) => ({ file: item.file, label: item.title, exists: item.exists })),
+          };
+        }}
+        commit={({ dir, machineId, overwrite }) => importEntries.mutateAsync({ dir, machineId, overwrite })}
+        onDone={() => undefined}
+      />
     </div>
   );
 }

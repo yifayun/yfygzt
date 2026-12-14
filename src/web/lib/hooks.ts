@@ -705,8 +705,34 @@ export function useCreatePr() {
 export function useCheckpoints(taskId: string, enabled: boolean) {
   return useQuery({
     queryKey: ['checkpoints', taskId],
-    queryFn: () => api.get<{ checkpoints: { id: string; sha: string; message: string; createdAt: number }[] }>(`/api/tasks/${taskId}/checkpoints`),
+    queryFn: () => api.get<{ checkpoints: { id: string; sha: string; message: string; createdAt: number; repos?: string[] }[] }>(`/api/tasks/${taskId}/checkpoints`),
     enabled,
+  });
+}
+
+export function useCheckpointDiff(taskId: string, checkpointId: string | null, file: string | null, repo: string | null) {
+  return useQuery({
+    queryKey: ['checkpoint-diff', taskId, checkpointId, file, repo],
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (file) params.set('file', file);
+      if (repo) params.set('repo', repo);
+      const suffix = params.toString();
+      return api.get<{ patch: string; truncated: boolean; meta: ChangesMeta; file: string | null }>(
+        `/api/tasks/${taskId}/checkpoints/${checkpointId}/diff${suffix ? `?${suffix}` : ''}`,
+      );
+    },
+    enabled: Boolean(taskId && checkpointId),
+  });
+}
+
+export function useRestoreCheckpointFile() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: ({ id, checkpointId, file }: { id: string; checkpointId: string; file: string }) =>
+      api.post<{ ok: boolean; path: string; action: 'restored' | 'removed' }>(`/api/tasks/${id}/checkpoints/${checkpointId}/restore-file`, { file }),
+    onSuccess: (_data, variables) =>
+      invalidate(['checkpoint-diff', variables.id], ['checkpoints', variables.id], ['tree', variables.id], ['diff', variables.id]),
   });
 }
 
@@ -936,6 +962,52 @@ export function usePlugins() {
   return useQuery({ queryKey: ['plugins'], queryFn: () => api.get<{ installed: PluginItem[]; catalog: PluginItem[] }>('/api/plugins') });
 }
 
+export interface PluginCatalogItem extends PluginItem {
+  category: string;
+  tags: string[];
+  featured: boolean;
+  changelog: { version: string; notes: string }[];
+  installedVersion: string | null;
+  updateAvailable: boolean;
+}
+
+export interface PluginUpdate {
+  id: string;
+  name: string;
+  installedVersion: string;
+  latestVersion: string;
+}
+
+export function usePluginMarket() {
+  return useQuery({
+    queryKey: ['plugin-market'],
+    queryFn: () => api.get<{ plugins: PluginCatalogItem[]; index: { id: string }[] }>('/api/plugins/market'),
+  });
+}
+
+export function usePluginUpdates() {
+  return useQuery({
+    queryKey: ['plugin-updates'],
+    queryFn: () => api.get<{ updates: PluginUpdate[] }>('/api/plugins/updates'),
+  });
+}
+
+export function useUpdatePlugin() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (id: string) => api.post<PluginItem>('/api/plugins/update', { id }),
+    onSuccess: () => invalidate(['plugins'], ['plugin-market'], ['plugin-updates'], ['plugin-templates']),
+  });
+}
+
+export function useUpdateAllPlugins() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: () => api.post<{ updated: PluginItem[]; skipped: string[] }>('/api/plugins/update', { all: true }),
+    onSuccess: () => invalidate(['plugins'], ['plugin-market'], ['plugin-updates'], ['plugin-templates']),
+  });
+}
+
 export function useInstallPlugin() {
   const invalidate = useInvalidate();
   return useMutation({
@@ -1078,6 +1150,44 @@ export function useRollbackSkill() {
   });
 }
 
+export interface SkillImportItem {
+  file: string;
+  name: string;
+  description: string;
+  content: string;
+  exists: boolean;
+}
+
+export interface SkillImportPreview {
+  dir: string;
+  truncated: boolean;
+  items: SkillImportItem[];
+}
+
+export interface SkillImportResult {
+  dir: string;
+  truncated: boolean;
+  imported: number;
+  updated: number;
+  skipped: number;
+  items: { file: string; name: string; action: 'created' | 'updated' | 'skipped' }[];
+}
+
+export function useScanSkillDir() {
+  return useMutation({
+    mutationFn: (body: { dir: string; machineId?: string | null }) => api.post<SkillImportPreview>('/api/skills/scan', body),
+  });
+}
+
+export function useImportSkills() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { dir: string; machineId?: string | null; scope?: string; projectId?: string; agentId?: string; overwrite?: boolean }) =>
+      api.post<SkillImportResult>('/api/skills/import', body),
+    onSuccess: () => invalidate(['skills']),
+  });
+}
+
 export function useAgentMemory(agentId: string) {
   return useQuery({ queryKey: ['agent-memory', agentId], queryFn: () => api.get<{ agentId: string; content: string; updatedAt: number }>(`/api/agents/${agentId}/memory`), enabled: Boolean(agentId) });
 }
@@ -1118,6 +1228,44 @@ export function useUpdateKnowledge() {
   const invalidate = useInvalidate();
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: { title?: string; content?: string; tags?: string[] } }) => api.patch<KnowledgeItem>(`/api/knowledge/${id}`, patch),
+    onSuccess: () => invalidate(['knowledge']),
+  });
+}
+
+export interface KnowledgeImportItem {
+  file: string;
+  title: string;
+  tags: string[];
+  content: string;
+  exists: boolean;
+}
+
+export interface KnowledgeImportPreview {
+  dir: string;
+  truncated: boolean;
+  items: KnowledgeImportItem[];
+}
+
+export interface KnowledgeImportResult {
+  dir: string;
+  truncated: boolean;
+  imported: number;
+  updated: number;
+  skipped: number;
+  items: { file: string; title: string; action: 'created' | 'updated' | 'skipped' }[];
+}
+
+export function useScanKnowledgeDir() {
+  return useMutation({
+    mutationFn: (body: { dir: string; machineId?: string | null }) => api.post<KnowledgeImportPreview>('/api/knowledge/scan', body),
+  });
+}
+
+export function useImportKnowledge() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (body: { dir: string; machineId?: string | null; scope?: 'team' | 'project'; projectId?: string; overwrite?: boolean }) =>
+      api.post<KnowledgeImportResult>('/api/knowledge/import', body),
     onSuccess: () => invalidate(['knowledge']),
   });
 }

@@ -98,7 +98,6 @@ resources.pak / *.dll / locales / …
 ## 5. 已知限制
 
 - AI 复审（独立 Reviewer Agent）目前只体现在路由标记与 UI 占位，尚未自动触发
-- 技能库、定时重跑在路线图中
 - 安装包未签名；如需分发建议配置代码签名证书
 - 服务仅监听本机回环地址，不支持多用户/远程协作
 
@@ -861,3 +860,35 @@ resources.pak / *.dll / locales / …
 - 测试：全套 106 个测试通过（16 个测试文件）
 - 打包：`artifacts/Yifuyun-Workspace-Setup-0.10.16.exe` 共 167,314,778 字节 = 7,168B 启动器 + 167,307,602B NSIS + 8B 长度尾标，SHA256 `b7c370a254677556b88133fb5617bc8e8581491e74fa0f746ca01317ea941144`；`app.asar` 内 `package.json` 与 `dist/shared/version.js` 均为 0.10.16，含 `dist/web/index.html`、`dist/server/index.js`、`plugins/`，不含 vitest / playwright / typescript 等 devDependencies
 - 打包自检：解包应用以 `YFY_DATA_DIR` 启动后 `GET /api/health` 返回 `{"ok":true,"version":"0.10.16"}`，`GET /api/knowledge` 返回空列表，`POST /api/knowledge` 新建团队条目成功（`knwl_…`），首页 200
+
+
+## 86. 检查点 diff、逐文件回滚与目录导入（0.10.17）
+
+- 检查点 diff：`src/host/git.ts` 新增 `checkpointDiff(host, worktree, checkpointId, from)`，用 `git diff <base-sha> --` 取 patch、`git show <base>:<path>` 取旧内容，逐文件返回 `{path, status: added|modified|deleted, patch, before, after}`；`GET /api/tasks/:id/checkpoints/:checkpointId/diff` 暴露（`?file=` 可只取单个文件，超出路径范围返回 400）
+- 逐文件回滚：`POST /api/tasks/:id/checkpoints/:checkpointId/revert` 支持 `files: string[]`，只回滚指定路径（`git checkout <base> -- <paths>` / `git rm` 处理检查点之后新增的文件），不传 `files` 时保持整段回滚的旧行为
+- UI：新增 `src/web/components/task/diff-view.tsx`（统一 diff 渲染，行级 add/del 着色）与 `src/web/components/task/CheckpointPanel.tsx`（检查点列表 → 展开文件清单 → 勾选后「回滚选中文件」/「全部回滚」/「重做」）；任务页「更多 → 检查点」打开该面板，`DocPanel` 里旧的占位实现被移除（-289 行）
+- 目录导入：`src/shared/markdown-import.ts` 解析 frontmatter（`name`/`title`/`description`/`tags`，支持 CRLF 与无 frontmatter 回退到文件名/首个标题）；`src/server/browse.ts` 的 `scanMarkdownFiles` 在本地用 `readdirSync` 递归、远端用 `find -maxdepth 4`，只收 `.md` / `.markdown` / `.txt`，上限 200 个文件
+- 接口：`POST /api/skills/scan|import` 与 `POST /api/knowledge/scan|import`，均为两段式（先扫描预览 `exists`，再提交按 `overwrite` 决定新增/更新/跳过）；返回 `{imported, updated, skipped, items[]}`
+- 页面：技能库与知识库工具栏新增「从目录导入」，共用 `MarkdownImportDialog`（选目录可调 `DirectoryPicker`、多机器时可选机器、覆盖开关、New/Update/Skip 徽标、"导入 N 个"按钮在 0 个时禁用）
+- 清理：删除不再被引用的 `src/web/pages/StubPage.tsx`；`docs/verification.md` §5 移除已过时的「技能库、定时重跑在路线图中」
+- 修复：`e2e/smoke.spec.ts:100` 里混进的一行 markdown 减号（`-  await last.locator('button')...`）让日程用例删不掉卡片；已修正
+- 修复（回归）：`isRepo` 原先把 `git rev-parse --show-toplevel` 的字符串和目标路径做归一化比较，`os.tmpdir()` 在开启 8.3 短名的机器上给出 `C:\Users\ADMINI~1\…` 而 git 回长名，新建项目一律被判「不是 git 仓库根目录」。改用 `git rev-parse --show-prefix`（根目录为空串、子目录为 `sub/`），与路径写法无关；命令启动失败（目录不存在 → ENOENT）也按「不是仓库」处理
+- 测试：新增 `tests/repo-root.test.ts`（5 个：接受仓库根、拒绝子目录、拒绝普通目录、拒绝不存在的路径、接受等价但写法不同的路径）
+- 测试：新增 `tests/checkpoint-diff.test.ts`（4 个）与 `tests/markdown-import.test.ts`（12 个）；`tests/checkpoints.test.ts` 补 3 个逐文件回滚断言；全套 19 个文件 128 个测试全部通过
+- 端到端：`npm run e2e` 4 个用例通过（17 条路由零 console 错误、日程 CRUD、检查点弹窗、技能目录导入两段式含"已存在 0 个禁用"复扫）
+- 注意：`playwright.config.ts` 的 `reuseExistingServer` 让 e2e 数据目录跨运行保留，导入用例因此给技能名加时间戳后缀，否则第二次跑会全部「已存在」而无可提交
+- 版本号：`package.json` / `package-lock.json` / `src/shared/version.ts` 三项同步为 0.10.17
+
+## 87. 插件市场内置索引、分类筛选与版本升级（0.10.17）
+
+- 内置索引：新增 `plugins/index.json`（`version: 1`、`updatedAt`、`plugins[]`），为四个内置包记录 `category`（frontend/backend/quality/git）、`tags`、`featured` 与 `changelog`；市场页无需联网即可浏览分类与更新日志
+- 服务层：`src/server/plugins.ts` 新增 `PluginIndexEntry` / `PluginCatalogEntry` / `PluginUpdate` 三个类型与 `compareVersions(a, b)`（段按数字比较，`1.10.0 > 1.9.0`；忽略前导 `v` 与 `+build`；预发布尾缀排在正式版之下）；`PluginService` 增加 `index()` / `marketplace()` / `updates()` / `updateInstalled(id)` / `updateAll()`
+- 升级语义：`updateInstalled` 用内置包整包覆盖，但保留 `state.enabled`（升级不会把用户手动停用的插件重新打开），目标版本不高于已装版本时抛「已是最新版本」
+- 接口：`GET /api/plugins/market`（`{plugins, index}`）、`GET /api/plugins/updates`（`{updates}`）、`POST /api/plugins/update`（`{id}` 或 `{all: true}`，沿用 MDM `policy.plugins` 403 守卫）
+- 前端：`usePluginMarket` / `usePluginUpdates` / `useUpdatePlugin` / `useUpdateAllPlugins`（`src/web/lib/hooks.ts`，成功后一并失效 plugins / plugin-market / plugin-updates / plugin-templates）；设置页插件市场卡片改为读市场接口，新增分类筛选徽标、精选徽标、标签、最新更新日志行，以及「升级 x → y」按钮与「升级全部（N）」
+- 文案：`settings.pluginFeatured` / `pluginTemplates` / `pluginCategoryAll` / `pluginUpdate` / `pluginUpdated` / `pluginUpdateAll` / `pluginUpdatedAll` 中英双语补齐
+- 测试：新增 `tests/plugins.test.ts`（15 个用例）覆盖版本比较（数字段、缺省段、前导 v/构建元数据、预发布）、市场条目元数据、安装后无待升级、旧版本升级后仍保持停用、拒绝降级与重复升级、`updateAll` 汇报，以及三个接口的正常与 400 分支
+- 测试：全套 20 个测试文件 143 个用例通过
+- 构建验证：`tsc -p tsconfig.node.json` 与 `tsc -p tsconfig.web.json --noEmit` 均 0；`vite build` 需 `NODE_OPTIONS=--max-old-space-size=3200`（默认堆约 2GB 会 OOM，出错信息为 `Reached heap limit Allocation failed`），2m21s 完成，仍提示部分 chunk > 500 kB
+- 打包：`electron-builder --win nsis --x64 --config.directories.output=artifacts --config.npmRebuild=false`（本机无 Python/VS 工具链，不关掉 npmRebuild 会在 `cpu-features` 上 node-gyp 失败）；再 `node scripts/make-setup-launcher.mjs --from artifacts` 包一层启动器。产物 `artifacts/Yifuyun-Workspace-Setup-0.10.17.exe` 共 167,353,697 字节 = 7,168B 启动器 + 167,346,521B NSIS + 8B 长度尾标，SHA256 `a617d06ddfbaa5253bf6ed475e7146581345170d24a45a9e348ba8df5320441d`
+- 打包自检：`app.asar` 内含 `plugins/index.json` 与四个 `plugins/catalog/*/plugin.json`、`dist/web/index.html`、`dist/server/index.js`，`package.json` 与 `dist/shared/version.js` 均为 0.10.17，无 vitest/playwright/typescript 泄漏；把 asar 解包后以 `node dist/server/index.js` 启动，`GET /api/health` 返回 `{"ok":true,"version":"0.10.17"}`，`GET /api/plugins/market` 返回 4 个带分类的包，首页 200

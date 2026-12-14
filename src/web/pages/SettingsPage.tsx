@@ -24,12 +24,16 @@ import {
   useDeleteRemote,
   useInstallManifest,
   useInstallPlugin,
+  usePluginMarket,
   usePluginRegistry,
+  usePluginUpdates,
   useRemotes,
   useNetwork,
   usePlugins,
   useSetPluginEnabled,
   useUninstallPlugin,
+  useUpdateAllPlugins,
+  useUpdatePlugin,
   useUpdateSchedule,
   useUsageSummary,
   useSaveGithubToken,
@@ -116,10 +120,15 @@ export function SettingsPage() {
   const installPlugin = useInstallPlugin();
   const setPluginEnabled = useSetPluginEnabled();
   const uninstallPlugin = useUninstallPlugin();
+  const pluginMarket = usePluginMarket();
+  const pluginUpdates = usePluginUpdates();
+  const updatePlugin = useUpdatePlugin();
+  const updateAllPlugins = useUpdateAllPlugins();
   const pluginRegistry = usePluginRegistry();
   const installManifest = useInstallManifest();
   const [registryUrl, setRegistryUrl] = useState('https://raw.githubusercontent.com/yifayun/yfygzt/main/plugins/registry.json');
   const [pluginQuery, setPluginQuery] = useState('');
+  const [pluginCategory, setPluginCategory] = useState('all');
   const [remotePlugins, setRemotePlugins] = useState<{ id: string; name: string; version: string }[]>([]);
   const [restoreSession, setRestoreSession] = useState(true);
   const [quotaEnabled, setQuotaEnabled] = useState(false);
@@ -628,23 +637,90 @@ export function SettingsPage() {
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-medium text-muted">{t('settings.pluginMarket')}</span>
                 <Input value={pluginQuery} onChange={(event) => setPluginQuery(event.target.value)} placeholder={t('settings.pluginSearch')} className="h-6 flex-1 text-[10.5px]" />
+                {pluginUpdates.data?.updates.length ? (
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    disabled={updateAllPlugins.isPending}
+                    onClick={() =>
+                      updateAllPlugins.mutate(undefined, {
+                        onSuccess: (result) => toast.success(t('settings.pluginUpdatedAll', { count: result.updated.length })),
+                        onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                      })
+                    }
+                  >
+                    {t('settings.pluginUpdateAll', { count: pluginUpdates.data.updates.length })}
+                  </Button>
+                ) : null}
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                {['all', ...Array.from(new Set((pluginMarket.data?.plugins ?? []).map((item) => item.category)))].map((category) => (
+                  <button
+                    key={category}
+                    type="button"
+                    onClick={() => setPluginCategory(category)}
+                    className={cn(
+                      'rounded-full border px-2 py-[1px] text-[9.5px] transition-colors',
+                      pluginCategory === category ? 'border-brand/40 bg-brand/10 text-brand' : 'border-line text-faint hover:text-muted',
+                    )}
+                  >
+                    {category === 'all' ? t('settings.pluginCategoryAll') : category}
+                  </button>
+                ))}
               </div>
               <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
-                {(plugins.data?.catalog ?? [])
-                  .filter((item) => !pluginQuery.trim() || `${item.name} ${item.description ?? ''}`.toLowerCase().includes(pluginQuery.trim().toLowerCase()))
+                {(pluginMarket.data?.plugins ?? plugins.data?.catalog ?? [])
+                  .filter((item) => pluginCategory === 'all' || (item as { category?: string }).category === pluginCategory)
+                  .filter((item) => !pluginQuery.trim() || `${item.name} ${item.description ?? ''} ${((item as { tags?: string[] }).tags ?? []).join(' ')}`.toLowerCase().includes(pluginQuery.trim().toLowerCase()))
                   .map((item) => {
+                    const market = item as {
+                      category?: string;
+                      tags?: string[];
+                      featured?: boolean;
+                      changelog?: { version: string; notes: string }[];
+                      installedVersion?: string | null;
+                      updateAvailable?: boolean;
+                    };
                     const installed = (plugins.data?.installed ?? []).some((entry) => entry.id === item.id);
+                    const latest = market.changelog?.[0];
                     return (
                       <div key={item.id} className="rounded-lg border border-line bg-canvas px-2.5 py-2">
                         <div className="flex items-center gap-1.5">
                           <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-ink">{item.name}</span>
+                          {market.featured ? <Badge tone="brand">{t('settings.pluginFeatured')}</Badge> : null}
                           <span className="text-[9.5px] text-faint">v{item.version}</span>
-                          <span className="rounded bg-raised px-1 py-[1px] text-[9px] text-faint">{item.templates?.length ?? 0} 模板</span>
+                          <span className="rounded bg-raised px-1 py-[1px] text-[9px] text-faint">{item.templates?.length ?? 0} {t('settings.pluginTemplates')}</span>
                         </div>
                         <p className="mt-0.5 line-clamp-2 text-[10px] leading-relaxed text-faint">{item.description ?? ''}</p>
+                        {latest ? (
+                          <p className="mt-0.5 truncate text-[9.5px] text-faint" title={latest.notes}>
+                            v{latest.version} · {latest.notes}
+                          </p>
+                        ) : null}
+                        {market.tags?.length ? (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {market.tags.map((tag) => (
+                              <span key={tag} className="rounded bg-raised px-1 py-[1px] text-[9px] text-faint">{tag}</span>
+                            ))}
+                          </div>
+                        ) : null}
                         <div className="mt-1 flex items-center justify-between">
                           <span className="text-[9px] text-faint">{item.author ?? 'YFY'}</span>
-                          {installed ? (
+                          {market.updateAvailable ? (
+                            <Button
+                              variant="primary"
+                              size="xs"
+                              disabled={updatePlugin.isPending}
+                              onClick={() =>
+                                updatePlugin.mutate(item.id, {
+                                  onSuccess: (plugin) => toast.success(t('settings.pluginUpdated', { name: plugin.name, version: plugin.version })),
+                                  onError: (error) => toast.error(error instanceof Error ? error.message : String(error)),
+                                })
+                              }
+                            >
+                              {t('settings.pluginUpdate', { from: market.installedVersion ?? '?', to: item.version })}
+                            </Button>
+                          ) : installed ? (
                             <span className="text-[9.5px] text-ok">{t('settings.pluginInstalledBadge')}</span>
                           ) : (
                             <Button variant="secondary" size="xs" disabled={installPlugin.isPending} onClick={() => installPlugin.mutate(item.id, { onSuccess: () => toast.success(t('settings.pluginInstalled')), onError: (error) => toast.error(error instanceof Error ? error.message : String(error)) })}>
