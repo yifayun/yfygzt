@@ -1122,6 +1122,26 @@ export const zh = {
     offline: '无法连接到服务',
     retry: '重试',
   },
+  update: {
+    section: '应用更新',
+    hint: '从 GitHub Releases 检查新版本；下载完成后重启即可升级，工作区与数据不受影响。',
+    check: '检查更新',
+    checking: '检查中…',
+    upToDate: '已是最新版本',
+    available: '发现新版本 v{{version}}',
+    availableHint: '当前 v{{current}}，可在后台下载，重启后生效。',
+    download: '下载更新',
+    downloading: '正在下载更新',
+    ready: '新版本 v{{version}} 已下载',
+    readyHint: '重启应用即可完成安装，工作区与数据不会丢失。',
+    restart: '立即重启安装',
+    later: '稍后',
+    skip: '忽略此版本',
+    failed: '检查更新失败：{{message}}',
+    disabled: '当前形态不检查更新（浏览器 / 开发运行）',
+    checkedAt: '上次检查 {{time}}',
+    notes: '更新说明',
+  },
 };
 
 export type Dict = typeof zh;

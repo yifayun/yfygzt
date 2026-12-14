@@ -11,6 +11,7 @@
  *   node scripts/make-setup-launcher.mjs --from artifacts
  */
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,12 +34,15 @@ function parseFromArg(argv) {
   return defaultArtifactsDir;
 }
 
-function findNsisInstaller(dir) {
+function readVersion() {
+  return JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+}
+
+function findNsisInstaller(dir, version) {
   if (!fs.existsSync(dir)) fail(`installer dir missing: ${dir}`);
   // Pick by the version in package.json, not by size: a previously wrapped
   // installer is *larger* than a fresh raw one (stub + payload + 8 bytes), so
   // sorting by size would happily re-wrap the last release instead of this one.
-  const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
   const picked = pickInstaller(dir, version);
   if (!picked) fail(`no NSIS installer found in ${dir}`);
   return picked;
@@ -123,6 +127,45 @@ function ensureArtifactsDir() {
   return defaultArtifactsDir;
 }
 
+/**
+ * `latest.yml` is what `electron-updater` reads from the GitHub release. It must
+ * describe the file users actually download — the launcher-wrapped installer —
+ * because the updater verifies the downloaded bytes against `sha512` and `size`
+ * before running them. electron-builder writes a `latest.yml` for the *raw*
+ * NSIS file that no longer exists after wrapping, so that file is deleted and
+ * regenerated here. Exported for the unit test.
+ */
+export function buildLatestYml({ version, fileName, sha512, size, releaseDate, releaseNotes }) {
+  const lines = [
+    `version: ${version}`,
+    'files:',
+    `  - url: ${fileName}`,
+    `    sha512: ${sha512}`,
+    `    size: ${size}`,
+    `path: ${fileName}`,
+    `sha512: ${sha512}`,
+    `releaseDate: '${releaseDate}'`,
+  ];
+  if (releaseNotes) {
+    // YAML block scalar; the notes are plain text with no leading spaces.
+    lines.push('releaseNotes: |-');
+    for (const line of String(releaseNotes).split('\n')) lines.push(`  ${line}`);
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/** SHA-512 in base64, streamed so a 168 MB installer never lands in memory. */
+export function hashFileSha512(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha512');
+    const input = fs.createReadStream(file);
+    input.on('error', reject);
+    input.on('data', (chunk) => hash.update(chunk));
+    input.on('end', () => resolve(hash.digest('base64')));
+  });
+}
+
 function copyHelper(destDir) {
   if (!fs.existsSync(helperCmd)) return;
   fs.copyFileSync(helperCmd, path.join(destDir, 'install-with-custom-temp.cmd'));
@@ -130,7 +173,8 @@ function copyHelper(destDir) {
 
 async function main() {
   const sourceDir = parseFromArg(process.argv.slice(2));
-  const nsis = findNsisInstaller(sourceDir);
+  const version = readVersion();
+  const nsis = findNsisInstaller(sourceDir, version);
   const csc = findCsc();
   console.log(`[setup-launcher] compiling bootstrap with ${csc}`);
   compileLauncher(csc);
@@ -171,10 +215,22 @@ async function main() {
     }
   }
 
+  // Regenerate latest.yml for the wrapped installer. Without this the updater
+  // would download our Setup.exe and then reject it, because the sha512 in
+  // electron-builder's latest.yml belongs to the pre-wrap NSIS binary.
+  const sha512 = await hashFileSha512(finalPath);
+  const size = fs.statSync(finalPath).size;
+  fs.writeFileSync(
+    path.join(artifactsDir, 'latest.yml'),
+    buildLatestYml({ version, fileName: nsis.name, sha512, size, releaseDate: new Date().toISOString() }),
+    'utf8',
+  );
+
   console.log(
     `[setup-launcher] wrote ${path.relative(root, finalPath)} (${(info.total / 1024 / 1024).toFixed(1)} MB) = stub ${info.stubSize}B + nsis ${info.nsisSize}B`,
   );
   console.log(`[setup-launcher] raw NSIS kept as ${backupName}`);
+  console.log(`[setup-launcher] latest.yml v${version} sha512=${sha512} size=${size}`);
 }
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

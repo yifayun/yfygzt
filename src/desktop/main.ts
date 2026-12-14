@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, safeStorage, shell } from 'e
 import { buildMenuTemplate } from './menu';
 import { LicenseManager } from './license';
 import { TerminalManager } from './terminal';
+import { UpdateManager } from './updater';
 
 const DEV_URL = process.env.YFY_WEB_URL ?? null;
 const DATA_ROOT = process.env.YFY_DATA_DIR ?? path.join(app.getPath('userData'), 'data');
@@ -38,6 +39,7 @@ let mainWindow: BrowserWindow | null = null;
 let menuLanguage = 'zh-CN';
 let licenseManager: LicenseManager | null = null;
 let terminalManager: TerminalManager | null = null;
+let updateManager: UpdateManager | null = null;
 
 function installMenu(): void {
   const template = buildMenuTemplate(menuLanguage, {
@@ -176,8 +178,21 @@ app.whenReady().then(async () => {
   ipcMain.handle('yfy:license-claim', async () => licenseManager!.claim());
   ipcMain.handle('yfy:license-reset', async () => licenseManager!.reset());
 
+  updateManager = new UpdateManager(DATA_ROOT, log, (state) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.send('yfy:update-state', state);
+  });
+  ipcMain.handle('yfy:update-state', async () => updateManager!.current);
+  ipcMain.handle('yfy:update-check', async () => updateManager!.check(true));
+  ipcMain.handle('yfy:update-download', async () => updateManager!.download());
+  ipcMain.handle('yfy:update-install', async () => updateManager!.install());
+  ipcMain.handle('yfy:update-skip', async () => updateManager!.skip());
+
   try {
     await boot();
+    // Start background update checks only after the window/server are up: a
+    // first-run download must never delay the app becoming usable.
+    updateManager?.start();
   } catch (error) {
     log(`boot failed ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
     dialog.showErrorBox('启动失败', String(error instanceof Error ? error.stack ?? error.message : error));
@@ -202,6 +217,7 @@ app.on('window-all-closed', async () => {
 });
 
 app.on('before-quit', async () => {
+  updateManager?.stop();
   if (closeServer) {
     await closeServer().catch(() => undefined);
     closeServer = null;

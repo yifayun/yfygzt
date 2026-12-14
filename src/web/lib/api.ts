@@ -1,3 +1,5 @@
+import type { UpdateState } from '../../shared/update';
+
 interface YfyBridge {
   token: string;
   dataDir: string;
@@ -19,6 +21,12 @@ interface YfyBridge {
   terminalKill?: (id: string) => Promise<boolean>;
   onTerminalData?: (callback: (payload: { id: string; data: string }) => void) => () => void;
   onTerminalExit?: (callback: (payload: { id: string; code: number | null }) => void) => () => void;
+  updateState?: () => Promise<UpdateState>;
+  updateCheck?: () => Promise<UpdateState>;
+  updateDownload?: () => Promise<UpdateState>;
+  updateInstall?: () => Promise<boolean>;
+  updateSkip?: () => Promise<UpdateState>;
+  onUpdateState?: (callback: (payload: UpdateState) => void) => () => void;
 }
 
 declare global {

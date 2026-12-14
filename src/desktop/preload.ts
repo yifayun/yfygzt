@@ -21,6 +21,16 @@ contextBridge.exposeInMainWorld('yfy', {
   terminalStart: (id: string, cwd: string) => ipcRenderer.invoke('yfy:terminal-start', id, cwd),
   terminalWrite: (id: string, data: string) => ipcRenderer.invoke('yfy:terminal-write', id, data),
   terminalKill: (id: string) => ipcRenderer.invoke('yfy:terminal-kill', id),
+  updateState: () => ipcRenderer.invoke('yfy:update-state'),
+  updateCheck: () => ipcRenderer.invoke('yfy:update-check'),
+  updateDownload: () => ipcRenderer.invoke('yfy:update-download'),
+  updateInstall: () => ipcRenderer.invoke('yfy:update-install'),
+  updateSkip: () => ipcRenderer.invoke('yfy:update-skip'),
+  onUpdateState: (callback: (payload: unknown) => void) => {
+    const handler = (_event: unknown, payload: unknown) => callback(payload);
+    ipcRenderer.on('yfy:update-state', handler);
+    return () => ipcRenderer.removeListener('yfy:update-state', handler);
+  },
   onTerminalData: (callback: (payload: { id: string; data: string }) => void) => {
     const handler = (_event: unknown, payload: { id: string; data: string }) => callback(payload);
     ipcRenderer.on('yfy:terminal-data', handler);

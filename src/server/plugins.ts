@@ -1,5 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { compareVersions } from '../shared/version';
+
+export { compareVersions };
 
 export interface PluginTemplate {
   id: string;
@@ -70,39 +73,9 @@ function indexPath(): string {
   return path.resolve(__dirname, '..', '..', 'plugins', 'index.json');
 }
 
-/**
- * Compares two dotted versions (`1.2.3`, `2.0.0-rc.1`). Numeric segments compare
- * as numbers so `1.10.0` sorts above `1.9.0`; a pre-release tail on an otherwise
- * equal version sorts below the release, which is what "is there an upgrade"
- * means for a pack that publishes release candidates.
- */
-export function compareVersions(a: string, b: string): number {
-  const split = (value: string) => {
-    const [core, ...pre] = value.trim().replace(/^v/i, '').split('+')[0]!.split('-');
-    return { core: (core ?? '').split('.'), pre: pre.join('-') };
-  };
-  const left = split(a);
-  const right = split(b);
-  const length = Math.max(left.core.length, right.core.length);
-  for (let index = 0; index < length; index += 1) {
-    const leftRaw = left.core[index] ?? '0';
-    const rightRaw = right.core[index] ?? '0';
-    const leftNum = Number(leftRaw);
-    const rightNum = Number(rightRaw);
-    const leftIsNum = Number.isFinite(leftNum);
-    const rightIsNum = Number.isFinite(rightNum);
-    if (leftIsNum && rightIsNum) {
-      if (leftNum !== rightNum) return leftNum < rightNum ? -1 : 1;
-      continue;
-    }
-    const compared = leftRaw.localeCompare(rightRaw);
-    if (compared !== 0) return compared < 0 ? -1 : 1;
-  }
-  if (left.pre === right.pre) return 0;
-  if (!left.pre) return 1;
-  if (!right.pre) return -1;
-  return left.pre.localeCompare(right.pre) < 0 ? -1 : 1;
-}
+// The comparison itself lives in `shared` (the desktop updater and the web
+// update banner need the same answer) and is re-exported at the top of this
+// module so the plugin market keeps its public API.
 
 function readManifest(dir: string): PluginManifest | null {
   try {

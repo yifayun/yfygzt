@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { TooltipProvider } from './components/ui';
 import { Rail } from './components/Rail';
+import { UpdateBanner } from './components/UpdateBanner';
 import { Sidebar } from './components/Sidebar';
 import { CommandPalette } from './components/CommandPalette';
 import { NewTaskDialog } from './components/dialogs/NewTaskDialog';
@@ -170,6 +171,7 @@ function Layout() {
       <Rail />
       <Sidebar />
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <UpdateBanner />
         <Routes>
           <Route path="/" element={<Workspace />} />
           <Route path="/t/:id" element={<TaskPage />} />

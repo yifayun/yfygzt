@@ -58,6 +58,7 @@ import { PushSettings } from '../components/PushSettings';
 import { EnterpriseSettings } from '../components/EnterpriseSettings';
 import { ConnectorDrawer } from '../components/ConnectorDrawer';
 import { YunapiPanel } from '../components/YunapiPanel';
+import { UpdatePanel } from '../components/UpdatePanel';
 import { toast } from 'sonner';
 
 const THEMES: { value: Theme; icon: React.ReactNode }[] = [
@@ -965,6 +966,8 @@ export function SettingsPage() {
               </div>
             </div>
           </section>
+
+          <UpdatePanel />
 
           <YunapiPanel />
 

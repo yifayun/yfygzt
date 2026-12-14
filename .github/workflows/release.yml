@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 要构建并上传安装包的发布标签，例如 v0.10.18
+        description: 要构建并上传安装包的发布标签，例如 v0.10.19
         required: true
         type: string
   push:
@@ -44,11 +44,22 @@ jobs:
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $file = "artifacts/Yifuyun-Workspace-Setup-$version.exe"
           if (-not (Test-Path $file)) { throw "missing installer $file" }
+          if (-not (Test-Path artifacts/latest.yml)) { throw "missing artifacts/latest.yml" }
           Get-ChildItem artifacts | Format-Table Name, Length
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
           "SHA256=$hash"
           "InstallerSize=$((Get-Item $file).Length)"
+          # The updater verifies the download against latest.yml's sha512; a
+          # mismatch means every client rejects the release, so fail the build here
+          # instead of shipping an install that cannot self-update.
+          $yml = Get-Content artifacts/latest.yml -Raw
+          if (-not $yml.Contains("version: $version")) { throw "latest.yml version mismatch" }
+          $sha = [System.Security.Cryptography.SHA512]::Create()
+          $stream = [IO.File]::OpenRead($file)
+          try { $b64 = [Convert]::ToBase64String($sha.ComputeHash($stream)) } finally { $stream.Dispose(); $sha.Dispose() }
+          if (-not $yml.Contains($b64)) { throw "latest.yml sha512 mismatch" }
+          "LatestYml=ok"
 
       - name: Upload installer to release
         shell: pwsh
@@ -58,6 +69,12 @@ jobs:
         run: |
           $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF_NAME }
           $file = "artifacts/Yifuyun-Workspace-Setup-$env:VERSION.exe"
-          gh release view $tag --json tagName | Out-Null
-          gh release upload $tag $file --clobber
+          $assets = @($file, "artifacts/latest.yml")
+          # The blockmap only matters for differential downloads; electron-updater
+          # falls back to a full download when it is absent, so it is optional.
+          $blockmap = "artifacts/Yifuyun-Workspace-Setup-$env:VERSION.exe.blockmap"
+          if (Test-Path $blockmap) { $assets += $blockmap }
+          gh release view $tag --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --title $tag --notes "Release $tag" --verify-tag }
+          gh release upload $tag @assets --clobber
           gh release view $tag --json assets --jq '.assets[] | "\(.name) \(.size) \(.state)"'
