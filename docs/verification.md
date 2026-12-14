@@ -912,3 +912,17 @@ resources.pak / *.dll / locales / …
 - 打包自检：解出 `app.asar` 后确认 `package.json` 为 0.10.18、`dist/shared/version.js` 含 0.10.18、`dist/server/app.js`（142,706B）含 `/api/auth/login` `/api/auth/logout` `/api/auth/session` `/api/auth/password` `x-yfy-session` `yfy_session`，`dist/server/auth.js` 含 scrypt、`dist/server/permissions.js` 含 decide，`plugins/index.json` 与四个 `plugins/catalog/*/plugin.json` 齐全，`/tests` `/e2e` `/src` 与 vitest/playwright/typescript 均无泄漏；把 asar 解包后用 `node dist/server/index.js` 启动，`GET /api/health?t=<token>` 返回 `{"ok":true,"version":"0.10.18"}`，匿名 `/api/auth/session` 返回 `{"identity":null,"signedIn":false,"members":[]}`，首页 200
 - 打包产物行为复验：用打包出的服务建 `viewer` 成员并登录，`PATCH /api/settings` 403、`GET /api/tasks` 200，与本机源码运行一致
 - 文档：README 新增「团队登录与权限」小节（登录流程、三角色对照表、至少保留一名管理员、scrypt 存储、桌面端令牌等价于本机管理员），路线图勾选「团队/多用户与权限」，目录同步加入该小节；README 顶部下载链接与 SHA256 更新到 v0.10.18
+
+
+## 89. 发布流水线与安装包上架（0.10.18）
+
+- 动机：本机直连 `github.com` 解析被污染（`57.155.223.240` 不通），git 推送要靠 `/etc/hosts` 指向 `140.82.113.3`；上传 Release 资产时 `uploads.github.com` 上行只有 30–60 KB/s 且频繁 `ECONNRESET` / `408 Upload body timed out due to inactivity`，167 MB 的安装包连续十余次在接近 100% 处被掐断。改为让 GitHub 自己的 Windows runner 承担构建与上传，从此与本机带宽无关
+- `.github/workflows/release.yml`：`workflow_dispatch`（输入 `tag`）+ `push` 到 `v*` 标签两种触发；`windows-latest` 上 `npm ci` → 构建 → 校验产物 → `gh release upload --clobber` 上传到对应 Release，最后回显 `name size state`；`permissions: contents: write` 让 `GITHUB_TOKEN` 能写 Release
+- 踩坑（已修）：`npm run dist` 里 electron-builder 检测到 CI 会自动隐式 publish，缺少 `GH_TOKEN` 时报 `⨯ GitHub Personal Access Token is not set` 并让整个构建 exit 1。工作流改为显式 `npx electron-builder ... --publish never`，发布交给后面的 `gh release upload`
+- 踩坑（已修）：`release.yml` 里同一个 step 写了两个 `env:` 块，后一个覆盖前一个会丢掉 `GH_TOKEN`；合并成一个 `env:`，标签取 `${{ inputs.tag }}` 或 `${{ github.ref_name }}`
+- 顺带修复跨平台缺陷：`src/server/ssh-suggestions.ts` 的 `expandPath()` 用 `path.isAbsolute()` 判断绝对路径，只认当前平台语法——在 Linux 上解析写有 `IdentityFile C:/keys/id_rsa` 的 `~/.ssh/config` 会得到 `C:\Users\me/.ssh/C:/keys/id_rsa`（CI 上 `tests/ssh-suggestions.test.ts` 因此失败）。新增 `WINDOWS_ABSOLUTE = /^(?:[a-zA-Z]:[\\/]|\\\\)/` 与 `isAbsoluteAnyPlatform()`，两个平台的绝对路径写法在任何平台都原样返回
+- 首次跑通：workflow run `49321609978` 在 `Build installer` 失败（隐式 publish），修复后 `49324110256`（v0.10.18）与 `49327855160`（v0.10.17）均 success，七个 step 全绿
+- 上架结果：`v0.10.18` Release（id `481619138`）资产 `Yifuyun-Workspace-Setup-0.10.18.exe` 共 **168,326,055 字节**，`state=uploaded`，`digest=sha256:459a6fce70ad2f1d5e9f28ab1cd5f95c5c4d5b11ef559e6f336d8ab1409d97c8`（= 7,168B 启动器 + 168,318,879B NSIS + 8B 尾标）；`v0.10.17` Release（id `481619090`）资产 `Yifuyun-Workspace-Setup-0.10.17.exe` 共 168,321,962 字节，`digest=sha256:1e2ae632ce25b0312725bdf42255789cc41b89e85c51188a8d28094345b5c7cb`
+- 体积差异说明：CI 产出的 168,326,055 字节比本机打的 167,359,791 字节大 ≈ 0.9 MB（NSIS 压缩率随 runner 上的 7-Zip 版本与并发度略变），两个包都来自同一提交 `baced56` 的源码；README 顶部 SHA256 与下载链接已同步为 CI 产物的值 `459a6fce…d97c8`
+- CI 状态：主干 CI（`.github/workflows/ci.yml`，ubuntu + node 24，`typecheck` / `test` / `build:web`）在 `fae0757` 上首次全绿（此前 `baced56` 因上述 ssh 路径用例失败）
+- 运维注意：GitHub REST API 每小时 5000 次配额被反复轮询打满时会返回 `403 API rate limit exceeded`，`reset` 后自动恢复；查资产状态时不要放进紧凑循环

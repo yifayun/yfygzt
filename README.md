@@ -2,7 +2,7 @@
 
 > 授权与生态：[易付云生态](https://edgeone.yfyidc.cn/ecosystem)（关注公众号「易付云网络」获取 24 小时授权码，赞助后免码）
 > 下载：[GitHub Releases v0.10.18](https://github.com/yifayun/yfygzt/releases/tag/v0.10.18) · `Yifuyun-Workspace-Setup-0.10.18.exe`
-> SHA256 `f8b7c0569337bb0da7315cffc7b097504cde3130acda82fe51a5b338d1ec8a6c`
+> SHA256 `459a6fce70ad2f1d5e9f28ab1cd5f95c5c4d5b11ef559e6f336d8ab1409d97c8`
 
 ![易付云](docs/logo.png) · Yifuyun Workspace
 
@@ -71,7 +71,9 @@
 
 ## 安装（Windows）
 
-安装包由仓库中的 `pnpm dist`（实际命令 `npm run dist`）构建，产物在 `artifacts/Yifuyun-Workspace-Setup-<版本>.exe`。
+安装包从 [GitHub Releases](https://github.com/yifayun/yfygzt/releases) 下载；也可以由仓库中的 `pnpm dist`（实际命令 `npm run dist`）本地构建，产物在 `artifacts/Yifuyun-Workspace-Setup-<版本>.exe`。
+
+发布由 `.github/workflows/release.yml` 完成：在 GitHub Actions 里手动跑 `Release` 工作流并填标签（或推送 `v*` 标签），Windows runner 会构建安装包并上传到对应 Release，避免本机上行受限。
 
 1. 双击安装包；安装向导里可以**选择安装到哪个盘/目录**（默认 `%LOCALAPPDATA%`，不需要管理员权限）
 2. 安装完成后桌面与开始菜单会出现「易付云工作台」
