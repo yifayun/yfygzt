@@ -31,7 +31,12 @@ jobs:
       - run: npm ci
 
       - name: Build installer
-        run: npm run dist
+        # electron-builder detects CI and starts its own implicit publish, which
+        # fails without a token; the explicit upload step below handles that.
+        run: |
+          npm run build
+          npx electron-builder --win nsis --x64 --config.directories.output=artifacts --publish never
+          node scripts/make-setup-launcher.mjs --from artifacts
 
       - name: Verify installer
         shell: pwsh

@@ -92,9 +92,18 @@ export function parseSshConfig(content: string, home = os.homedir()): SshConfigE
   return entries.filter((entry, index, list) => list.findIndex((item) => item.alias === entry.alias) === index);
 }
 
+// `path.isAbsolute` only understands the running platform's syntax: on Linux a
+// config written on Windows (`C:/keys/id_rsa`) looks relative and would be
+// rewritten to `~/.ssh/C:/keys/id_rsa`. Recognize both syntaxes everywhere.
+const WINDOWS_ABSOLUTE = /^(?:[a-zA-Z]:[\\/]|\\\\)/;
+
+function isAbsoluteAnyPlatform(value: string): boolean {
+  return path.isAbsolute(value) || WINDOWS_ABSOLUTE.test(value);
+}
+
 function expandPath(value: string, home: string): string {
   if (value.startsWith('~/') || value.startsWith('~\\')) return path.join(home, value.slice(2));
-  if (path.isAbsolute(value)) return value;
+  if (isAbsoluteAnyPlatform(value)) return value;
   return path.join(home, '.ssh', value);
 }
 
