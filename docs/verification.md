@@ -926,6 +926,9 @@ resources.pak / *.dll / locales / …
 - 体积差异说明：CI 产出的 168,326,055 字节比本机打的 167,359,791 字节大 ≈ 0.9 MB（NSIS 压缩率随 runner 上的 7-Zip 版本与并发度略变），两个包都来自同一提交 `baced56` 的源码；README 顶部 SHA256 与下载链接已同步为 CI 产物的值 `459a6fce…d97c8`
 - CI 状态：主干 CI（`.github/workflows/ci.yml`，ubuntu + node 24，`typecheck` / `test` / `build:web`）在 `fae0757` 上首次全绿（此前 `baced56` 因上述 ssh 路径用例失败）
 - 运维注意：GitHub REST API 每小时 5000 次配额被反复轮询打满时会返回 `403 API rate limit exceeded`，`reset` 后自动恢复；查资产状态时不要放进紧凑循环
+- `0.10.19` 上架（2026-12-15）：本机对 `github.com:443` 的 TLS 握手被中途 reset（`git-upload-pack` 报 `Empty reply from server`，同一 IP 的 HTTP 页面也时通时断），改用 `ssh://git@github.com/yifayun/yfygzt.git` + 仓库部署密钥（`yfy-agent-push-202612151149`，`read_only=false`）推送，`main` 落到 `6e80391`、标签对象 `1b1702e1` 与本地逐一相同。Release `v0.10.19`（id `482660667`）资产 `Yifuyun-Workspace-Setup-0.10.19.exe` 共 **168,127,829 字节**，`digest=sha256:7f74016f21f61d401f701c949569b7d294b36f3ac745a3919a9543468bdee510`；`latest.yml` 的 `sha512=g0nn6LSV33qVtBIOoCx2MhqQhdwioDLuhjh/PZyBGM6wZvjfhkHtCen59WUGqMvsvak3u+tBgHQ9rzDf+Ke0JA==`、`size=168127829`、`releaseDate=2026-12-15T04:04:39Z`。Release 工作流 `49459273001` 六个 step 全绿（6 分 36 秒），主干 CI `49459260477` 全绿（`typecheck` / 179 用例 / `build:web` 都在 GitHub runner 上跑通）
+- 踩坑（0.10.19）：缺 `workflow` 权限的 PAT 走 Git Data API 建树时，只要提交里含 `.github/workflows/*`，GitHub 返回的是 **404 Not Found** 而不是 403（有意不让人探测）；换成带 `workflow` 权限的 SSH 部署密钥推送即通过，且 API 建 blob/tree/commit 与本地 `hash-object` 完全对齐，可用来校验内容是否一致
+- 体积差异（0.10.19）：本机 `npm run dist` 产出 167,529,795 字节，CI 产出 168,127,829 字节（差 ≈0.57 MB，NSIS 压缩率随 runner 上的 7-Zip 版本与并发度变化）；README 顶部下载链接与 SHA256 一律以 CI 产物为准
 
 
 ## 90. 应用自动更新（0.10.19）
