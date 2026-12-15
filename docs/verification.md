@@ -951,3 +951,12 @@ resources.pak / *.dll / locales / …
 - 块图说明：electron-builder 会产出 `.exe.blockmap`，但启动器包装后 exe 字节已变，脚本把 `*.exe.blockmap` 与旧 `latest.yml` 一并删掉（见 `scripts/make-setup-launcher.mjs` 的 stale 清理），因此目录里没有可供差异下载的块图，客户端一律整包下载——上传步骤对 blockmap 只做 `Test-Path` 有则带上，不强制要求
 - 发布流程：`.github/workflows/release.yml` 继续用 `--publish never` 本地出包、再由 `gh release upload --clobber` 上传，资产列表新增 `latest.yml` 与 `*.exe.blockmap`，并加一步校验 `latest.yml` 存在且 `version` 等于标签号，否则构建失败——否则自动更新会静默失效。**发布顺序**：先推代码与标签 → CI 出包并上传 → 客户端下一次检查才拿得到新版本
 - 注意：`update-install` 会先 `quitAndInstall(false, true)`；开发态（未打包）调用无意义，已用 `updateSupported()` 与 `app.isPackaged` 双重挡住；日志只留 `update-downloaded` / `update-error` 两条，避免轮询刷屏
+
+## 91. 安装包代码签名接线（0.10.19 之后，待证书）
+
+- 动机：`docs/signing.md` 只写了 electron-builder 的配置写法，工作流里没有入口；真签名要一张 Authenticode 证书（EV/OV 或 Azure Trusted Signing），证书得向外申领，但代码侧的活现在就能做完，证书到位当天就能出签名包
+- 工作流：`.github/workflows/release.yml` 新增 `Prepare signing certificate`（`shell: pwsh`，`env` 读 `secrets.WIN_CSC_PFX_BASE64` / `secrets.WIN_CSC_KEY_PASSWORD`）。有 secret 时把 base64 解成 `$RUNNER_TEMP/codesign.pfx`，再往 `GITHUB_ENV` 追加 `CSC_LINK` 与 `CSC_KEY_PASSWORD`，electron-builder 自动签主程序、卸载器与安装包；没有 secret 时打印 `WIN_CSC_PFX_BASE64 not set; building unsigned` 并 `exit 0`，构建照旧走不签名
+- 校验：`Verify installer` 增加 `Get-AuthenticodeSignature` 并输出 `Signature=<Status>`；当 `CSC_LINK` 存在而状态不是 `Valid` 时 `throw "signature invalid: …"`，签名坏掉的包不会上传到 Release
+- 两个坑：(1) GitHub Actions 的 `if:` 里不能用 `secrets` 上下文，所以「有没有证书」的判断只能放进脚本内部；(2) `Out-File -Append -Encoding utf8` 在 Windows PowerShell 5.1 下会写 BOM，`GITHUB_ENV` 首行变成 `\ufeffCSC_LINK=…` 直接失效，改用 `[IO.File]::AppendAllText($env:GITHUB_ENV, "…`n", [Text.UTF8Encoding]::new($false))`。另外 `run` 块刻意保持纯 ASCII——5.1 会按 ANSI 解码中文，实测把 `"…"` 的引号搞乱并报 `Missing closing '}'`
+- 验证：`tmp/verify-signing-wiring.mjs`（不入库）先断言 YAML 结构（step 存在、secret 名、`GITHUB_ENV` 追加、签名守卫、`latest.yml sha512` 校验仍在），再把 `run` 块写回 `.ps1` 交给本机 Windows PowerShell 5.1 实跑两条分支：空 secret 不写 env 文件；给了 base64 时写出 `CSC_LINK` / `CSC_KEY_PASSWORD` 两行且证书字节可回读。最后对本机 `artifacts/Yifuyun-Workspace-Setup-0.10.19.exe` 取 `Get-AuthenticodeSignature` 得 `NotSigned`，确认未配证书时守卫不会误报。18 项断言全过
+- 待办：证书到手后把 `.pfx` 的 base64 与口令录进仓库 Secret，推一个 `v*` 标签即自动签名；硬件 Token（进不了 GitHub Secrets）与 Azure Trusted Signing 两条路各自要补 runner 条件，思路同上

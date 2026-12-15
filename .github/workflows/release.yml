@@ -30,6 +30,32 @@ jobs:
 
       - run: npm ci
 
+      # Optional Authenticode signing. Keep the certificate out of the repo: store
+      # the .pfx as base64 in the WIN_CSC_PFX_BASE64 secret and its password in
+      # WIN_CSC_KEY_PASSWORD. Without those secrets the build stays unsigned, which
+      # is the current default (see docs/signing.md).
+      # The run block below is ASCII-only on purpose: GitHub's pwsh is UTF-8, but a
+      # maintainer re-running it under Windows PowerShell 5.1 would mis-decode any
+      # non-ASCII text and could break parsing. GITHUB_ENV is appended with
+      # UTF8Encoding($false) for the same reason (Out-File -Encoding utf8 writes a
+      # BOM on 5.1 and corrupts the first line).
+      - name: Prepare signing certificate
+        shell: pwsh
+        env:
+          WIN_CSC_PFX_BASE64: ${{ secrets.WIN_CSC_PFX_BASE64 }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if (-not $env:WIN_CSC_PFX_BASE64) {
+            "WIN_CSC_PFX_BASE64 not set; building unsigned"
+            exit 0
+          }
+          $path = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:WIN_CSC_PFX_BASE64))
+          $utf8 = [Text.UTF8Encoding]::new($false)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "CSC_LINK=$path`n", $utf8)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "CSC_KEY_PASSWORD=$($env:WIN_CSC_KEY_PASSWORD)`n", $utf8)
+          "Signing certificate ready ($((Get-Item $path).Length) bytes)"
+
       - name: Build installer
         # electron-builder detects CI and starts its own implicit publish, which
         # fails without a token; the explicit upload step below handles that.
@@ -55,6 +81,11 @@ jobs:
           # instead of shipping an install that cannot self-update.
           $yml = Get-Content artifacts/latest.yml -Raw
           if (-not $yml.Contains("version: $version")) { throw "latest.yml version mismatch" }
+          # 配了证书（CSC_LINK 由 Prepare signing certificate 写入）就必须签成 Valid；
+          # 未配证书时 NotSigned 是当前默认，允许通过。
+          $sig = Get-AuthenticodeSignature $file
+          "Signature=$($sig.Status)"
+          if ($env:CSC_LINK -and $sig.Status -ne 'Valid') { throw "signature invalid: $($sig.Status)" }
           $sha = [System.Security.Cryptography.SHA512]::Create()
           $stream = [IO.File]::OpenRead($file)
           try { $b64 = [Convert]::ToBase64String($sha.ComputeHash($stream)) } finally { $stream.Dispose(); $sha.Dispose() }

@@ -282,7 +282,7 @@ docs/        架构与设计文档、截图
 - [x] 插件市场的内置索引与版本升级
 - [x] 团队/多用户与权限（浏览器登录、角色限权、密码自助修改）
 - [x] 应用自动更新（GitHub Releases + `latest.yml`，桌面端检查、后台下载、重启安装）
-- [ ] 代码签名安装包（需代码签名证书；自动更新已可用，见 `docs/signing.md`）
+- [ ] 代码签名安装包（需代码签名证书；CI 已接线，配上 `WIN_CSC_PFX_BASE64` / `WIN_CSC_KEY_PASSWORD` 即自动签名并校验，见 `docs/signing.md`）
 
 ## License
 

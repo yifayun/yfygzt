@@ -86,6 +86,18 @@ npx electron-builder --win nsis --x64
 Get-AuthenticodeSignature .\release\Yifuyun-Workspace-Setup-0.1.0.exe | Format-List Status,SignerCertificate
 ```
 
+## CI 接线（`.github/workflows/release.yml`，main 已包含）
+
+发版工作流预留了签名开关，**证书不进仓库**：
+
+1. 把 `.pfx` 转成 base64，存进仓库 Secret `WIN_CSC_PFX_BASE64`：
+   `[Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\cert\my.pfx'))`
+2. 证书口令存进 Secret `WIN_CSC_KEY_PASSWORD`。
+3. 推 `v*` 标签（或手动 `workflow_dispatch`）后，`Prepare signing certificate` 把证书写到 runner 临时目录并导出 `CSC_LINK` / `CSC_KEY_PASSWORD`，`electron-builder` 依次签主程序、卸载器、安装包；`Verify installer` 用 `Get-AuthenticodeSignature` 断言状态为 `Valid`，签名失败直接红掉流水线，坏包不会进 Release。
+4. 两个 Secret 都为空时走不签名的老路径，日志打印 `WIN_CSC_PFX_BASE64 not set; building unsigned`，`Signature=NotSigned` 属预期。
+
+硬件 Token 与 Azure Trusted Signing 的 runner 侧条件不同（Token 无法放进 GitHub Secrets；Azure 需要 `AZURE_*` 凭据配合 `azureSignOptions`），对应步骤要自己补，思路同上。
+
 ## 常见问题
 
 - **签了还是提示未知发布者**：签名只改「发行者」；OV 新证书需要信誉积累。EV 或 Azure Trusted Signing 通常更快。
